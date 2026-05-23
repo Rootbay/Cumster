@@ -1,0 +1,267 @@
+use anyhow::Result;
+use async_trait::async_trait;
+use shared::models::remotedesktop::{RemoteDesktopAction, RemoteDesktopResponse};
+use shared::protocol::response::{ClientResponse, ResponseStatus};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use tokio::sync::mpsc;
+
+use super::Plugin;
+
+pub mod capture;
+pub mod input;
+pub mod yuv;
+pub mod bench;
+#[cfg(windows)]
+pub mod mf_encoder;
+
+use capture::capture_loop;
+
+// Re-export input functions if needed
+#[cfg(windows)]
+pub use input::{inject_key_input, inject_mouse_input};
+pub use yuv::Yuv420Planes;
+
+/// Shared state between the plugin handler and the capture thread.
+pub struct RemoteDesktopState {
+    pub capturing: AtomicBool,
+    pub fps: AtomicU8,
+    pub quality: AtomicU8,
+    pub keyframe_requested: AtomicBool,
+    pub sequence: AtomicU64,
+    pub target_hwnd: std::sync::atomic::AtomicUsize,
+    pub cursor_x: std::sync::atomic::AtomicU32,
+    pub cursor_y: std::sync::atomic::AtomicU32,
+    pub cursor_visible: AtomicBool,
+}
+
+pub struct RemoteDesktopPlugin {
+    /// Shared state for the capture loop
+    state: Arc<RemoteDesktopState>,
+    response_tx: mpsc::Sender<ClientResponse>,
+    /// Shared flag with `PluginManager` to signal streaming is active
+    streaming_active: Arc<crate::plugins::StreamingState>,
+}
+
+impl RemoteDesktopPlugin {
+    pub fn new(
+        response_tx: mpsc::Sender<ClientResponse>,
+        streaming_active: Arc<crate::plugins::StreamingState>,
+    ) -> Self {
+        Self {
+            state: Arc::new(RemoteDesktopState {
+                capturing: AtomicBool::new(false),
+                fps: AtomicU8::new(30),
+                quality: AtomicU8::new(23),
+                keyframe_requested: AtomicBool::new(false),
+                sequence: AtomicU64::new(0),
+                target_hwnd: std::sync::atomic::AtomicUsize::new(0),
+                cursor_x: std::sync::atomic::AtomicU32::new(0),
+                cursor_y: std::sync::atomic::AtomicU32::new(0),
+                cursor_visible: AtomicBool::new(false),
+            }),
+            response_tx,
+            streaming_active,
+        }
+    }
+}
+
+#[async_trait]
+impl Plugin for RemoteDesktopPlugin {
+    fn id(&self) -> u16 {
+        4
+    }
+
+    fn name(&self) -> &'static str {
+        "remotedesktop"
+    }
+
+    async fn handle_message(&self, _action_id: u16, payload: &[u8]) -> Result<Option<Vec<u8>>> {
+        let action: RemoteDesktopAction = bincode::deserialize(payload)?;
+
+        match action {
+            RemoteDesktopAction::StartCapture {
+                fps,
+                quality,
+                width,
+                height,
+                monitor_index,
+            } => {
+                if self.state.capturing.load(Ordering::Acquire) {
+                    tracing::warn!("Remote desktop capture already running, ignoring start");
+                    return Ok(None);
+                }
+
+                self.state.fps.store(fps.clamp(1, 60), Ordering::Release);
+                self.state
+                    .quality
+                    .store(quality.clamp(0, 51), Ordering::Release);
+                self.state.capturing.store(true, Ordering::Release);
+                self.state.sequence.store(0, Ordering::Relaxed);
+                self.state.cursor_visible.store(false, Ordering::Release);
+                self.streaming_active.desktop.store(true, Ordering::Release);
+
+                tracing::info!(
+                    "Starting remote desktop capture (fps={}, quality={})",
+                    fps,
+                    quality
+                );
+
+                let state = self.state.clone();
+                let tx = self.response_tx.clone();
+                let streaming_flag = self.streaming_active.clone();
+
+                // Spawn the capture loop on a blocking thread (GDI calls are blocking)
+                std::thread::spawn(move || {
+                    if let Err(e) = capture_loop(
+                        state,
+                        tx,
+                        monitor_index,
+                        u32::from(width),
+                        u32::from(height),
+                        None,
+                        None,
+                    ) {
+                        tracing::error!("Capture loop error: {}", e);
+                    }
+                    streaming_flag.desktop.store(false, Ordering::Release);
+                });
+
+                Ok(None)
+            }
+
+            RemoteDesktopAction::StartAvnc {
+                fps,
+                quality,
+                width,
+                height,
+                app_path,
+                window_title,
+            } => {
+                if self.state.capturing.load(Ordering::Acquire) {
+                    tracing::warn!("Remote desktop capture already running, ignoring start");
+                    return Ok(None);
+                }
+
+                self.state.fps.store(fps.clamp(1, 60), Ordering::Release);
+                self.state
+                    .quality
+                    .store(quality.clamp(0, 51), Ordering::Release);
+                self.state.capturing.store(true, Ordering::Release);
+                self.state.sequence.store(0, Ordering::Relaxed);
+                self.state.cursor_visible.store(false, Ordering::Release);
+                self.streaming_active.desktop.store(true, Ordering::Release);
+
+                tracing::info!(
+                    "Starting aVNC remote capture (fps={}, quality={}, app={}, title={})",
+                    fps,
+                    quality,
+                    app_path,
+                    window_title
+                );
+
+                let state = self.state.clone();
+                let tx = self.response_tx.clone();
+                let streaming_flag = self.streaming_active.clone();
+
+                std::thread::spawn(move || {
+                    if let Err(e) = capture_loop(
+                        state,
+                        tx,
+                        0,
+                        u32::from(width),
+                        u32::from(height),
+                        Some(app_path),
+                        Some(window_title),
+                    ) {
+                        tracing::error!("aVNC capture loop error: {}", e);
+                    }
+                    streaming_flag.desktop.store(false, Ordering::Release);
+                });
+
+                Ok(None)
+            }
+
+            RemoteDesktopAction::StopCapture => {
+                tracing::info!("Stopping remote desktop capture");
+                self.state.capturing.store(false, Ordering::Release);
+                self.state.cursor_visible.store(false, Ordering::Release);
+                self.streaming_active
+                    .desktop
+                    .store(false, Ordering::Release);
+                Ok(None)
+            }
+
+            RemoteDesktopAction::MouseInput {
+                x,
+                y,
+                button,
+                action,
+            } => {
+                #[cfg(windows)]
+                {
+                    let hwnd = self.state.target_hwnd.load(Ordering::Relaxed);
+                    if x >= 0.0 && y >= 0.0 {
+                        self.state.cursor_x.store((x * 65536.0) as u32, Ordering::Release);
+                        self.state.cursor_y.store((y * 65536.0) as u32, Ordering::Release);
+                        self.state.cursor_visible.store(true, Ordering::Release);
+                    }
+                    inject_mouse_input(x, y, button, action, hwnd);
+                }
+                Ok(None)
+            }
+
+            RemoteDesktopAction::KeyInput { vk_code, action } => {
+                #[cfg(windows)]
+                {
+                    let hwnd = self.state.target_hwnd.load(Ordering::Relaxed);
+                    inject_key_input(vk_code, action, hwnd);
+                }
+                Ok(None)
+            }
+
+            RemoteDesktopAction::SetParams { fps, quality } => {
+                if let Some(f) = fps {
+                    self.state.fps.store(f.clamp(1, 60), Ordering::Release);
+                }
+                if let Some(q) = quality {
+                    self.state.quality.store(q.clamp(0, 51), Ordering::Release);
+                }
+                tracing::info!("Updated remote desktop params");
+                Ok(None)
+            }
+
+            RemoteDesktopAction::RequestKeyframe => {
+                self.state.keyframe_requested.store(true, Ordering::Release);
+                Ok(None)
+            }
+
+            RemoteDesktopAction::EnumerateMonitors => {
+                #[cfg(windows)]
+                {
+                    let tx = self.response_tx.clone();
+                    let plugin_id = self.id();
+                    tokio::task::spawn_blocking(move || {
+                        match crate::plugins::dxgi_capture::enumerate_monitors() {
+                            Ok(monitors) => {
+                                let resp = RemoteDesktopResponse::Monitors { monitors };
+                                if let Ok(encoded) = bincode::serialize(&resp) {
+                                    let _ = tx.blocking_send(ClientResponse {
+                                        origin_plugin_id: plugin_id,
+                                        status: ResponseStatus::Success,
+                                        message: None,
+                                        data: Some(encoded),
+                                    });
+                                }
+                            }
+                            Err(e) => {
+                                tracing::error!("Failed to enumerate monitors: {}", e);
+                            }
+                        }
+                    });
+                }
+                Ok(None)
+            }
+        }
+    }
+}

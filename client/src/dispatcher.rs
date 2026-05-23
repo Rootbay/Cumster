@@ -1,0 +1,202 @@
+use anyhow::Result;
+use std::sync::Arc;
+use tokio::sync::{RwLock, mpsc};
+use crate::plugins;
+use crate::sys;
+
+pub async fn handle_connection(
+    connection: quinn::Connection,
+    plugin_manager: Arc<RwLock<plugins::PluginManager>>,
+    response_receiver: &mut mpsc::Receiver<shared::protocol::response::ClientResponse>,
+    active_connection: Arc<RwLock<Option<quinn::Connection>>>,
+) -> Result<Option<f64>> {
+    *active_connection.write().await = Some(connection.clone());
+
+    // 1. Authenticate & Identify
+    let mut send = connection.open_uni().await?;
+
+    let info = tokio::task::spawn_blocking(sys::gather_info).await?;
+    let encoded_info = bincode::serialize(&info)?;
+    shared::protocol::framing::write_frame_finish(&mut send, &encoded_info).await?;
+    let _ = send.stopped().await;
+
+    let mut next_sleep = None; // Fallback
+
+    // 2. Receive queued tasks from server (always sent, even if empty)
+    let mut recv = connection.accept_uni().await?;
+    match shared::protocol::framing::read_frame_required(&mut recv).await {
+        Ok(buf) => {
+            if let Ok(response) =
+                bincode::deserialize::<shared::models::client::ServerCheckinResponse>(&buf)
+            {
+                next_sleep = response.next_sleep_secs;
+                tracing::debug!(
+                    "Received {} queued tasks from server.",
+                    response.tasks.len()
+                );
+                for msg in response.tasks {
+                    tracing::debug!("Executing task for plugin ID: {}", msg.plugin_id);
+
+                    let pm_lock = plugin_manager.read().await;
+                    let (status, response_data, response_msg) = match pm_lock
+                        .dispatch(msg.plugin_id, msg.action_id, &msg.payload)
+                        .await
+                    {
+                        Ok(Some(data)) => (
+                            shared::protocol::response::ResponseStatus::Success,
+                            Some(data),
+                            None,
+                        ),
+                        Ok(None) => (
+                            shared::protocol::response::ResponseStatus::Success,
+                            None,
+                            None,
+                        ),
+                        Err(e) => (
+                            shared::protocol::response::ResponseStatus::Error,
+                            None,
+                            Some(e.to_string()),
+                        ),
+                    };
+
+                    if response_data.is_some()
+                        || status == shared::protocol::response::ResponseStatus::Error
+                    {
+                        let response = shared::protocol::response::ClientResponse {
+                            origin_plugin_id: msg.plugin_id,
+                            status,
+                            message: response_msg,
+                            data: response_data,
+                        };
+
+                        if let Ok(mut uni_send) = connection.open_uni().await
+                            && let Ok(encoded_resp) = bincode::serialize(&response)
+                        {
+                            let _ = shared::protocol::framing::write_frame_finish(
+                                &mut uni_send,
+                                &encoded_resp,
+                            )
+                            .await;
+                            let _ = uni_send.stopped().await;
+                        }
+                    }
+                }
+            }
+        }
+        Err(e) => tracing::error!("Failed to read tasks stream: {}", e),
+    }
+
+    // 3. Flush any out-of-band responses from dynamic plugins
+    while let Ok(response) = response_receiver.try_recv() {
+        if let Ok(mut uni_send) = connection.open_uni().await
+            && let Ok(encoded_resp) = bincode::serialize(&response)
+        {
+            let _ =
+                shared::protocol::framing::write_frame_finish(&mut uni_send, &encoded_resp).await;
+            let _ = uni_send.stopped().await;
+        }
+    }
+
+    // 4. Streaming loop: keep connection alive while a streaming plugin (e.g. remote desktop) is active.
+    //    Uses a persistent uni-stream to avoid per-frame stream open overhead.
+    {
+        let pm_lock = plugin_manager.read().await;
+        let rd_active = pm_lock.is_streaming_active();
+        drop(pm_lock);
+
+        if rd_active {
+            tracing::info!("Streaming plugin active — keeping connection alive");
+
+            // Open a persistent uni-stream for frame data (eliminates per-frame stream open overhead)
+            let mut persistent_send = connection.open_uni().await.ok();
+            loop {
+                tokio::select! {
+                    response = response_receiver.recv() => {
+                        match response {
+                            Some(resp) => {
+                                if let Ok(encoded_resp) = bincode::serialize(&resp) {
+                                    // Try the persistent stream first
+                                    let mut send_ok = false;
+                                    if let Some(ref mut send) = persistent_send {
+                                        match shared::protocol::framing::write_frame(send, &encoded_resp).await {
+                                            Ok(()) => {
+                                                send_ok = true;
+                                            }
+                                            Err(e) => {
+                                                tracing::error!("Persistent stream write failed: {}", e);
+                                                persistent_send = None;
+                                            }
+                                        }
+                                    }
+                                    // If persistent stream failed, open a fresh one
+                                    if !send_ok {
+                                        tracing::warn!("Falling back to new uni-stream for frame ({}B)", encoded_resp.len());
+                                        if let Ok(mut uni_send) = connection.open_uni().await {
+                                            let _ = shared::protocol::framing::write_frame_finish(&mut uni_send, &encoded_resp).await;
+                                            let _ = uni_send.stopped().await;
+                                        }
+                                        // Try to reopen the persistent stream
+                                        persistent_send = connection.open_uni().await.ok();
+                                    }
+                                }
+                            }
+                            None => break,
+                        }
+                    }
+                    // Accept incoming commands from server (e.g. input events, stop)
+                    incoming = connection.accept_uni() => {
+                        match incoming {
+                            Ok(mut recv) => {
+                                let pm_clone = plugin_manager.clone();
+                                tokio::spawn(async move {
+                                    while let Ok(Some(buf)) = shared::protocol::framing::read_frame(&mut recv).await {
+                                        if let Ok(msg) = bincode::deserialize::<shared::protocol::command::PluginMessage>(&buf) {
+                                            if msg.plugin_id == 14 && msg.action_id == 122 { // ACTION_NET_BENCH_DOWNLOAD_STREAM_START
+                                                let tx = {
+                                                    let lock = crate::plugins::network_bench::DOWNLOAD_CHANNEL.lock().unwrap();
+                                                    lock.clone()
+                                                };
+                                                if let Some(tx) = tx {
+                                                    let mut buffer = [0u8; 65536];
+                                                    while let Ok(Some(n)) = recv.read(&mut buffer).await {
+                                                        if tx.send(n as u32).await.is_err() {
+                                                            break;
+                                                        }
+                                                    }
+                                                }
+                                                break;
+                                            }
+                                            let pm_lock = pm_clone.read().await;
+                                            let _ = pm_lock.dispatch(msg.plugin_id, msg.action_id, &msg.payload).await;
+                                        } else if let Ok(tasks) = bincode::deserialize::<Vec<shared::protocol::command::PluginMessage>>(&buf) {
+                                            let pm_lock = pm_clone.read().await;
+                                            for msg in tasks {
+                                                let _ = pm_lock.dispatch(msg.plugin_id, msg.action_id, &msg.payload).await;
+                                            }
+                                        }
+                                    }
+                                });
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                    // Check if streaming is still active every second
+                    () = tokio::time::sleep(std::time::Duration::from_secs(1)) => {
+                        let pm_lock = plugin_manager.read().await;
+                        if !pm_lock.is_streaming_active() {
+                            tracing::info!("Streaming stopped — ending connection");
+                            break;
+                        }
+                    }
+                }
+            }
+            // Finish the persistent stream gracefully
+            if let Some(mut send) = persistent_send {
+                let _ = send.finish();
+                let _ = send.stopped().await;
+            }
+        }
+    }
+
+    Ok(next_sleep)
+}

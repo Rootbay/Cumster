@@ -1,0 +1,258 @@
+use shared::models::remotedesktop::{KeyAction, MouseAction, MouseButton};
+
+#[cfg(windows)]
+pub fn inject_mouse_input(x: f32, y: f32, _button: MouseButton, action: MouseAction, target_hwnd_val: usize) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
+        MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
+        MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL,
+        MOUSEINPUT, SendInput,
+    };
+
+
+    let mut out_dx = 0;
+    let mut out_dy = 0;
+    let mut flags = MOUSE_EVENT_FLAGS(0);
+
+    if x >= 0.0 && y >= 0.0 {
+        if target_hwnd_val != 0 {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetWindowRect, RealChildWindowFromPoint, PostMessageW,
+                WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
+                WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+                WM_ACTIVATE, WM_NCACTIVATE, WA_ACTIVE, WM_SETFOCUS,
+            };
+            use windows::Win32::Graphics::Gdi::ScreenToClient;
+            use windows::Win32::Foundation::{HWND, WPARAM, LPARAM, POINT};
+
+            let top_hwnd = HWND(target_hwnd_val as isize);
+            let mut rect = windows::Win32::Foundation::RECT::default();
+            if unsafe { GetWindowRect(top_hwnd, &mut rect).is_ok() } {
+                let win_w = (rect.right - rect.left) as f32;
+                let win_h = (rect.bottom - rect.top) as f32;
+
+                let parent_x = (x.clamp(0.0, 1.0) * win_w) as i32;
+                let parent_y = (y.clamp(0.0, 1.0) * win_h) as i32;
+
+                // Calculate absolute screen coordinate first to bypass title bar offsets
+                let screen_pt = POINT {
+                    x: rect.left + parent_x,
+                    y: rect.top + parent_y,
+                };
+
+                let mut active_hwnd = top_hwnd;
+                loop {
+                    // Map screen point to active window client coordinates for child drilling lookup
+                    let mut client_pt = screen_pt;
+                    unsafe {
+                        let _ = ScreenToClient(active_hwnd, &mut client_pt);
+                    }
+                    let child = unsafe { RealChildWindowFromPoint(active_hwnd, client_pt) };
+                    if child.0 == 0 || child == active_hwnd {
+                        break;
+                    }
+                    active_hwnd = child;
+                }
+
+                // Map screen point to the deepest targeted child's client coordinates for input dispatch
+                let mut pt_client = screen_pt;
+                unsafe {
+                    let _ = ScreenToClient(active_hwnd, &mut pt_client);
+                }
+
+                let packed_coords = ((pt_client.y as u32) << 16) | (pt_client.x as u32 & 0xFFFF);
+
+                // Post background activation messages to trick window into feeling active
+                unsafe {
+                    let _ = PostMessageW(active_hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
+                    let _ = PostMessageW(active_hwnd, WM_ACTIVATE, WPARAM(WA_ACTIVE as usize), LPARAM(0));
+                    let _ = PostMessageW(active_hwnd, WM_SETFOCUS, WPARAM(0), LPARAM(0));
+                }
+
+                let (msg, wparam) = match action {
+                    MouseAction::Down => {
+                        match _button {
+                            MouseButton::Left => (WM_LBUTTONDOWN, WPARAM(0x0001)),
+                            MouseButton::Right => (WM_RBUTTONDOWN, WPARAM(0x0002)),
+                            MouseButton::Middle => (WM_MBUTTONDOWN, WPARAM(0x0010)),
+                            MouseButton::None => (WM_MOUSEMOVE, WPARAM(0)),
+                        }
+                    }
+                    MouseAction::Up => {
+                        match _button {
+                            MouseButton::Left => (WM_LBUTTONUP, WPARAM(0)),
+                            MouseButton::Right => (WM_RBUTTONUP, WPARAM(0)),
+                            MouseButton::Middle => (WM_MBUTTONUP, WPARAM(0)),
+                            MouseButton::None => (WM_MOUSEMOVE, WPARAM(0)),
+                        }
+                    }
+                    MouseAction::Move => (WM_MOUSEMOVE, WPARAM(0)),
+                    MouseAction::Scroll { delta } => {
+                        let abs_x = rect.left + parent_x;
+                        let abs_y = rect.top + parent_y;
+                        let wp = ((delta as u32) << 16) as usize;
+                        let lp = ((abs_y as u32) << 16) | (abs_x as u32 & 0xFFFF);
+                        unsafe {
+                            let _ = PostMessageW(active_hwnd, WM_MOUSEWHEEL, WPARAM(wp), LPARAM(lp as isize));
+                        }
+                        return;
+                    }
+                    MouseAction::RelativeMove { .. } => return,
+                };
+
+                unsafe {
+                    let _ = PostMessageW(active_hwnd, msg, wparam, LPARAM(packed_coords as isize));
+                }
+            }
+            return;
+        } else {
+            // Full desktop mapping
+            out_dx = (x.clamp(0.0, 1.0) * 65535.0) as i32;
+            out_dy = (y.clamp(0.0, 1.0) * 65535.0) as i32;
+            flags |= MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE | MOUSEEVENTF_VIRTUALDESK;
+        }
+    }
+
+    let mut mouse_data: u32 = 0;
+
+    match action {
+        MouseAction::Down => {
+            flags |= match _button {
+                MouseButton::Left => MOUSEEVENTF_LEFTDOWN,
+                MouseButton::Right => MOUSEEVENTF_RIGHTDOWN,
+                MouseButton::Middle => MOUSEEVENTF_MIDDLEDOWN,
+                MouseButton::None => MOUSE_EVENT_FLAGS(0),
+            };
+        }
+        MouseAction::Up => {
+            flags |= match _button {
+                MouseButton::Left => MOUSEEVENTF_LEFTUP,
+                MouseButton::Right => MOUSEEVENTF_RIGHTUP,
+                MouseButton::Middle => MOUSEEVENTF_MIDDLEUP,
+                MouseButton::None => MOUSE_EVENT_FLAGS(0),
+            };
+        }
+        MouseAction::Move => {
+            // Just move, flags already include MOUSEEVENTF_MOVE
+        }
+        MouseAction::RelativeMove { dx, dy } => {
+            flags = MOUSEEVENTF_MOVE; // Remove ABSOLUTE and VIRTUALDESK
+            out_dx = dx;
+            out_dy = dy;
+        }
+        MouseAction::Scroll { delta } => {
+            flags |= MOUSEEVENTF_WHEEL;
+            mouse_data = i32::from(delta) as u32; // Sign-extend i16 → i32 → u32
+        }
+    }
+
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx: out_dx,
+                dy: out_dy,
+                mouseData: mouse_data,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+
+    unsafe {
+        SendInput(&[input], std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+#[cfg(windows)]
+pub fn inject_key_input(vk_code: u16, action: KeyAction, target_hwnd_val: usize) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+        KEYEVENTF_SCANCODE, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
+    };
+
+
+    if target_hwnd_val != 0 {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowThreadProcessId, GetGUIThreadInfo, GUITHREADINFO, PostMessageW,
+            WM_KEYDOWN, WM_KEYUP, WM_ACTIVATE, WM_NCACTIVATE, WA_ACTIVE, WM_SETFOCUS,
+        };
+        use windows::Win32::Foundation::{HWND, WPARAM, LPARAM};
+
+        let top_hwnd = HWND(target_hwnd_val as isize);
+        let thread_id = unsafe { GetWindowThreadProcessId(top_hwnd, None) };
+        let mut active_hwnd = top_hwnd;
+
+        if thread_id != 0 {
+            let mut gui_info = GUITHREADINFO::default();
+            gui_info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+            unsafe {
+                if GetGUIThreadInfo(thread_id, &mut gui_info).is_ok() && gui_info.hwndFocus.0 != 0 {
+                    active_hwnd = gui_info.hwndFocus;
+                }
+            }
+        }
+
+        // Post background activation messages to keep the child window active
+        unsafe {
+            let _ = PostMessageW(active_hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
+            let _ = PostMessageW(active_hwnd, WM_ACTIVATE, WPARAM(WA_ACTIVE as usize), LPARAM(0));
+            let _ = PostMessageW(active_hwnd, WM_SETFOCUS, WPARAM(0), LPARAM(0));
+        }
+
+        let scan_code = unsafe { MapVirtualKeyW(u32::from(vk_code), MAPVK_VK_TO_VSC) } as u32;
+        let is_extended = matches!(
+            vk_code,
+            0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0x5C | 0xA1 | 0xA3 | 0xA5
+        );
+        let ext_bit = if is_extended { 1 << 24 } else { 0 };
+
+        let (msg, lparam) = match action {
+            KeyAction::Down => {
+                (WM_KEYDOWN, ((scan_code << 16) | 1 | ext_bit) as isize)
+            }
+            KeyAction::Up => {
+                (WM_KEYUP, ((scan_code << 16) | 1 | ext_bit | (1 << 30) | (1 << 31)) as isize)
+            }
+        };
+
+        unsafe {
+            let _ = PostMessageW(active_hwnd, msg, WPARAM(vk_code as usize), LPARAM(lparam));
+        }
+        return;
+    }
+
+    let scan_code = unsafe { MapVirtualKeyW(u32::from(vk_code), MAPVK_VK_TO_VSC) } as u16;
+
+    let mut flags = match action {
+        KeyAction::Down => KEYEVENTF_SCANCODE,
+        KeyAction::Up => KEYEVENTF_KEYUP | KEYEVENTF_SCANCODE,
+    };
+
+    // Extended keys: right-side modifiers, arrow keys, Insert/Delete/Home/End/PgUp/PgDn, numpad Enter/Divide
+    let is_extended = matches!(
+        vk_code,
+        0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0x5C | 0xA1 | 0xA3 | 0xA5
+    );
+    if is_extended {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+
+    let input = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(0),
+                wScan: scan_code,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+
+    unsafe {
+        SendInput(&[input], std::mem::size_of::<INPUT>() as i32);
+    }
+}

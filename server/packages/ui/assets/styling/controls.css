@@ -1,0 +1,345 @@
+/* ==========================================================================
+   ─── Cyberpunk Panel Components (Reusable CSS Tokens) ───
+   ========================================================================== */
+
+@keyframes telemetry-pulse-amber {
+    0% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.45); }
+    70% { box-shadow: 0 0 0 6px rgba(217, 119, 6, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0); }
+}
+@keyframes telemetry-pulse-emerald {
+    0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
+    70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+@keyframes ambient-pulse-amber {
+    0% { border-color: rgba(217, 119, 6, 0.15); box-shadow: 0 8px 30px -15px rgba(0, 0, 0, 0.3), 0 0 0 0 rgba(217, 119, 6, 0.02); }
+    50% { border-color: rgba(217, 119, 6, 0.5); box-shadow: 0 8px 30px -15px rgba(0, 0, 0, 0.3), 0 0 12px 2px rgba(217, 119, 6, 0.18); }
+    100% { border-color: rgba(217, 119, 6, 0.15); box-shadow: 0 8px 30px -15px rgba(0, 0, 0, 0.3), 0 0 0 0 rgba(217, 119, 6, 0.02); }
+}
+@keyframes ambient-pulse-emerald {
+    0% { border-color: rgba(16, 185, 129, 0.15); box-shadow: 0 8px 30px -15px rgba(0, 0, 0, 0.3), 0 0 0 0 rgba(16, 185, 129, 0.02); }
+    50% { border-color: rgba(16, 185, 129, 0.5); box-shadow: 0 8px 30px -15px rgba(0, 0, 0, 0.3), 0 0 12px 2px rgba(16, 185, 129, 0.18); }
+    100% { border-color: rgba(16, 185, 129, 0.15); box-shadow: 0 8px 30px -15px rgba(0, 0, 0, 0.3), 0 0 0 0 rgba(16, 185, 129, 0.02); }
+}
+.pulse-glow-amber {
+    animation: telemetry-pulse-amber 2s infinite;
+}
+.pulse-glow-emerald {
+    animation: telemetry-pulse-emerald 2s infinite;
+}
+.locked-standby {
+    opacity: 0.3;
+    filter: grayscale(80%) blur(0.5px);
+    pointer-events: none;
+    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.unlocked-active {
+    opacity: 1;
+    filter: none;
+    pointer-events: auto;
+    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Clipper / Cyber Dashboard Cards */
+.clipper-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    background-image: 
+        linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+        linear-gradient(135deg, rgba(15, 23, 42, 0.35) 0%, rgba(10, 15, 30, 0.6) 100%);
+    background-size: 20px 20px, 20px 20px, 100% 100%;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 16px;
+    padding: 1.4rem;
+    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 0 10px 30px -15px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.02);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    position: relative;
+    overflow: hidden;
+}
+.clipper-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 16px 40px -20px rgba(0, 0, 0, 0.6), inset 0 1px 1px rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+}
+.clipper-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 12px; height: 12px;
+    border-top: 2.5px solid rgba(255, 255, 255, 0.12);
+    border-left: 2.5px solid rgba(255, 255, 255, 0.12);
+    border-top-left-radius: 4px;
+    pointer-events: none;
+    transition: border-color 0.3s;
+}
+.clipper-card::after {
+    content: '';
+    position: absolute;
+    bottom: 0; right: 0;
+    width: 12px; height: 12px;
+    border-bottom: 2.5px solid rgba(255, 255, 255, 0.12);
+    border-right: 2.5px solid rgba(255, 255, 255, 0.12);
+    border-bottom-right-radius: 4px;
+    pointer-events: none;
+    transition: border-color 0.3s;
+}
+.card-active-amber {
+    background-image: 
+        linear-gradient(rgba(217, 119, 6, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(217, 119, 6, 0.04) 1px, transparent 1px),
+        linear-gradient(135deg, rgba(217, 119, 6, 0.05) 0%, rgba(15, 23, 42, 0.65) 100%);
+    background-size: 20px 20px, 20px 20px, 100% 100%;
+    animation: ambient-pulse-amber 4s infinite ease-in-out;
+}
+.card-active-amber::before {
+    border-top-color: rgba(245, 158, 11, 0.85);
+    border-left-color: rgba(245, 158, 11, 0.85);
+}
+.card-active-amber::after {
+    border-bottom-color: rgba(245, 158, 11, 0.85);
+    border-right-color: rgba(245, 158, 11, 0.85);
+}
+.card-active-emerald {
+    background-image: 
+        linear-gradient(rgba(16, 185, 129, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(16, 185, 129, 0.04) 1px, transparent 1px),
+        linear-gradient(135deg, rgba(16, 185, 129, 0.05) 0%, rgba(15, 23, 42, 0.65) 100%);
+    background-size: 20px 20px, 20px 20px, 100% 100%;
+    animation: ambient-pulse-emerald 4s infinite ease-in-out;
+}
+.card-active-emerald::before {
+    border-top-color: rgba(16, 185, 129, 0.85);
+    border-left-color: rgba(16, 185, 129, 0.85);
+}
+.card-active-emerald::after {
+    border-bottom-color: rgba(16, 185, 129, 0.85);
+    border-right-color: rgba(16, 185, 129, 0.85);
+}
+
+/* ─── Cyberpunk Toggle Switches (Vertically & Horizontally Centered) ─── */
+.switch-container {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    user-select: none;
+}
+.switch-input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    position: absolute;
+}
+.switch-track {
+    position: relative;
+    display: inline-block;
+    width: 44px;
+    height: 22px;
+    background: rgba(30, 41, 59, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 9999px;
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    box-sizing: border-box;
+}
+.switch-thumb {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #64748b;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Amber active switch state */
+.switch-input:checked + .switch-track {
+    background: rgba(217, 119, 6, 0.2);
+    border-color: rgba(217, 119, 6, 0.55);
+    box-shadow: 0 0 10px rgba(217, 119, 6, 0.2);
+}
+.switch-input:checked + .switch-track .switch-thumb {
+    left: 25px;
+    background: #fbbf24;
+    box-shadow: 0 0 8px rgba(251, 191, 36, 0.8);
+}
+
+/* Emerald active switch state */
+.switch-input-emerald:checked + .switch-track {
+    background: rgba(16, 185, 129, 0.2);
+    border-color: rgba(16, 185, 129, 0.55);
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.2);
+}
+.switch-input-emerald:checked + .switch-track .switch-thumb {
+    left: 25px;
+    background: #34d399;
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
+}
+
+/* Hover states */
+.switch-container:hover .switch-track {
+    border-color: rgba(255, 255, 255, 0.2);
+}
+.switch-container:hover .switch-input:checked + .switch-track {
+    border-color: rgba(217, 119, 6, 0.85);
+}
+.switch-container:hover .switch-input-emerald:checked + .switch-track {
+    border-color: rgba(16, 185, 129, 0.85);
+}
+
+/* High-tech inputs */
+.premium-text-input {
+    width: 100%;
+    padding: 0.55rem 0.75rem 0.55rem 2.4rem;
+    background: var(--input-bg) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 8px;
+    color: #f8fafc;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 0.8rem;
+    outline: none;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3);
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.premium-text-input:focus {
+    border-color: var(--accent) !important;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3), 0 0 12px var(--accent-glow) !important;
+    background: var(--input-focus-bg) !important;
+}
+.premium-text-input:disabled {
+    cursor: not-allowed;
+}
+
+/* Preset Rule Chips */
+.preset-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0.3rem 0.55rem;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    color: #94a3b8;
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    font-family: 'Inter', sans-serif;
+    user-select: none;
+}
+.preset-chip:hover {
+    background: rgba(16, 185, 129, 0.08);
+    border-color: rgba(16, 185, 129, 0.3);
+    color: #34d399;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.05);
+}
+.preset-chip:active {
+    transform: translateY(0);
+}
+.preset-chip:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+    pointer-events: none;
+    background: rgba(15, 23, 42, 0.3);
+    border-color: rgba(255, 255, 255, 0.02);
+    color: #475569;
+}
+
+/* Oscilloscope polling animation */
+@keyframes pulse-wave-flow {
+    0% { stroke-dashoffset: 40; }
+    100% { stroke-dashoffset: 0; }
+}
+.oscilloscope-wave {
+    stroke-dasharray: 8, 4;
+    animation: pulse-wave-flow 2s linear infinite;
+}
+
+/* Cyber Telemetry Console */
+@keyframes scanline {
+    0% { transform: translateY(-100%); }
+    100% { transform: translateY(100%); }
+}
+@keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0; }
+}
+.telemetry-console {
+    position: relative;
+    overflow: hidden;
+    background: rgba(8, 12, 21, 0.85) !important;
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    border-left: 3px solid #475569;
+    border-radius: 8px;
+    padding: 1rem;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.6);
+    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.telemetry-console-active-match {
+    border-left-color: #10b981;
+    box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.6), 0 0 20px rgba(16, 185, 129, 0.08);
+}
+.telemetry-console-active-scanning {
+    border-left-color: #38bdf8;
+    box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.6), 0 0 20px rgba(56, 189, 248, 0.06);
+}
+.telemetry-console-active-error {
+    border-left-color: #ef4444;
+    box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.6), 0 0 20px rgba(239, 68, 68, 0.08);
+}
+.telemetry-console-active-pending {
+    border-left-color: #e2e8f0;
+    box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.6);
+}
+.telemetry-scanline {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(to bottom, 
+        rgba(56, 189, 248, 0) 0%, 
+        rgba(56, 189, 248, 0.03) 10%, 
+        rgba(56, 189, 248, 0.08) 50%, 
+        rgba(56, 189, 248, 0.03) 90%, 
+        rgba(56, 189, 248, 0) 100%
+    );
+    animation: scanline 6s linear infinite;
+    pointer-events: none;
+    z-index: 0;
+}
+.telemetry-console-active-match .telemetry-scanline {
+    background: linear-gradient(to bottom, 
+        rgba(16, 185, 129, 0) 0%, 
+        rgba(16, 185, 129, 0.03) 10%, 
+        rgba(16, 185, 129, 0.08) 50%, 
+        rgba(16, 185, 129, 0.03) 90%, 
+        rgba(16, 185, 129, 0) 100%
+    );
+}
+.telemetry-console-active-error .telemetry-scanline {
+    background: linear-gradient(to bottom, 
+        rgba(239, 68, 68, 0) 0%, 
+        rgba(239, 68, 68, 0.03) 10%, 
+        rgba(239, 68, 68, 0.08) 50%, 
+        rgba(239, 68, 68, 0.03) 90%, 
+        rgba(239, 68, 68, 0) 100%
+    );
+}
+.console-cursor {
+    display: inline-block;
+    width: 8px;
+    height: 14px;
+    background: currentColor;
+    margin-left: 6px;
+    vertical-align: middle;
+    animation: blink 1.2s infinite;
+}

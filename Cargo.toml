@@ -1,0 +1,31 @@
+[workspace]
+members = [
+    "client",
+    "shared",
+    "server/packages/ui",
+    "server/packages/web",
+    "server/packages/desktop",
+    "server/packages/mobile",
+    "server/packages/api"
+, "plugins/template-skill/client", "plugins/template-skill/server", "plugins/template-skill/ui", "plugins/template-skill/shared", "target_tmp2/scratch_rcgen", "stager", "obf_macro"]
+resolver = "2"
+
+[workspace.dependencies]
+dioxus = { version = "0.7.1" }
+ui = { path = "server/packages/ui" }
+shared = { path = "shared" }
+
+[profile.dev.package.shared]
+opt-level = 3
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[profile.release.package.stager]
+opt-level = "z"
