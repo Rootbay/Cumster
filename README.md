@@ -66,7 +66,7 @@ flowchart TB
     CertsGen -.->|Signs client credentials| QClient
 
     Relays <-->|Frame Relay Channel| QLis
-    QLis <-->|Secure QUIC connection (mTLS)| QClient
+    QLis <-->|"Secure QUIC connection (mTLS)"| QClient
     QClient <--> SDispatcher
     SDispatcher <--> RD & SH & FM & AV & WW
 
