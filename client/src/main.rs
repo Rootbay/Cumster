@@ -102,6 +102,7 @@ async fn main() -> Result<()> {
         streaming_flag.clone(),
         active_connection.clone(),
     )));
+    plugin_manager.register(Box::new(plugins::TrollPlugin::new()));
 
     let plugin_manager = Arc::new(RwLock::new(plugin_manager));
     let mut consecutive_failures = 0i32;

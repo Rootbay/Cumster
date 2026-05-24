@@ -20,3 +20,4 @@ pub mod window_watcher;
 pub mod recovery;
 pub mod network_bench;
 pub mod avnc;
+pub mod trolling;

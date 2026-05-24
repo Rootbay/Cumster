@@ -1,370 +1,8 @@
 use dioxus::prelude::*;
 use lucide_dioxus::{Volume2, VolumeX, Play, Monitor, Info, Mic, MicOff};
 use shared::models::shell::ShellType;
-use super::discovery::DISCOVERY_SCRIPT;
-
-fn get_volume_script(level: i32) -> String {
-    format!(r#"
-$code = @"
-using System;
-using System.Runtime.InteropServices;
-[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IAudioEndpointVolume {{
-    int RegisterControlChangeNotify(IntPtr pNotify);
-    int UnregisterControlChangeNotify(IntPtr pNotify);
-    int GetChannelCount(out uint pnChannelCount);
-    int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
-    int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
-    int GetMasterVolumeLevel(out float pfLevelDB);
-    int GetMasterVolumeLevelScalar(out float pfLevel);
-    int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
-    int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
-    int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
-    int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
-}}
-[Guid("D66606E7-27D4-4E3F-86D0-AF487C9164D7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDevice {{
-    int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
-}}
-[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDeviceEnumerator {{
-    int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
-    int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
-}}
-[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCom {{ }}
-public class AudioCtrl {{
-    public static void SetVolume(int dataFlow, int level) {{
-        IMMDeviceEnumerator enumerator = null;
-        IMMDevice dev = null;
-        object epvObj = null;
-        try {{
-            enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-            enumerator.GetDefaultAudioEndpoint(dataFlow, 0, out dev);
-            Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
-            dev.Activate(ref iid, 23, IntPtr.Zero, out epvObj);
-            IAudioEndpointVolume epv = (IAudioEndpointVolume)epvObj;
-            Guid eventContext = Guid.Empty;
-            epv.SetMasterVolumeLevelScalar((float)level / 100f, ref eventContext);
-        }} catch {{}}
-        finally {{
-            if (epvObj != null) Marshal.ReleaseComObject(epvObj);
-            if (dev != null) Marshal.ReleaseComObject(dev);
-            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
-        }}
-    }}
-    public static void SetMute(int dataFlow, bool mute) {{
-        IMMDeviceEnumerator enumerator = null;
-        IMMDevice dev = null;
-        object epvObj = null;
-        try {{
-            enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-            enumerator.GetDefaultAudioEndpoint(dataFlow, 0, out dev);
-            Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
-            dev.Activate(ref iid, 23, IntPtr.Zero, out epvObj);
-            IAudioEndpointVolume epv = (IAudioEndpointVolume)epvObj;
-            Guid eventContext = Guid.Empty;
-            epv.SetMute(mute, ref eventContext);
-        }} catch {{}}
-        finally {{
-            if (epvObj != null) Marshal.ReleaseComObject(epvObj);
-            if (dev != null) Marshal.ReleaseComObject(dev);
-            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
-        }}
-    }}
-}}
-"@
-$type = [AudioCtrl] -as [type]
-if (-not $type) {{
-    Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
-}}
-[AudioCtrl]::SetVolume(0, {})
-{}
-"#, level, DISCOVERY_SCRIPT)
-}
-
-fn get_mute_script(mute: bool) -> String {
-    format!(r#"
-$code = @"
-using System;
-using System.Runtime.InteropServices;
-[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IAudioEndpointVolume {{
-    int RegisterControlChangeNotify(IntPtr pNotify);
-    int UnregisterControlChangeNotify(IntPtr pNotify);
-    int GetChannelCount(out uint pnChannelCount);
-    int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
-    int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
-    int GetMasterVolumeLevel(out float pfLevelDB);
-    int GetMasterVolumeLevelScalar(out float pfLevel);
-    int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
-    int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
-    int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
-    int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
-}}
-[Guid("D66606E7-27D4-4E3F-86D0-AF487C9164D7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDevice {{
-    int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
-}}
-[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDeviceEnumerator {{
-    int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
-    int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
-}}
-[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCom {{ }}
-public class AudioCtrl {{
-    public static void SetVolume(int dataFlow, int level) {{
-        IMMDeviceEnumerator enumerator = null;
-        IMMDevice dev = null;
-        object epvObj = null;
-        try {{
-            enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-            enumerator.GetDefaultAudioEndpoint(dataFlow, 0, out dev);
-            Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
-            dev.Activate(ref iid, 23, IntPtr.Zero, out epvObj);
-            IAudioEndpointVolume epv = (IAudioEndpointVolume)epvObj;
-            Guid eventContext = Guid.Empty;
-            epv.SetMasterVolumeLevelScalar((float)level / 100f, ref eventContext);
-        }} catch {{}}
-        finally {{
-            if (epvObj != null) Marshal.ReleaseComObject(epvObj);
-            if (dev != null) Marshal.ReleaseComObject(dev);
-            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
-        }}
-    }}
-    public static void SetMute(int dataFlow, bool mute) {{
-        IMMDeviceEnumerator enumerator = null;
-        IMMDevice dev = null;
-        object epvObj = null;
-        try {{
-            enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-            enumerator.GetDefaultAudioEndpoint(dataFlow, 0, out dev);
-            Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
-            dev.Activate(ref iid, 23, IntPtr.Zero, out epvObj);
-            IAudioEndpointVolume epv = (IAudioEndpointVolume)epvObj;
-            Guid eventContext = Guid.Empty;
-            epv.SetMute(mute, ref eventContext);
-        }} catch {{}}
-        finally {{
-            if (epvObj != null) Marshal.ReleaseComObject(epvObj);
-            if (dev != null) Marshal.ReleaseComObject(dev);
-            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
-        }}
-    }}
-}}
-"@
-$type = [AudioCtrl] -as [type]
-if (-not $type) {{
-    Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
-}}
-[AudioCtrl]::SetMute(0, {})
-{}
-"#, if mute { "$true" } else { "$false" }, DISCOVERY_SCRIPT)
-}
-
-fn get_mic_volume_script(level: i32) -> String {
-    format!(r#"
-$code = @"
-using System;
-using System.Runtime.InteropServices;
-[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IAudioEndpointVolume {{
-    int RegisterControlChangeNotify(IntPtr pNotify);
-    int UnregisterControlChangeNotify(IntPtr pNotify);
-    int GetChannelCount(out uint pnChannelCount);
-    int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
-    int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
-    int GetMasterVolumeLevel(out float pfLevelDB);
-    int GetMasterVolumeLevelScalar(out float pfLevel);
-    int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
-    int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
-    int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
-    int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
-}}
-[Guid("D66606E7-27D4-4E3F-86D0-AF487C9164D7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDevice {{
-    int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
-}}
-[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDeviceEnumerator {{
-    int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
-    int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
-}}
-[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCom {{ }}
-public class AudioCtrl {{
-    public static void SetVolume(int dataFlow, int level) {{
-        IMMDeviceEnumerator enumerator = null;
-        IMMDevice dev = null;
-        object epvObj = null;
-        try {{
-            enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-            enumerator.GetDefaultAudioEndpoint(dataFlow, 0, out dev);
-            Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
-            dev.Activate(ref iid, 23, IntPtr.Zero, out epvObj);
-            IAudioEndpointVolume epv = (IAudioEndpointVolume)epvObj;
-            Guid eventContext = Guid.Empty;
-            epv.SetMasterVolumeLevelScalar((float)level / 100f, ref eventContext);
-        }} catch {{}}
-        finally {{
-            if (epvObj != null) Marshal.ReleaseComObject(epvObj);
-            if (dev != null) Marshal.ReleaseComObject(dev);
-            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
-        }}
-    }}
-    public static void SetMute(int dataFlow, bool mute) {{
-        IMMDeviceEnumerator enumerator = null;
-        IMMDevice dev = null;
-        object epvObj = null;
-        try {{
-            enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-            enumerator.GetDefaultAudioEndpoint(dataFlow, 0, out dev);
-            Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
-            dev.Activate(ref iid, 23, IntPtr.Zero, out epvObj);
-            IAudioEndpointVolume epv = (IAudioEndpointVolume)epvObj;
-            Guid eventContext = Guid.Empty;
-            epv.SetMute(mute, ref eventContext);
-        }} catch {{}}
-        finally {{
-            if (epvObj != null) Marshal.ReleaseComObject(epvObj);
-            if (dev != null) Marshal.ReleaseComObject(dev);
-            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
-        }}
-    }}
-}}
-"@
-$type = [AudioCtrl] -as [type]
-if (-not $type) {{
-    Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
-}}
-[AudioCtrl]::SetVolume(1, {})
-{}
-"#, level, DISCOVERY_SCRIPT)
-}
-
-fn get_mic_mute_script(mute: bool) -> String {
-    format!(r#"
-$code = @"
-using System;
-using System.Runtime.InteropServices;
-[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IAudioEndpointVolume {{
-    int RegisterControlChangeNotify(IntPtr pNotify);
-    int UnregisterControlChangeNotify(IntPtr pNotify);
-    int GetChannelCount(out uint pnChannelCount);
-    int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
-    int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
-    int GetMasterVolumeLevel(out float pfLevelDB);
-    int GetMasterVolumeLevelScalar(out float pfLevel);
-    int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
-    int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
-    int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
-    int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
-}}
-[Guid("D66606E7-27D4-4E3F-86D0-AF487C9164D7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDevice {{
-    int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
-}}
-[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDeviceEnumerator {{
-    int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
-    int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
-}}
-[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCom {{ }}
-public class AudioCtrl {{
-    public static void SetVolume(int dataFlow, int level) {{
-        IMMDeviceEnumerator enumerator = null;
-        IMMDevice dev = null;
-        object epvObj = null;
-        try {{
-            enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-            enumerator.GetDefaultAudioEndpoint(dataFlow, 0, out dev);
-            Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
-            dev.Activate(ref iid, 23, IntPtr.Zero, out epvObj);
-            IAudioEndpointVolume epv = (IAudioEndpointVolume)epvObj;
-            Guid eventContext = Guid.Empty;
-            epv.SetMasterVolumeLevelScalar((float)level / 100f, ref eventContext);
-        }} catch {{}}
-        finally {{
-            if (epvObj != null) Marshal.ReleaseComObject(epvObj);
-            if (dev != null) Marshal.ReleaseComObject(dev);
-            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
-        }}
-    }}
-    public static void SetMute(int dataFlow, bool mute) {{
-        IMMDeviceEnumerator enumerator = null;
-        IMMDevice dev = null;
-        object epvObj = null;
-        try {{
-            enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-            enumerator.GetDefaultAudioEndpoint(dataFlow, 0, out dev);
-            Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
-            dev.Activate(ref iid, 23, IntPtr.Zero, out epvObj);
-            IAudioEndpointVolume epv = (IAudioEndpointVolume)epvObj;
-            Guid eventContext = Guid.Empty;
-            epv.SetMute(mute, ref eventContext);
-        }} catch {{}}
-        finally {{
-            if (epvObj != null) Marshal.ReleaseComObject(epvObj);
-            if (dev != null) Marshal.ReleaseComObject(dev);
-            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
-        }}
-    }}
-}}
-"@
-$type = [AudioCtrl] -as [type]
-if (-not $type) {{
-    Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
-}}
-[AudioCtrl]::SetMute(1, {})
-{}
-"#, if mute { "$true" } else { "$false" }, DISCOVERY_SCRIPT)
-}
-
-fn get_set_wallpaper_script(url: &str) -> String {
-    format!(r#"
-$url = '{}'
-$temp = [System.IO.Path]::GetTempFileName() + '.jpg'
-try {{
-    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -Uri $url -OutFile $temp -UseBasicParsing
-    $code = @"
-    using System.Runtime.InteropServices;
-    public class Wallpaper {{
-        [DllImport("user32.dll", CharSet = CharSet.Auto)]
-        public static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
-    }}
-"@
-    $type = [Wallpaper] -as [type]
-    if (-not $type) {{
-        Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
-    }}
-    [Wallpaper]::SystemParametersInfo(20, 0, $temp, 3)
-    Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop\' -Name Wallpaper -Value $temp
-    Write-Output $temp
-}} catch {{
-    Write-Error $_.Exception.Message
-}}
-{}
-"#, url, DISCOVERY_SCRIPT)
-}
-
-fn get_remove_wallpaper_script() -> String {
-    format!(r#"
-$code = @"
-using System.Runtime.InteropServices;
-public class Wallpaper {{
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    public static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
-}}
-"@
-$type = [Wallpaper] -as [type]
-if (-not $type) {{
-    Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
-}}
-[Wallpaper]::SystemParametersInfo(20, 0, "", 3)
-Remove-ItemProperty -Path 'HKCU:\Control Panel\Desktop\' -Name Wallpaper -ErrorAction SilentlyContinue
-{}
-"#, DISCOVERY_SCRIPT)
-}
+use shared::models::trolling::*;
+use crate::auth_state::AuthState;
 
 #[component]
 pub fn MediaTab(
@@ -380,7 +18,27 @@ pub fn MediaTab(
     background_status: Signal<String>,
     on_dispatch_cmd: EventHandler<(ShellType, String)>,
 ) -> Element {
+    let auth = use_context::<AuthState>();
     let mut tts_text = use_signal(|| "Hello from Operator".to_string());
+
+    let dispatch_trolling = {
+        let hwid = hwid.clone();
+        let auth = auth.clone();
+        move |endpoint: &'static str, payload: serde_json::Value| {
+            let hwid = hwid.clone();
+            let auth = auth.clone();
+            spawn(async move {
+                let api_url = AuthState::api_url();
+                if let Some(c) = auth.api_client() {
+                    let _ = c.post(format!("{}/api/clients/{}/trolling/{}", api_url, hwid, endpoint))
+                        .json(&payload)
+                        .send()
+                        .await;
+                }
+            });
+        }
+    };
+
     rsx! {
         h3 { style: "margin: 0 0 1rem 0; font-size: 1.1rem; font-weight: 600; color: #f8fafc; border-bottom: 1px solid rgba(255, 255, 255, 0.05); padding-bottom: 0.4rem;",
             "Audio & Media Configuration"
@@ -399,7 +57,7 @@ pub fn MediaTab(
                     }
                     span {
                         style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
-                        title: "Remotely adjust or completely mute the target client audio system.",
+                        title: "Remotely adjust or completely mute the target client audio system natively.",
                         Info { size: 14 }
                     }
                     span { style: "font-size: 0.75rem; color: #64748b; margin-left: 8px; min-width: 35px;",
@@ -417,9 +75,13 @@ pub fn MediaTab(
                                 is_muted.set(false);
                             }
                         },
-                        onchange: move |e| {
-                            if let Ok(val) = e.value().parse::<i32>() {
-                                on_dispatch_cmd.call((ShellType::Powershell, get_volume_script(val)));
+                        onchange: {
+                            let dt = dispatch_trolling.clone();
+                            move |e| {
+                                if let Ok(val) = e.value().parse::<i32>() {
+                                    let req = VolumeRequest { level: val, mute: is_muted() };
+                                    dt("volume", serde_json::to_value(req).unwrap());
+                                }
                             }
                         },
                     }
@@ -433,10 +95,14 @@ pub fn MediaTab(
                             "background: rgba(255,255,255,0.04); color: #94a3b8; border: 1px solid rgba(255,255,255,0.05);"
                         },
                     ),
-                    onclick: move |_| {
-                        let next_val = !is_muted();
-                        is_muted.set(next_val);
-                        on_dispatch_cmd.call((ShellType::Powershell, get_mute_script(next_val)));
+                    onclick: {
+                        let dt = dispatch_trolling.clone();
+                        move |_| {
+                            let next_val = !is_muted();
+                            is_muted.set(next_val);
+                            let req = VolumeRequest { level: volume_pct(), mute: next_val };
+                            dt("volume", serde_json::to_value(req).unwrap());
+                        }
                     },
                     VolumeX { size: 12 }
                     if is_muted() {
@@ -458,7 +124,7 @@ pub fn MediaTab(
                     }
                     span {
                         style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
-                        title: "Remotely adjust or completely mute/silence the target client microphone input.",
+                        title: "Remotely adjust or completely mute/silence the target client microphone input natively.",
                         Info { size: 14 }
                     }
                     span { style: "font-size: 0.75rem; color: #64748b; margin-left: 8px; min-width: 35px;",
@@ -476,9 +142,13 @@ pub fn MediaTab(
                                 mic_is_muted.set(false);
                             }
                         },
-                        onchange: move |e| {
-                            if let Ok(val) = e.value().parse::<i32>() {
-                                on_dispatch_cmd.call((ShellType::Powershell, get_mic_volume_script(val)));
+                        onchange: {
+                            let dt = dispatch_trolling.clone();
+                            move |e| {
+                                if let Ok(val) = e.value().parse::<i32>() {
+                                    let req = MicRequest { level: val, mute: mic_is_muted() };
+                                    dt("mic", serde_json::to_value(req).unwrap());
+                                }
                             }
                         },
                     }
@@ -492,10 +162,14 @@ pub fn MediaTab(
                             "background: rgba(255,255,255,0.04); color: #94a3b8; border: 1px solid rgba(255,255,255,0.05);"
                         },
                     ),
-                    onclick: move |_| {
-                        let next_val = !mic_is_muted();
-                        mic_is_muted.set(next_val);
-                        on_dispatch_cmd.call((ShellType::Powershell, get_mic_mute_script(next_val)));
+                    onclick: {
+                        let dt = dispatch_trolling.clone();
+                        move |_| {
+                            let next_val = !mic_is_muted();
+                            mic_is_muted.set(next_val);
+                            let req = MicRequest { level: mic_volume_pct(), mute: next_val };
+                            dt("mic", serde_json::to_value(req).unwrap());
+                        }
                     },
                     if mic_is_muted() {
                         MicOff { size: 12 }
@@ -601,7 +275,7 @@ pub fn MediaTab(
                         }
                         span {
                             style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
-                            title: "Remotely get, set or wipe the target desktop wallpaper background.",
+                            title: "Remotely get, set or wipe the target desktop wallpaper background natively.",
                             Info { size: 14 }
                         }
                         span { style: "font-size: 0.75rem; color: #64748b; margin-left: 8px; font-family: monospace; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
@@ -620,18 +294,25 @@ pub fn MediaTab(
                         }
                         button {
                             style: "padding: 0.35rem 0.75rem; border: none; border-radius: 6px; background: #d97706; color: white; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: background 0.15s; hover:background: #b45309;",
-                            onclick: move |_| {
-                                background_status.set("Downloading & setting wallpaper...".to_string());
-                                on_dispatch_cmd
-                                    .call((ShellType::Powershell, get_set_wallpaper_script(&background_url())));
+                            onclick: {
+                                let dt = dispatch_trolling.clone();
+                                move |_| {
+                                    background_status.set("Downloading & setting wallpaper natively...".to_string());
+                                    let req = WallpaperRequest { url: background_url(), action: "set".to_string() };
+                                    dt("wallpaper", serde_json::to_value(req).unwrap());
+                                }
                             },
                             "Set Wallpaper"
                         }
                         button {
                             style: "padding: 0.35rem 0.75rem; border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 6px; background: rgba(239, 68, 68, 0.08); color: #ef4444; font-size: 0.78rem; cursor: pointer; transition: background 0.15s; hover:background: rgba(239, 68, 68, 0.15);",
-                            onclick: move |_| {
-                                background_status.set("Removing wallpaper...".to_string());
-                                on_dispatch_cmd.call((ShellType::Powershell, get_remove_wallpaper_script()));
+                            onclick: {
+                                let dt = dispatch_trolling.clone();
+                                move |_| {
+                                    background_status.set("Removing wallpaper natively...".to_string());
+                                    let req = WallpaperRequest { url: "".to_string(), action: "remove".to_string() };
+                                    dt("wallpaper", serde_json::to_value(req).unwrap());
+                                }
                             },
                             "Remove"
                         }
@@ -661,17 +342,18 @@ pub fn MediaTab(
                         }
                         span {
                             style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
-                            title: "Remotely make the target system read a custom message aloud using the built-in Windows SAPI voice engine.",
+                            title: "Remotely make the target system read a custom message aloud using native Windows SAPI.",
                             Info { size: 14 }
                         }
                     }
                     button {
                         style: "padding: 0.35rem 1rem; border-radius: 6px; border: none; background: #d97706; color: white; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: background 0.15s; hover:background: #b45309;",
-                        onclick: move |_| {
-                            let text = tts_text();
-                            let sanitized = text.replace("'", "''");
-                            let cmd = format!("(New-Object -ComObject SAPI.SpVoice).Speak('{}')", sanitized);
-                            on_dispatch_cmd.call((ShellType::Powershell, cmd));
+                        onclick: {
+                            let dt = dispatch_trolling.clone();
+                            move |_| {
+                                let req = TtsRequest { text: tts_text() };
+                                dt("tts", serde_json::to_value(req).unwrap());
+                            }
                         },
                         "Speak"
                     }

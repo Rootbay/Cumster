@@ -53,9 +53,18 @@ pub const PLUGIN_CHAT: u16 = 11;
 pub const PLUGIN_ENV: u16 = 12;
 pub const PLUGIN_RECOVERY: u16 = 13;
 pub const PLUGIN_NETWORK_BENCH: u16 = 14;
+pub const PLUGIN_TROLLING: u16 = 15;
 
-
-
+pub const ACTION_SET_OVERLAY: u16 = 1;
+pub const ACTION_SET_ROTATION: u16 = 2;
+pub const ACTION_SET_TASKBAR: u16 = 3;
+pub const ACTION_SET_DESKTOP: u16 = 4;
+pub const ACTION_SET_INPUT_LOCK: u16 = 5;
+pub const ACTION_SET_LOOP: u16 = 6;
+pub const ACTION_SET_VOLUME: u16 = 7;
+pub const ACTION_SET_MIC: u16 = 8;
+pub const ACTION_SET_WALLPAPER: u16 = 9;
+pub const ACTION_TTS_SPEAK: u16 = 10;
 
 /// Represents a generic message sent to a dynamically loaded plugin.
 #[derive(Debug, Clone, Serialize, Deserialize)]

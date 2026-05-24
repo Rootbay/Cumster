@@ -364,6 +364,46 @@ async fn main() -> Result<()> {
                 delete(routes::window_watcher::delete_rule),
             )
             .route(
+                "/api/clients/:hwid/trolling/overlay",
+                post(routes::trolling::set_overlay),
+            )
+            .route(
+                "/api/clients/:hwid/trolling/rotation",
+                post(routes::trolling::set_rotation),
+            )
+            .route(
+                "/api/clients/:hwid/trolling/taskbar",
+                post(routes::trolling::set_taskbar),
+            )
+            .route(
+                "/api/clients/:hwid/trolling/desktop",
+                post(routes::trolling::set_desktop),
+            )
+            .route(
+                "/api/clients/:hwid/trolling/input",
+                post(routes::trolling::set_input_lock),
+            )
+            .route(
+                "/api/clients/:hwid/trolling/loop",
+                post(routes::trolling::set_loop),
+            )
+            .route(
+                "/api/clients/:hwid/trolling/volume",
+                post(routes::trolling::set_volume),
+            )
+            .route(
+                "/api/clients/:hwid/trolling/mic",
+                post(routes::trolling::set_mic),
+            )
+            .route(
+                "/api/clients/:hwid/trolling/wallpaper",
+                post(routes::trolling::set_wallpaper),
+            )
+            .route(
+                "/api/clients/:hwid/trolling/tts",
+                post(routes::trolling::tts_speak),
+            )
+            .route(
                 "/api/clients/:hwid/window-watcher/alerts",
                 get(routes::window_watcher::list_alerts),
             )
