@@ -35,8 +35,9 @@ pub struct TriggerBuildRequest {
     build_stager_too: bool,
     stager_url: String,
     payload_key: String,
-    stager_exec: String,
-    hollow_target: String,
+    pub stager_exec: String,
+    pub hollow_target: String,
+    pub stager_debug: bool,
 }
 
 pub async fn create_build(
@@ -112,7 +113,7 @@ pub async fn trigger_build(
     }).to_string();
 
     let res = sqlx::query(
-        "INSERT INTO builds (target, mode, config_json, artifact_path, artifact_size, status, build_log) VALUES (?, ?, ?, None, None, 'building', '')"
+        "INSERT INTO builds (target, mode, config_json, artifact_path, artifact_size, status, build_log) VALUES (?, ?, ?, NULL, NULL, 'building', '')"
     )
     .bind(&req.build_target)
     .bind(&mode)
@@ -369,6 +370,9 @@ async fn run_background_build(build_id: i64, req: TriggerBuildRequest, db: sqlx:
         if !req.pe_icon.is_empty() {
             log_accumulator.push_str(&format!("  PE_ICON_PATH = {}\n", req.pe_icon));
         }
+        if req.stager_debug {
+            log_accumulator.push_str("  STAGER_DEBUG = 1\n");
+        }
         log_accumulator.push('\n');
 
         let stager_args = vec!["build".to_string(), "-p".into(), "stager".into(), "--release".into()];
@@ -388,6 +392,9 @@ async fn run_background_build(build_id: i64, req: TriggerBuildRequest, db: sqlx:
 
         if req.stager_exec == "hollowing" {
             stager_cmd.env("STAGER_HOLLOW_TARGET", &req.hollow_target);
+        }
+        if req.stager_debug {
+            stager_cmd.env("STAGER_DEBUG", "1");
         }
         if !req.pe_icon.is_empty() {
             stager_cmd.env("PE_ICON_PATH", &req.pe_icon);

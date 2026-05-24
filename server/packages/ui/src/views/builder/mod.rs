@@ -38,9 +38,15 @@ pub fn Builder() -> Element {
 
     // Stager Config
     let mut stager_url = use_signal(|| "http://127.0.0.1:8081/api/payload".to_string());
-    let mut payload_key = use_signal(|| uuid::Uuid::new_v4().simple().to_string());
+    let mut payload_key = use_signal(|| {
+        let u = uuid::Uuid::new_v4().simple().to_string();
+        // Replace the last character with 'X' so it is guaranteed to NOT be valid hex.
+        // This ensures stager's build.rs treats it as a 32-byte ASCII string rather than 16-byte hex.
+        format!("{}X", &u[..31])
+    });
     let mut stager_exec = use_signal(|| "memexec".to_string());
     let mut hollow_target = use_signal(|| "C:\\Windows\\System32\\svchost.exe".to_string());
+    let mut stager_debug = use_signal(|| false);
 
     // Build history
     let mut builds = use_signal(Vec::<BuildRecord>::new);
@@ -108,6 +114,7 @@ pub fn Builder() -> Element {
         };
         let s_exec = stager_exec().clone();
         let s_hollow_target = hollow_target().clone();
+        let s_debug = stager_debug().clone();
 
         spawn(async move {
             let client = match auth.api_client() {
@@ -160,6 +167,7 @@ pub fn Builder() -> Element {
                     "payload_key": s_key,
                     "stager_exec": s_exec,
                     "hollow_target": s_hollow_target,
+                    "stager_debug": s_debug,
                 }))
                 .send()
                 .await;
@@ -462,6 +470,21 @@ pub fn Builder() -> Element {
                                         on_change: move |v| hollow_target.set(v),
                                     }
                                 }
+                            }
+                        }
+                        
+                        div { style: "grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin-top: 8px;",
+                            input {
+                                r#type: "checkbox",
+                                id: "stager_debug",
+                                checked: stager_debug(),
+                                disabled: is_building(),
+                                onchange: move |e| stager_debug.set(e.checked()),
+                            }
+                            label {
+                                r#for: "stager_debug",
+                                style: "font-size: 0.85rem; color: var(--text); user-select: none; cursor: pointer;",
+                                "Enable Debug Mode (Shows terminal window and detailed logs when the stager runs)"
                             }
                         }
                     }

@@ -33,6 +33,10 @@ pub struct AppState {
     pub operator_sessions: Arc<DashMap<String, OperatorInfo>>,
     /// In-memory cache for active client check-ins (HWID -> Last Seen).
     pub active_clients: Arc<DashMap<String, std::time::Instant>>,
+    /// Offline GeoIP City database reader.
+    pub geoip_city: Arc<Option<maxminddb::Reader<Vec<u8>>>>,
+    /// Offline GeoIP ASN database reader.
+    pub geoip_asn: Arc<Option<maxminddb::Reader<Vec<u8>>>>,
     /// Sender to trigger QUIC listener restart/update bind address.
     pub quic_addr_tx: Arc<tokio::sync::watch::Sender<std::net::SocketAddr>>,
 }

@@ -1,3 +1,6 @@
+
+
+
 use anyhow::Result;
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,7 +38,16 @@ impl Drop for SchedulerPeriodGuard {
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    
+    if let Err(e) = run_main().await {
+        tracing::error!("Client error: {:?}", e);
+        std::process::exit(1);
+    }
+}
+
+async fn run_main() -> Result<()> {
     tracing_subscriber::fmt::init();
 
     let args: Vec<String> = std::env::args().collect();

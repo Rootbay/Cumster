@@ -26,6 +26,3 @@ strip = true
 lto = true
 codegen-units = 1
 panic = "abort"
-
-[profile.release.package.stager]
-opt-level = "z"

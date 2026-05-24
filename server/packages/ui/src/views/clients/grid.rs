@@ -235,17 +235,27 @@ pub fn ClientsGrid(
                                                 // 6. Ping
                                                 td { style: "padding: 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.05);",
                                                     {
-                                                        let ping_val = client.ping.unwrap_or(0);
-                                                        let (ping_color, ping_bg, ping_border) = if ping_val == 0 {
-                                                            ("#94a3b8", "rgba(255,255,255,0.04)", "rgba(255,255,255,0.08)")
-                                                        } else if ping_val < 100 {
-                                                            ("#34d399", "rgba(52, 211, 153, 0.08)", "rgba(52, 211, 153, 0.2)")
-                                                        } else if ping_val < 300 {
-                                                            ("#fbbf24", "rgba(251, 191, 36, 0.08)", "rgba(251, 191, 36, 0.2)")
+                                                        let is_online = is_client_online(&client.last_seen);
+                                                        let (ping_color, ping_bg, ping_border, ping_text) = if !is_online {
+                                                            ("#94a3b8", "rgba(255,255,255,0.04)", "rgba(255,255,255,0.08)", "Offline".to_string())
                                                         } else {
-                                                            ("#f87171", "rgba(248, 113, 113, 0.08)", "rgba(248, 113, 113, 0.2)")
+                                                            match client.ping {
+                                                                Some(val) => {
+                                                                    if val < 100 {
+                                                                        ("#34d399", "rgba(52, 211, 153, 0.08)", "rgba(52, 211, 153, 0.2)", format!("{} ms", val))
+                                                                    } else if val < 300 {
+                                                                        ("#fbbf24", "rgba(251, 191, 36, 0.08)", "rgba(251, 191, 36, 0.2)", format!("{} ms", val))
+                                                                    } else {
+                                                                        ("#f87171", "rgba(248, 113, 113, 0.08)", "rgba(248, 113, 113, 0.2)", format!("{} ms", val))
+                                                                    }
+                                                                },
+                                                                None => {
+                                                                    // Fallback if online but ping is missing
+                                                                    ("#94a3b8", "rgba(255,255,255,0.04)", "rgba(255,255,255,0.08)", "-".to_string())
+                                                                }
+                                                            }
                                                         };
-                                                        let ping_text = if ping_val == 0 { "Offline".to_string() } else { format!("{} ms", ping_val) };
+                                                        
                                                         rsx! {
                                                             span {
                                                                 style: "font-family: 'Inter', monospace; font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: {ping_color}; background: {ping_bg}; border: 1px solid {ping_border};",

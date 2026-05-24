@@ -8,23 +8,6 @@ use shared::protocol::command::PluginMessage;
 use shared::protocol::response::ClientResponse;
 use tokio::sync::mpsc;
 
-fn is_private_or_loopback(ip_str: &str) -> bool {
-    if let Ok(ip) = ip_str.parse::<std::net::IpAddr>() {
-        match ip {
-            std::net::IpAddr::V4(ipv4) => {
-                ipv4.is_loopback() || ipv4.is_private() || ipv4.is_link_local()
-            }
-            std::net::IpAddr::V6(ipv6) => {
-                ipv6.is_loopback() || 
-                (ipv6.segments()[0] & 0xfe00) == 0xfc00 || // fc00::/7 (ULA)
-                (ipv6.segments()[0] & 0xffc0) == 0xfe80    // fe80::/10 (Link-local)
-            }
-        }
-    } else {
-        ip_str == "127.0.0.1" || ip_str == "::1"
-    }
-}
-
 pub async fn check_window_watcher_rules(state: &AppState, hwid: &str, titles_to_check: Vec<String>) {
     for win_title in titles_to_check {
         let rules: Vec<(i64, String)> = sqlx::query(
@@ -89,56 +72,70 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
 
     let hwid = match handshake {
         ClientHandshake::Full(mut client_info) => {
-            let mut ip = connection.remote_address().ip().to_string();
+            let ip = connection.remote_address().ip().to_string();
             client_info.ip_address = Some(ip.clone());
             client_info.ping = Some(connection.rtt().as_millis() as u64);
-
-            let lookup_url = if is_private_or_loopback(&ip) {
-                "http://ip-api.com/json/".to_string()
-            } else {
-                format!("http://ip-api.com/json/{ip}")
-            };
-
-            if let Ok(resp) = reqwest::get(&lookup_url).await {
-                if let Ok(json) = resp.json::<serde_json::Value>().await {
-                    if json["status"] == "success" {
-                        if let Some(country) = json["country"].as_str() {
-                            let mut loc = country.to_string();
-                            if let Some(city) = json["city"].as_str() {
-                                loc = format!("{city}, {country}");
-                            }
-                            client_info.geo_location = Some(loc);
-                        }
-                        if let Some(code) = json["countryCode"].as_str() {
-                            client_info.country_code = Some(code.to_string());
-                        }
-                        if let Some(query_ip) = json["query"].as_str() {
-                            ip = query_ip.to_string();
-                            client_info.ip_address = Some(ip.clone());
-                        }
-                        if let Some(isp) = json["isp"].as_str() {
-                            client_info.isp = Some(isp.to_string());
-                        }
-                        if let Some(tz) = json["timezone"].as_str() {
-                            client_info.timezone = Some(tz.to_string());
-                        }
-                    }
-                }
-            }
-
-            // The client now generates its own blake3 HWID
             let hwid = client_info.hwid.clone();
 
-            // Fetch existing client info if exists, to preserve user-assigned group (since compile options are static)
+            // Fetch existing client info to preserve group and check if we need a new IP lookup
             let existing_json: Option<String> = sqlx::query_scalar("SELECT info_json FROM clients WHERE hwid = ?")
                 .bind(&hwid)
                 .fetch_optional(&state.db)
                 .await?;
 
+            let mut needs_lookup = true;
             if let Some(json_str) = existing_json {
                 if let Ok(old_info) = serde_json::from_str::<ClientInfo>(&json_str) {
                     if let Some(ref old_group) = old_info.group {
                         client_info.group = Some(old_group.clone());
+                    }
+                    if old_info.ip_address.as_deref() == Some(&ip) {
+                        needs_lookup = false;
+                        client_info.geo_location = old_info.geo_location;
+                        client_info.country_code = old_info.country_code;
+                        client_info.isp = old_info.isp;
+                        client_info.timezone = old_info.timezone;
+                    }
+                }
+            }
+
+            if needs_lookup {
+                if let Ok(ip_addr) = ip.parse::<std::net::IpAddr>() {
+                    // Offline City Lookup
+                    if let Some(city_db) = state.geoip_city.as_ref() {
+                        if let Ok(city) = city_db.lookup::<maxminddb::geoip2::City>(ip_addr) {
+                            let mut loc = String::new();
+                            if let Some(country) = city.country.as_ref().and_then(|c| c.names.as_ref()).and_then(|n| n.get(&"en")) {
+                                loc = country.to_string();
+                                client_info.country_code = city.country.as_ref().and_then(|c| c.iso_code).map(|s| s.to_string());
+                            }
+                            if let Some(city_name) = city.city.as_ref().and_then(|c| c.names.as_ref()).and_then(|n| n.get(&"en")) {
+                                if !loc.is_empty() {
+                                    loc = format!("{}, {}", city_name, loc);
+                                } else {
+                                    loc = city_name.to_string();
+                                }
+                            }
+                            if !loc.is_empty() {
+                                client_info.geo_location = Some(loc);
+                            }
+                            if let Some(location) = city.location.as_ref() {
+                                if let Some(tz) = location.time_zone {
+                                    client_info.timezone = Some(tz.to_string());
+                                }
+                            }
+                        }
+                    }
+
+                    // Offline ASN Lookup
+                    if let Some(asn_db) = state.geoip_asn.as_ref() {
+                        // Maxmind's Asn model structure doesn't always have `autonomous_system_organization` mapped directly in all versions, 
+                        // but we can try to parse it via generic Value or standard struct
+                        if let Ok(asn) = asn_db.lookup::<maxminddb::geoip2::Asn>(ip_addr) {
+                            if let Some(org) = asn.autonomous_system_organization {
+                                client_info.isp = Some(org.to_string());
+                            }
+                        }
                     }
                 }
             }
@@ -151,7 +148,7 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
             );
             log_activity(&state.db, Some(&hwid), "Client full beacon", None);
 
-            // Add or update global state in DB
+            // Add or update global state in DB immediately with what we have
             let info_json = serde_json::to_string(&client_info)?;
             sqlx::query(
                 "INSERT INTO clients (hwid, info_json, last_seen) VALUES (?, ?, CURRENT_TIMESTAMP)

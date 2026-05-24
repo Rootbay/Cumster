@@ -17,6 +17,7 @@ pub async fn serve_payload(State(state): State<AppState>) -> axum::response::Res
         let mut key = [0u8; 32];
         let len = bytes.len().min(32);
         key[..len].copy_from_slice(&bytes[..len]);
+        tracing::info!("Using payload key: {:?}", std::str::from_utf8(&key).unwrap_or("invalid utf8"));
         key
     };
 

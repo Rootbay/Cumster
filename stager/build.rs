@@ -8,10 +8,17 @@ fn main() {
     println!("cargo:rerun-if-env-changed=STAGER_HOST_HEADER");
     println!("cargo:rerun-if-env-changed=STAGER_USER_AGENT");
 
+    if std::env::var("STAGER_DEBUG").unwrap_or_default() == "1" {
+        println!("cargo:rustc-cfg=stager_debug");
+    }
+
     // Parse STAGER_KEY and write to OUT_DIR
     let key_str = std::env::var("STAGER_KEY").unwrap_or_else(|_| "0000000000000000000000000000000000000000000000000000000000000000".to_string());
     
-    let key_bytes = if let Ok(bytes) = hex::decode(&key_str) {
+    // First, try to treat it as a raw 32-byte string if it's exactly 32 characters
+    let key_bytes = if key_str.len() == 32 {
+        key_str.into_bytes()
+    } else if let Ok(bytes) = hex::decode(&key_str) {
         bytes
     } else if let Ok(bytes) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &key_str) {
         bytes
