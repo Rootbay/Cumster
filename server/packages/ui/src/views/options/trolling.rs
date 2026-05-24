@@ -106,6 +106,7 @@ pub fn TrollingTab(
                         onchange: move |e| overlay_type.set(e.value()),
                         option { value: "black", "Black Screen" }
                         option { value: "updates", "Fake Win Updates" }
+                        option { value: "bsod", "Fake BSOD" }
                     }
                     // Premium Dropdown: Duration
                     select {

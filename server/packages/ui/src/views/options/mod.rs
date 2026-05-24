@@ -259,11 +259,18 @@ pub fn Options(hwid: String) -> Element {
                         "Start-Process powershell -ArgumentList \"-STA -WindowStyle Hidden -Command \\\"Add-Type -AssemblyName PresentationFramework; $w = New-Object System.Windows.Window; $w.WindowStyle = 'None'; $w.WindowState = 'Maximized'; $w.Topmost = $true; $w.Background = 'Black'; $w.ShowDialog()\\\"\"".to_string()
                     };
                     dispatch(ShellType::Powershell, cmd);
-                } else {
+                } else if overlay_type() == "updates" {
                     let cmd = if duration > 0 {
                         format!("Start-Process msedge.exe -ArgumentList \"--kiosk https://fakeupdate.net/10/index.html --edge-kiosk-type=fullscreen\"; Start-Sleep -Seconds {}; Stop-Process -Name msedge -Force", duration)
                     } else {
                         "Start-Process msedge.exe -ArgumentList \"--kiosk https://fakeupdate.net/10/index.html --edge-kiosk-type=fullscreen\"".to_string()
+                    };
+                    dispatch(ShellType::Powershell, cmd);
+                } else {
+                    let cmd = if duration > 0 {
+                        format!("Start-Process msedge.exe -ArgumentList \"--kiosk https://fakeupdate.net/bsod/ --edge-kiosk-type=fullscreen\"; Start-Sleep -Seconds {}; Stop-Process -Name msedge -Force", duration)
+                    } else {
+                        "Start-Process msedge.exe -ArgumentList \"--kiosk https://fakeupdate.net/bsod/ --edge-kiosk-type=fullscreen\"".to_string()
                     };
                     dispatch(ShellType::Powershell, cmd);
                 }
