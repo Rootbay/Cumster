@@ -48,6 +48,8 @@ pub fn Options(hwid: String) -> Element {
     // 3. Audio & Media State
     let mut volume_pct = use_signal(|| 70);
     let mut is_muted = use_signal(|| false);
+    let mut mic_volume_pct = use_signal(|| 50);
+    let mut mic_is_muted = use_signal(|| false);
     let audio_url = use_signal(|| "https://assets.mixkit.co/active_storage/sfx/2568/2568-84.wav".to_string());
     let audio_repeat = use_signal(|| false);
     let audio_playing = use_signal(|| false);
@@ -150,30 +152,38 @@ pub fn Options(hwid: String) -> Element {
                                             for line in shell_resp.stdout.lines() {
                                                 // Handle system discovery result parsing
                                                 if line.starts_with("CUMSTER_DISCOVERY_RESULT:") {
-                                                    if let Some(json_str) = line.strip_prefix("CUMSTER_DISCOVERY_RESULT:") {
-                                                        #[derive(serde::Deserialize)]
-                                                        struct DiscoveryResult {
-                                                            updates: bool,
-                                                            capslock: bool,
-                                                            volume: i32,
-                                                            mute: bool,
-                                                            wallpaper: String,
-                                                            balloontips: bool,
-                                                        }
-                                                        if let Ok(disc) = serde_json::from_str::<DiscoveryResult>(json_str) {
-                                                            updates_enabled.set(disc.updates);
-                                                            caps_lock_on.set(disc.capslock);
-                                                            volume_pct.set(disc.volume);
-                                                            is_muted.set(disc.mute);
-                                                            if disc.wallpaper.is_empty() {
-                                                                background_status.set("Default Background".to_string());
-                                                            } else {
-                                                                background_status.set(disc.wallpaper);
-                                                            }
-                                                            notify_enabled.set(disc.balloontips);
-                                                        }
-                                                    }
-                                                    processed_discovery = true;
+                                                     if let Some(json_str) = line.strip_prefix("CUMSTER_DISCOVERY_RESULT:") {
+                                                          #[derive(serde::Deserialize)]
+                                                          struct DiscoveryResult {
+                                                              updates: bool,
+                                                              capslock: bool,
+                                                              volume: i32,
+                                                              mute: bool,
+                                                              mic_volume: Option<i32>,
+                                                              mic_mute: Option<bool>,
+                                                              wallpaper: String,
+                                                              balloontips: bool,
+                                                          }
+                                                          if let Ok(disc) = serde_json::from_str::<DiscoveryResult>(json_str) {
+                                                              updates_enabled.set(disc.updates);
+                                                              caps_lock_on.set(disc.capslock);
+                                                              volume_pct.set(disc.volume);
+                                                              is_muted.set(disc.mute);
+                                                              if let Some(mv) = disc.mic_volume {
+                                                                  mic_volume_pct.set(mv);
+                                                              }
+                                                              if let Some(mm) = disc.mic_mute {
+                                                                  mic_is_muted.set(mm);
+                                                              }
+                                                              if disc.wallpaper.is_empty() {
+                                                                  background_status.set("Default Background".to_string());
+                                                              } else {
+                                                                  background_status.set(disc.wallpaper);
+                                                              }
+                                                              notify_enabled.set(disc.balloontips);
+                                                          }
+                                                      }
+                                                      processed_discovery = true;
                                                     continue;
                                                 }
                                                 
@@ -418,6 +428,8 @@ pub fn Options(hwid: String) -> Element {
                             hwid: hwid.clone(),
                             volume_pct,
                             is_muted,
+                            mic_volume_pct,
+                            mic_is_muted,
                             audio_url,
                             audio_repeat,
                             audio_playing,

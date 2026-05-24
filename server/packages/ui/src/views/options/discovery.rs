@@ -52,32 +52,101 @@ try {
         int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
     }
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCom { }
-    public class VolumeCtrl {
-        public static string GetVolumeState() {
+    public class AudioCtrl {
+        public static string GetAudioState() {
+            int renderVol = 70;
+            bool renderMute = false;
+            int captureVol = 50;
+            bool captureMute = false;
+            IMMDeviceEnumerator enumerator = null;
+            IMMDevice renderDev = null;
+            IMMDevice captureDev = null;
+            object renderEpv = null;
+            object captureEpv = null;
             try {
-                IMMDeviceEnumerator enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-                IMMDevice dev = null;
-                enumerator.GetDefaultAudioEndpoint(0, 0, out dev);
-                object epvObj = null;
+                enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+                try {
+                    enumerator.GetDefaultAudioEndpoint(0, 0, out renderDev);
+                    renderDev.Activate(ref iid, 23, IntPtr.Zero, out renderEpv);
+                    IAudioEndpointVolume epv = (IAudioEndpointVolume)renderEpv;
+                    float vol = 0f;
+                    epv.GetMasterVolumeLevelScalar(out vol);
+                    renderVol = (int)(vol * 100);
+                    epv.GetMute(out renderMute);
+                } catch {}
+                try {
+                    enumerator.GetDefaultAudioEndpoint(1, 0, out captureDev);
+                    captureDev.Activate(ref iid, 23, IntPtr.Zero, out captureEpv);
+                    IAudioEndpointVolume epv = (IAudioEndpointVolume)captureEpv;
+                    float vol = 0f;
+                    epv.GetMasterVolumeLevelScalar(out vol);
+                    captureVol = (int)(vol * 100);
+                    epv.GetMute(out captureMute);
+                } catch {}
+            } catch {}
+            finally {
+                if (renderEpv != null) Marshal.ReleaseComObject(renderEpv);
+                if (renderDev != null) Marshal.ReleaseComObject(renderDev);
+                if (captureEpv != null) Marshal.ReleaseComObject(captureEpv);
+                if (captureDev != null) Marshal.ReleaseComObject(captureDev);
+                if (enumerator != null) Marshal.ReleaseComObject(enumerator);
+            }
+            return renderVol + ";" + renderMute + ";" + captureVol + ";" + captureMute;
+        }
+
+        public static void SetVolume(int dataFlow, int level) {
+            IMMDeviceEnumerator enumerator = null;
+            IMMDevice dev = null;
+            object epvObj = null;
+            try {
+                enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                enumerator.GetDefaultAudioEndpoint(dataFlow, 0, out dev);
                 Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
                 dev.Activate(ref iid, 23, IntPtr.Zero, out epvObj);
                 IAudioEndpointVolume epv = (IAudioEndpointVolume)epvObj;
-                float vol = 0f;
-                epv.GetMasterVolumeLevelScalar(out vol);
-                bool mute = false;
-                epv.GetMute(out mute);
-                return ((int)(vol * 100)) + ";" + mute;
-            } catch { return "70;False"; }
+                Guid eventContext = Guid.Empty;
+                epv.SetMasterVolumeLevelScalar((float)level / 100f, ref eventContext);
+            } catch {}
+            finally {
+                if (epvObj != null) Marshal.ReleaseComObject(epvObj);
+                if (dev != null) Marshal.ReleaseComObject(dev);
+                if (enumerator != null) Marshal.ReleaseComObject(enumerator);
+            }
+        }
+
+        public static void SetMute(int dataFlow, bool mute) {
+            IMMDeviceEnumerator enumerator = null;
+            IMMDevice dev = null;
+            object epvObj = null;
+            try {
+                enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                enumerator.GetDefaultAudioEndpoint(dataFlow, 0, out dev);
+                Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+                dev.Activate(ref iid, 23, IntPtr.Zero, out epvObj);
+                IAudioEndpointVolume epv = (IAudioEndpointVolume)epvObj;
+                Guid eventContext = Guid.Empty;
+                epv.SetMute(mute, ref eventContext);
+            } catch {}
+            finally {
+                if (epvObj != null) Marshal.ReleaseComObject(epvObj);
+                if (dev != null) Marshal.ReleaseComObject(dev);
+                if (enumerator != null) Marshal.ReleaseComObject(enumerator);
+            }
         }
     }
 "@
     Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
-    $volState = [VolumeCtrl]::GetVolumeState()
+    $volState = [AudioCtrl]::GetAudioState()
     $out["volume"] = [int]($volState.Split(';')[0])
     $out["mute"] = [System.Convert]::ToBoolean($volState.Split(';')[1])
+    $out["mic_volume"] = [int]($volState.Split(';')[2])
+    $out["mic_mute"] = [System.Convert]::ToBoolean($volState.Split(';')[3])
 } catch {
     $out["volume"] = 70
     $out["mute"] = $false
+    $out["mic_volume"] = 50
+    $out["mic_mute"] = $false
 }
 
 try {
