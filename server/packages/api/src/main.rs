@@ -175,6 +175,27 @@ async fn main() -> Result<()> {
     .execute(&db)
     .await?;
 
+    // Create performance indexes
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_pending_tasks ON pending_tasks(hwid, status);")
+        .execute(&db)
+        .await?;
+
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_task_results ON task_results(task_id);")
+        .execute(&db)
+        .await?;
+
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_ww_rules_hwid ON window_watcher_rules(hwid);")
+        .execute(&db)
+        .await?;
+
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_ww_alerts_hwid ON window_watcher_alerts(hwid);")
+        .execute(&db)
+        .await?;
+
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_activity_log ON activity_log(timestamp DESC);")
+        .execute(&db)
+        .await?;
+
     // Migration: add build_log to builds table if not exists
     let _ = sqlx::query("ALTER TABLE builds ADD COLUMN build_log TEXT DEFAULT '';")
         .execute(&db)
