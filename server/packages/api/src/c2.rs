@@ -9,22 +9,30 @@ use shared::protocol::response::ClientResponse;
 use tokio::sync::mpsc;
 
 pub async fn check_window_watcher_rules(state: &AppState, hwid: &str, titles_to_check: Vec<String>) {
-    for win_title in titles_to_check {
-        let rules: Vec<(i64, String)> = sqlx::query(
-            "SELECT id, pattern FROM window_watcher_rules WHERE hwid = ? OR hwid = 'ALL'"
-        )
-        .bind(hwid)
-        .fetch_all(&state.db)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .map(|row| {
-            use sqlx::Row;
-            (row.get::<i64, _>("id"), row.get::<String, _>("pattern"))
-        })
-        .collect();
+    if titles_to_check.is_empty() {
+        return;
+    }
 
-        for (_rule_id, pattern) in rules {
+    let rules: Vec<(i64, String)> = sqlx::query(
+        "SELECT id, pattern FROM window_watcher_rules WHERE hwid = ? OR hwid = 'ALL'"
+    )
+    .bind(hwid)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .map(|row| {
+        use sqlx::Row;
+        (row.get::<i64, _>("id"), row.get::<String, _>("pattern"))
+    })
+    .collect();
+
+    if rules.is_empty() {
+        return;
+    }
+
+    for win_title in titles_to_check {
+        for (_rule_id, pattern) in &rules {
             if win_title.to_lowercase().contains(&pattern.to_lowercase()) {
                 let already_logged: Option<i64> = sqlx::query_scalar(
                     "SELECT id FROM window_watcher_alerts 
@@ -33,7 +41,7 @@ pub async fn check_window_watcher_rules(state: &AppState, hwid: &str, titles_to_
                 )
                 .bind(hwid)
                 .bind(&win_title)
-                .bind(&pattern)
+                .bind(pattern)
                 .fetch_optional(&state.db)
                 .await
                 .unwrap_or_default();
@@ -44,7 +52,7 @@ pub async fn check_window_watcher_rules(state: &AppState, hwid: &str, titles_to_
                     )
                     .bind(hwid)
                     .bind(&win_title)
-                    .bind(&pattern)
+                    .bind(pattern)
                     .execute(&state.db)
                     .await;
 
@@ -250,14 +258,13 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
     shared::protocol::framing::write_frame_finish(&mut send, &encoded_tasks).await?;
 
     if !task_ids.is_empty() {
-        let mut tx = state.db.begin().await?;
+        let placeholders = vec!["?"; task_ids.len()].join(",");
+        let query_str = format!("DELETE FROM pending_tasks WHERE id IN ({})", placeholders);
+        let mut query = sqlx::query(&query_str);
         for id in task_ids {
-            sqlx::query("DELETE FROM pending_tasks WHERE id = ?")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
+            query = query.bind(id);
         }
-        tx.commit().await?;
+        query.execute(&state.db).await?;
     }
 
     let (input_tx, mut input_rx) = mpsc::unbounded_channel::<Vec<u8>>();

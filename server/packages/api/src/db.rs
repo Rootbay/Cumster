@@ -149,6 +149,9 @@ mod tests {
             webcam_relays: Arc::new(DashMap::new()),
             chat_relays: Arc::new(DashMap::new()),
             operator_sessions: Arc::new(DashMap::new()),
+            active_clients: Arc::new(DashMap::new()),
+            geoip_city: Arc::new(None),
+            geoip_asn: Arc::new(None),
             quic_addr_tx: Arc::new(quic_addr_tx),
         };
 
@@ -198,6 +201,9 @@ mod tests {
             webcam_relays: Arc::new(DashMap::new()),
             chat_relays: Arc::new(DashMap::new()),
             operator_sessions: Arc::new(DashMap::new()),
+            active_clients: Arc::new(DashMap::new()),
+            geoip_city: Arc::new(None),
+            geoip_asn: Arc::new(None),
             quic_addr_tx: Arc::new(quic_addr_tx),
         };
 
