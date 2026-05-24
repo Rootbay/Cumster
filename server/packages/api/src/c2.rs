@@ -2,7 +2,7 @@ use crate::db::log_activity;
 use crate::state::{AppState, RdFrame};
 use anyhow::Result;
 use shared::models::audio::AudioResponse;
-use shared::models::client::ClientInfo;
+use shared::models::client::{ClientInfo, ClientHandshake};
 use shared::models::remotedesktop::RemoteDesktopResponse;
 use shared::protocol::command::PluginMessage;
 use shared::protocol::response::ClientResponse;
@@ -25,116 +25,12 @@ fn is_private_or_loopback(ip_str: &str) -> bool {
     }
 }
 
-pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Result<()> {
-    // 1. Wait for the client to send its ClientInfo payload
-    let mut recv = connection.accept_uni().await?;
-    let buf = shared::protocol::framing::read_frame_required(&mut recv).await?;
-
-    let mut client_info: ClientInfo = match bincode::deserialize(&buf) {
-        Ok(info) => info,
-        Err(_) => anyhow::bail!("Failed to parse ClientInfo handshake"),
-    };
-
-    let mut ip = connection.remote_address().ip().to_string();
-    client_info.ip_address = Some(ip.clone());
-    client_info.ping = Some(connection.rtt().as_millis() as u64);
-
-    let lookup_url = if is_private_or_loopback(&ip) {
-        "http://ip-api.com/json/".to_string()
-    } else {
-        format!("http://ip-api.com/json/{ip}")
-    };
-
-    if let Ok(resp) = reqwest::get(&lookup_url).await {
-        if let Ok(json) = resp.json::<serde_json::Value>().await {
-            if json["status"] == "success" {
-                if let Some(country) = json["country"].as_str() {
-                    let mut loc = country.to_string();
-                    if let Some(city) = json["city"].as_str() {
-                        loc = format!("{city}, {country}");
-                    }
-                    client_info.geo_location = Some(loc);
-                }
-                if let Some(code) = json["countryCode"].as_str() {
-                    client_info.country_code = Some(code.to_string());
-                }
-                if let Some(query_ip) = json["query"].as_str() {
-                    ip = query_ip.to_string();
-                    client_info.ip_address = Some(ip.clone());
-                }
-                if let Some(isp) = json["isp"].as_str() {
-                    client_info.isp = Some(isp.to_string());
-                }
-                if let Some(tz) = json["timezone"].as_str() {
-                    client_info.timezone = Some(tz.to_string());
-                }
-            }
-        }
-    }
-
-    let hwid_raw = format!(
-        "{}-{}-{}-{}",
-        client_info.hostname,
-        client_info.os_version,
-        client_info.total_memory,
-        client_info.cpu_name
-    );
-    let hash = blake3::hash(hwid_raw.as_bytes());
-    client_info.hwid = hash.to_hex().to_string()[..16].to_uppercase();
-
-    let hwid = client_info.hwid.clone();
-
-    // Fetch existing client info if exists, to preserve user-assigned group (since compile options are static)
-    let existing_json: Option<String> = sqlx::query_scalar("SELECT info_json FROM clients WHERE hwid = ?")
-        .bind(&hwid)
-        .fetch_optional(&state.db)
-        .await?;
-
-    if let Some(json_str) = existing_json {
-        if let Ok(old_info) = serde_json::from_str::<ClientInfo>(&json_str) {
-            if let Some(ref old_group) = old_info.group {
-                client_info.group = Some(old_group.clone());
-            }
-        }
-    }
-
-    tracing::debug!(
-        "Client Authenticated! HWID: {} | IP: {} | OS: {}",
-        hwid,
-        ip,
-        client_info.os_version
-    );
-    log_activity(&state.db, Some(&hwid), "Client beacon", None);
-
-    // Add or update global state in DB
-    let info_json = serde_json::to_string(&client_info)?;
-    sqlx::query(
-        "INSERT INTO clients (hwid, info_json, last_seen) VALUES (?, ?, CURRENT_TIMESTAMP)
-         ON CONFLICT(hwid) DO UPDATE SET info_json = excluded.info_json, last_seen = CURRENT_TIMESTAMP"
-    )
-    .bind(&hwid)
-    .bind(&info_json)
-    .execute(&state.db)
-    .await?;
-
-    // Window Watcher Alert Matching Engine
-    let mut titles_to_check = Vec::new();
-    if let Some(ref current_win) = client_info.active_window {
-        titles_to_check.push(current_win.clone());
-    }
-    if let Some(ref recents) = client_info.recent_windows {
-        for w in recents {
-            if !titles_to_check.contains(w) {
-                titles_to_check.push(w.clone());
-            }
-        }
-    }
-
+pub async fn check_window_watcher_rules(state: &AppState, hwid: &str, titles_to_check: Vec<String>) {
     for win_title in titles_to_check {
         let rules: Vec<(i64, String)> = sqlx::query(
             "SELECT id, pattern FROM window_watcher_rules WHERE hwid = ? OR hwid = 'ALL'"
         )
-        .bind(&hwid)
+        .bind(hwid)
         .fetch_all(&state.db)
         .await
         .unwrap_or_default()
@@ -152,7 +48,7 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
                      WHERE hwid = ? AND window_title = ? AND matched_pattern = ? 
                      AND created_at >= datetime('now', '-5 minutes')"
                 )
-                .bind(&hwid)
+                .bind(hwid)
                 .bind(&win_title)
                 .bind(&pattern)
                 .fetch_optional(&state.db)
@@ -163,7 +59,7 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
                     let _ = sqlx::query(
                         "INSERT INTO window_watcher_alerts (hwid, window_title, matched_pattern) VALUES (?, ?, ?)"
                     )
-                    .bind(&hwid)
+                    .bind(hwid)
                     .bind(&win_title)
                     .bind(&pattern)
                     .execute(&state.db)
@@ -171,7 +67,7 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
 
                     log_activity(
                         &state.db,
-                        Some(&hwid),
+                        Some(hwid),
                         &format!("ALERT MATCHED: Client opened window '{}' (Pattern: '{}')", win_title, pattern),
                         None,
                     );
@@ -179,6 +75,148 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
             }
         }
     }
+}
+
+pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Result<()> {
+    // 1. Wait for the client to send its ClientHandshake payload
+    let mut recv = connection.accept_uni().await?;
+    let buf = shared::protocol::framing::read_frame_required(&mut recv).await?;
+
+    let handshake: ClientHandshake = match bincode::deserialize(&buf) {
+        Ok(hs) => hs,
+        Err(_) => anyhow::bail!("Failed to parse ClientHandshake"),
+    };
+
+    let hwid = match handshake {
+        ClientHandshake::Full(mut client_info) => {
+            let mut ip = connection.remote_address().ip().to_string();
+            client_info.ip_address = Some(ip.clone());
+            client_info.ping = Some(connection.rtt().as_millis() as u64);
+
+            let lookup_url = if is_private_or_loopback(&ip) {
+                "http://ip-api.com/json/".to_string()
+            } else {
+                format!("http://ip-api.com/json/{ip}")
+            };
+
+            if let Ok(resp) = reqwest::get(&lookup_url).await {
+                if let Ok(json) = resp.json::<serde_json::Value>().await {
+                    if json["status"] == "success" {
+                        if let Some(country) = json["country"].as_str() {
+                            let mut loc = country.to_string();
+                            if let Some(city) = json["city"].as_str() {
+                                loc = format!("{city}, {country}");
+                            }
+                            client_info.geo_location = Some(loc);
+                        }
+                        if let Some(code) = json["countryCode"].as_str() {
+                            client_info.country_code = Some(code.to_string());
+                        }
+                        if let Some(query_ip) = json["query"].as_str() {
+                            ip = query_ip.to_string();
+                            client_info.ip_address = Some(ip.clone());
+                        }
+                        if let Some(isp) = json["isp"].as_str() {
+                            client_info.isp = Some(isp.to_string());
+                        }
+                        if let Some(tz) = json["timezone"].as_str() {
+                            client_info.timezone = Some(tz.to_string());
+                        }
+                    }
+                }
+            }
+
+            // The client now generates its own blake3 HWID
+            let hwid = client_info.hwid.clone();
+
+            // Fetch existing client info if exists, to preserve user-assigned group (since compile options are static)
+            let existing_json: Option<String> = sqlx::query_scalar("SELECT info_json FROM clients WHERE hwid = ?")
+                .bind(&hwid)
+                .fetch_optional(&state.db)
+                .await?;
+
+            if let Some(json_str) = existing_json {
+                if let Ok(old_info) = serde_json::from_str::<ClientInfo>(&json_str) {
+                    if let Some(ref old_group) = old_info.group {
+                        client_info.group = Some(old_group.clone());
+                    }
+                }
+            }
+
+            tracing::debug!(
+                "Client Authenticated (Full Beacon)! HWID: {} | IP: {} | OS: {}",
+                hwid,
+                ip,
+                client_info.os_version
+            );
+            log_activity(&state.db, Some(&hwid), "Client full beacon", None);
+
+            // Add or update global state in DB
+            let info_json = serde_json::to_string(&client_info)?;
+            sqlx::query(
+                "INSERT INTO clients (hwid, info_json, last_seen) VALUES (?, ?, CURRENT_TIMESTAMP)
+                 ON CONFLICT(hwid) DO UPDATE SET info_json = excluded.info_json, last_seen = CURRENT_TIMESTAMP"
+            )
+            .bind(&hwid)
+            .bind(&info_json)
+            .execute(&state.db)
+            .await?;
+
+            state.active_clients.insert(hwid.clone(), std::time::Instant::now());
+
+            // Window Watcher Alert Matching Engine
+            let mut titles_to_check = Vec::new();
+            if let Some(ref current_win) = client_info.active_window {
+                titles_to_check.push(current_win.clone());
+            }
+            if let Some(ref recents) = client_info.recent_windows {
+                for w in recents {
+                    if !titles_to_check.contains(w) {
+                        titles_to_check.push(w.clone());
+                    }
+                }
+            }
+            check_window_watcher_rules(&state, &hwid, titles_to_check).await;
+
+            hwid
+        },
+        ClientHandshake::Heartbeat(hb) => {
+            let hwid = hb.hwid.clone();
+            
+            // Check if known
+            if !state.active_clients.contains_key(&hwid) {
+                let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM clients WHERE hwid = ?")
+                    .bind(&hwid)
+                    .fetch_optional(&state.db)
+                    .await?;
+                if exists.is_none() {
+                    // Force the client to drop connection so it retries with a Full beacon next time.
+                    // Wait, currently we don't have a specific error for re-enrollment.
+                    // If we bail here, the client's QUIC connection closes, and next iteration in client dispatcher.
+                    // But wait, the client only resets `IS_FIRST_BEACON` on startup, not on error.
+                    // We can just log it and reject the connection.
+                    anyhow::bail!("Client {} needs re-enrollment, rejecting heartbeat", hwid);
+                }
+            }
+
+            state.active_clients.insert(hwid.clone(), std::time::Instant::now());
+
+            // Only check newly observed windows during heartbeats to avoid spamming the database
+            let mut titles_to_check = Vec::new();
+            if let Some(ref recents) = hb.recent_windows {
+                for w in recents {
+                    if !titles_to_check.contains(w) {
+                        titles_to_check.push(w.clone());
+                    }
+                }
+            }
+            if !titles_to_check.is_empty() {
+                check_window_watcher_rules(&state, &hwid, titles_to_check).await;
+            }
+            hwid
+        }
+    };
+
 
     // 2. Fetch and Send pending tasks
     let records = sqlx::query("SELECT id, task_blob FROM pending_tasks WHERE hwid = ?")

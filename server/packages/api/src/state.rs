@@ -31,6 +31,8 @@ pub struct AppState {
     pub chat_relays: Arc<DashMap<String, broadcast::Sender<shared::models::chat::ChatMessage>>>,
     /// In-memory cache for operator sessions (Token -> `OperatorInfo`).
     pub operator_sessions: Arc<DashMap<String, OperatorInfo>>,
+    /// In-memory cache for active client check-ins (HWID -> Last Seen).
+    pub active_clients: Arc<DashMap<String, std::time::Instant>>,
     /// Sender to trigger QUIC listener restart/update bind address.
     pub quic_addr_tx: Arc<tokio::sync::watch::Sender<std::net::SocketAddr>>,
 }

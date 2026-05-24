@@ -251,8 +251,39 @@ async fn main() -> Result<()> {
         webcam_relays: Arc::new(dashmap::DashMap::new()),
         chat_relays: Arc::new(dashmap::DashMap::new()),
         operator_sessions: Arc::new(dashmap::DashMap::new()),
+        active_clients: Arc::new(dashmap::DashMap::new()),
         quic_addr_tx: Arc::new(quic_addr_tx),
     };
+
+    let active_clients_cache = state.active_clients.clone();
+    let db_clone = state.db.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            let mut hwids = Vec::new();
+            let now = std::time::Instant::now();
+            for entry in active_clients_cache.iter() {
+                hwids.push(entry.key().clone());
+            }
+            // Retain only recently active clients in memory (seen in last 5 minutes)
+            active_clients_cache.retain(|_, last_seen| now.duration_since(*last_seen).as_secs() < 300);
+
+            if !hwids.is_empty() {
+                for chunk in hwids.chunks(900) {
+                    let placeholders = vec!["?"; chunk.len()].join(",");
+                    let query_str = format!("UPDATE clients SET last_seen = CURRENT_TIMESTAMP WHERE hwid IN ({})", placeholders);
+                    let mut query = sqlx::query(&query_str);
+                    for hwid in chunk {
+                        query = query.bind(hwid);
+                    }
+                    if let Err(e) = query.execute(&db_clone).await {
+                        tracing::error!("Failed to flush last_seen timestamps to DB: {}", e);
+                    }
+                }
+            }
+        }
+    });
+
 
     let api_state = state.clone();
     tokio::spawn(async move {

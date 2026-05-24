@@ -4,6 +4,9 @@ use tokio::sync::{RwLock, mpsc};
 use crate::plugins;
 use crate::sys;
 
+static IS_FIRST_BEACON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static HWID_CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 pub async fn handle_connection(
     connection: quinn::Connection,
     plugin_manager: Arc<RwLock<plugins::PluginManager>>,
@@ -15,8 +18,19 @@ pub async fn handle_connection(
     // 1. Authenticate & Identify
     let mut send = connection.open_uni().await?;
 
-    let info = tokio::task::spawn_blocking(sys::gather_info).await?;
-    let encoded_info = bincode::serialize(&info)?;
+    let is_first = IS_FIRST_BEACON.load(std::sync::atomic::Ordering::Relaxed);
+    let payload = if is_first {
+        let info = tokio::task::spawn_blocking(sys::gather_info).await?;
+        let _ = HWID_CACHE.set(info.hwid.clone());
+        IS_FIRST_BEACON.store(false, std::sync::atomic::Ordering::Relaxed);
+        shared::models::client::ClientHandshake::Full(info)
+    } else {
+        let hwid = HWID_CACHE.get().unwrap().clone();
+        let hb = tokio::task::spawn_blocking(move || sys::gather_heartbeat(hwid)).await?;
+        shared::models::client::ClientHandshake::Heartbeat(hb)
+    };
+
+    let encoded_info = bincode::serialize(&payload)?;
     shared::protocol::framing::write_frame_finish(&mut send, &encoded_info).await?;
     let _ = send.stopped().await;
 

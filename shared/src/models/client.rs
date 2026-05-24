@@ -58,6 +58,21 @@ pub struct ClientInfo {
     pub recent_windows: Option<Vec<String>>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HeartbeatData {
+    pub hwid: String,
+    pub cpu_usage: f32,
+    pub ram_usage: u64,
+    pub active_window: Option<String>,
+    pub recent_windows: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum ClientHandshake {
+    Full(ClientInfo),
+    Heartbeat(HeartbeatData),
+}
+
 /// The response sent by the server after the client checks in.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, Serialize, Deserialize)]

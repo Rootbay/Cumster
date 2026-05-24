@@ -182,7 +182,15 @@ pub fn gather_info() -> ClientInfo {
         })
         .collect();
 
-    let hwid = get_hwid();
+    let hwid_raw = format!(
+        "{}-{}-{}-{}",
+        hostname,
+        os_version,
+        total_memory,
+        cpu_brand
+    );
+    let hash = blake3::hash(hwid_raw.as_bytes());
+    let hwid = hash.to_hex().to_string()[..16].to_uppercase();
 
     let recent_windows = {
         let mut recent = RECENT_WINDOWS.lock().unwrap();
@@ -230,6 +238,42 @@ pub fn gather_info() -> ClientInfo {
         group: Some(option_env!("C2_GROUP").unwrap_or("Default").to_string()),
         country_code: None,
         last_seen: None,
+        recent_windows,
+    }
+}
+
+pub fn gather_heartbeat(hwid: String) -> shared::models::client::HeartbeatData {
+    static SYS: std::sync::OnceLock<std::sync::Mutex<sysinfo::System>> = std::sync::OnceLock::new();
+    let mut sys = SYS.get_or_init(|| {
+        let mut s = sysinfo::System::new();
+        s.refresh_cpu_usage(); // prime the cpu usage
+        std::sync::Mutex::new(s)
+    }).lock().unwrap();
+
+    sys.refresh_memory();
+    sys.refresh_cpu_usage();
+    
+    let cpu_usage = sys.global_cpu_info().cpu_usage();
+    let ram_usage = sys.used_memory();
+    
+    let active_window = get_active_window_title();
+    
+    let recent_windows = {
+        let mut recent = RECENT_WINDOWS.lock().unwrap();
+        if recent.is_empty() {
+            None
+        } else {
+            let drained = recent.clone();
+            recent.clear();
+            Some(drained)
+        }
+    };
+
+    shared::models::client::HeartbeatData {
+        hwid,
+        cpu_usage,
+        ram_usage,
+        active_window,
         recent_windows,
     }
 }
