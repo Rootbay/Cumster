@@ -1,4 +1,49 @@
 fn main() {
+    // Generate placeholder mTLS certs if they do not exist (useful for clean CI builds and local compilation)
+    let cert_dir = std::path::Path::new("../certs");
+    if !cert_dir.exists() {
+        let _ = std::fs::create_dir_all(cert_dir);
+    }
+    let ca_cert_path = cert_dir.join("ca_cert.der");
+    let server_cert_path = cert_dir.join("server_cert.der");
+    let server_key_path = cert_dir.join("server_key.der");
+    let client_cert_path = cert_dir.join("client_cert.der");
+    let client_key_path = cert_dir.join("client_key.der");
+
+    if !ca_cert_path.exists() || !client_cert_path.exists() || !client_key_path.exists() {
+        if let Ok(ca_params) = rcgen::CertificateParams::new(vec!["CumsterCA".to_string()]) {
+            let mut ca_params = ca_params;
+            ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+            if let Ok(ca_key) = rcgen::KeyPair::generate() {
+                if let Ok(ca_cert) = ca_params.self_signed(&ca_key) {
+                    let ca_cert_der = ca_cert.der();
+                    
+                    let server_params = rcgen::CertificateParams::new(vec![
+                        "cumster.local".to_string(),
+                        "127.0.0.1".to_string(),
+                        "localhost".to_string(),
+                    ]).unwrap();
+                    let server_key = rcgen::KeyPair::generate().unwrap();
+                    let server_cert = server_params.signed_by(&server_key, &ca_cert, &ca_key).unwrap();
+                    let server_cert_der = server_cert.der();
+                    let server_key_der = server_key.serialize_der();
+
+                    let client_params = rcgen::CertificateParams::new(vec!["cumster.client".to_string()]).unwrap();
+                    let client_key = rcgen::KeyPair::generate().unwrap();
+                    let client_cert = client_params.signed_by(&client_key, &ca_cert, &ca_key).unwrap();
+                    let client_cert_der = client_cert.der();
+                    let client_key_der = client_key.serialize_der();
+
+                    let _ = std::fs::write(&ca_cert_path, ca_cert_der.as_ref());
+                    let _ = std::fs::write(&server_cert_path, server_cert_der.as_ref());
+                    let _ = std::fs::write(&server_key_path, &server_key_der);
+                    let _ = std::fs::write(&client_cert_path, client_cert_der.as_ref());
+                    let _ = std::fs::write(&client_key_path, &client_key_der);
+                }
+            }
+        }
+    }
+
     println!("cargo:rerun-if-env-changed=C2_SERVER_ADDR");
     println!("cargo:rerun-if-env-changed=C2_SERVER_NAME");
     println!("cargo:rerun-if-env-changed=C2_SLEEP_INTERVAL");

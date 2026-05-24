@@ -886,6 +886,7 @@ dependencies = [
  "openh264",
  "quinn",
  "rayon",
+ "rcgen",
  "rusqlite",
  "serde",
  "serde_json",
