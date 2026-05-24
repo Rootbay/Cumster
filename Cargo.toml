@@ -7,7 +7,7 @@ members = [
     "server/packages/desktop",
     "server/packages/mobile",
     "server/packages/api"
-, "plugins/template-skill/client", "plugins/template-skill/server", "plugins/template-skill/ui", "plugins/template-skill/shared", "target_tmp2/scratch_rcgen", "stager", "obf_macro"]
+, "plugins/template-skill/client", "plugins/template-skill/server", "plugins/template-skill/ui", "plugins/template-skill/shared", "stager", "obf_macro"]
 resolver = "2"
 
 [workspace.dependencies]
