@@ -422,6 +422,7 @@ impl DxgiCapture {
         &mut self,
         yuv_planes: &mut crate::plugins::remotedesktop::Yuv420Planes,
         timeout_ms: u32,
+        prefers_nv12: bool,
     ) -> Result<bool> {
         unsafe {
             let mut frame_info = DXGI_OUTDUPL_FRAME_INFO::default();
@@ -530,59 +531,84 @@ impl DxgiCapture {
                     let dst_w = self.width as usize;
                     let dst_h = self.height as usize;
 
-                    let (y_slice, u_slice, v_slice) = yuv_planes.planes_mut();
+                    if prefers_nv12 {
+                        yuv_planes.is_nv12 = true;
 
-                    // 1. Copy Y Plane: if pitch matches width, copy the whole plane in a single call.
-                    if src_pitch == dst_w {
-                        std::ptr::copy_nonoverlapping(src_ptr, y_slice.as_mut_ptr(), dst_w * dst_h);
+                        // 1. Copy Y and UV Planes contiguously if pitch matches width
+                        if src_pitch == dst_w {
+                            let total_nv12_size = dst_w * dst_h * 3 / 2;
+                            std::ptr::copy_nonoverlapping(src_ptr, yuv_planes.nv12_buf.as_mut_ptr(), total_nv12_size);
+                        } else {
+                            // Copy row-by-row sequentially for Y plane
+                            for y in 0..dst_h {
+                                let src_row_ptr = src_ptr.add(y * src_pitch);
+                                let dst_row_ptr = yuv_planes.nv12_buf.as_mut_ptr().add(y * dst_w);
+                                std::ptr::copy_nonoverlapping(src_row_ptr, dst_row_ptr, dst_w);
+                            }
+                            // Copy row-by-row sequentially for UV plane
+                            let uv_src_ptr = src_ptr.add(dst_h * src_pitch);
+                            let uv_dst_ptr = yuv_planes.nv12_buf.as_mut_ptr().add(dst_w * dst_h);
+                            for y in 0..dst_h / 2 {
+                                let src_row_ptr = uv_src_ptr.add(y * src_pitch);
+                                let dst_row_ptr = uv_dst_ptr.add(y * dst_w);
+                                std::ptr::copy_nonoverlapping(src_row_ptr, dst_row_ptr, dst_w);
+                            }
+                        }
                     } else {
-                        // Copy row-by-row sequentially to avoid Rayon task scheduling overhead.
-                        for y in 0..dst_h {
-                            let src_row_ptr = src_ptr.add(y * src_pitch);
-                            let dst_row_ptr = y_slice.as_mut_ptr().add(y * dst_w);
-                            std::ptr::copy_nonoverlapping(src_row_ptr, dst_row_ptr, dst_w);
+                        yuv_planes.is_nv12 = false;
+                        let (y_slice, u_slice, v_slice) = yuv_planes.planes_mut();
+
+                        // 1. Copy Y Plane: if pitch matches width, copy the whole plane in a single call.
+                        if src_pitch == dst_w {
+                            std::ptr::copy_nonoverlapping(src_ptr, y_slice.as_mut_ptr(), dst_w * dst_h);
+                        } else {
+                            // Copy row-by-row sequentially to avoid Rayon task scheduling overhead.
+                            for y in 0..dst_h {
+                                let src_row_ptr = src_ptr.add(y * src_pitch);
+                                let dst_row_ptr = y_slice.as_mut_ptr().add(y * dst_w);
+                                std::ptr::copy_nonoverlapping(src_row_ptr, dst_row_ptr, dst_w);
+                            }
+                        }
+
+                        // 2. De-interleave UV Plane: NV12 is U,V,U,V...
+                        let uv_src_ptr = src_ptr.add(dst_h * src_pitch);
+                        let uv_w = dst_w / 2;
+                        let uv_h = dst_h / 2;
+
+                        for y in 0..uv_h {
+                            let src_row_ptr = uv_src_ptr.add(y * src_pitch);
+                            let u_row_ptr = u_slice.as_mut_ptr().add(y * uv_w);
+                            let v_row_ptr = v_slice.as_mut_ptr().add(y * uv_w);
+                            
+                            let mut x = 0;
+                            while x + 3 < uv_w {
+                                let uv_quad = std::ptr::read_unaligned(src_row_ptr.add(x * 2).cast::<u64>());
+                                
+                                let u0 = uv_quad & 0xFF;
+                                let u1 = (uv_quad >> 16) & 0xFF;
+                                let u2 = (uv_quad >> 32) & 0xFF;
+                                let u3 = (uv_quad >> 48) & 0xFF;
+                                let u_pack = u0 | (u1 << 8) | (u2 << 16) | (u3 << 24);
+                                *u_row_ptr.add(x).cast::<u32>() = u_pack as u32;
+                                
+                                let v0 = (uv_quad >> 8) & 0xFF;
+                                let v1 = (uv_quad >> 24) & 0xFF;
+                                let v2 = (uv_quad >> 40) & 0xFF;
+                                let v3 = (uv_quad >> 56) & 0xFF;
+                                let v_pack = v0 | (v1 << 8) | (v2 << 16) | (v3 << 24);
+                                *v_row_ptr.add(x).cast::<u32>() = v_pack as u32;
+                                
+                                x += 4;
+                            }
+                            while x < uv_w {
+                                *u_row_ptr.add(x) = *src_row_ptr.add(x * 2);
+                                *v_row_ptr.add(x) = *src_row_ptr.add(x * 2 + 1);
+                                x += 1;
+                            }
                         }
                     }
 
-                    // 2. De-interleave UV Plane: NV12 is U,V,U,V...
-                    // Process sequentially to eliminate thread pool context switching.
-                    let uv_src_ptr = src_ptr.add(dst_h * src_pitch);
-                    let uv_w = dst_w / 2;
-                    let uv_h = dst_h / 2;
-
-                    for y in 0..uv_h {
-                        let src_row_ptr = uv_src_ptr.add(y * src_pitch);
-                        let u_row_ptr = u_slice.as_mut_ptr().add(y * uv_w);
-                        let v_row_ptr = v_slice.as_mut_ptr().add(y * uv_w);
-                        
-                        let mut x = 0;
-                        while x + 3 < uv_w {
-                            let uv_quad = std::ptr::read_unaligned(src_row_ptr.add(x * 2).cast::<u64>());
-                            
-                            let u0 = uv_quad & 0xFF;
-                            let u1 = (uv_quad >> 16) & 0xFF;
-                            let u2 = (uv_quad >> 32) & 0xFF;
-                            let u3 = (uv_quad >> 48) & 0xFF;
-                            let u_pack = u0 | (u1 << 8) | (u2 << 16) | (u3 << 24);
-                            *u_row_ptr.add(x).cast::<u32>() = u_pack as u32;
-                            
-                            let v0 = (uv_quad >> 8) & 0xFF;
-                            let v1 = (uv_quad >> 24) & 0xFF;
-                            let v2 = (uv_quad >> 40) & 0xFF;
-                            let v3 = (uv_quad >> 56) & 0xFF;
-                            let v_pack = v0 | (v1 << 8) | (v2 << 16) | (v3 << 24);
-                            *v_row_ptr.add(x).cast::<u32>() = v_pack as u32;
-                            
-                            x += 4;
-                        }
-                        while x < uv_w {
-                            *u_row_ptr.add(x) = *src_row_ptr.add(x * 2);
-                            *v_row_ptr.add(x) = *src_row_ptr.add(x * 2 + 1);
-                            x += 1;
-                        }
-                    }
-
-                    // 5. Blend the system cursor directly onto the YUV planes in CPU memory!
+                    // 5. Blend the system cursor directly onto the NV12 or YUV plane in CPU memory!
                     if self.pointer_visible && !self.pointer_shape.is_empty() {
                         let px = self.pointer_pos.0;
                         let py = self.pointer_pos.1;

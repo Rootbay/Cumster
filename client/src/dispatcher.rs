@@ -13,6 +13,9 @@ pub async fn handle_connection(
     response_receiver: &mut mpsc::Receiver<shared::protocol::response::ClientResponse>,
     active_connection: Arc<RwLock<Option<quinn::Connection>>>,
 ) -> Result<Option<f64>> {
+    let _cleanup_guard = StreamingCleanupGuard {
+        plugin_manager: plugin_manager.clone(),
+    };
     *active_connection.write().await = Some(connection.clone());
 
     // 1. Authenticate & Identify
@@ -213,4 +216,34 @@ pub async fn handle_connection(
     }
 
     Ok(next_sleep)
+}
+
+struct StreamingCleanupGuard {
+    plugin_manager: Arc<RwLock<plugins::PluginManager>>,
+}
+
+impl Drop for StreamingCleanupGuard {
+    fn drop(&mut self) {
+        let pm = self.plugin_manager.clone();
+        tokio::spawn(async move {
+            let pm_lock = pm.read().await;
+
+            // 1. Stop remote desktop
+            if let Ok(payload) = bincode::serialize(&shared::models::remotedesktop::RemoteDesktopAction::StopCapture) {
+                let _ = pm_lock.dispatch(4, 0, &payload).await;
+            }
+
+            // 2. Stop audio stream
+            if let Ok(payload) = bincode::serialize(&shared::models::audio::AudioAction::StopStream) {
+                let _ = pm_lock.dispatch(6, 0, &payload).await;
+            }
+
+            // 3. Stop webcam
+            if let Ok(payload) = bincode::serialize(&shared::models::webcam::WebcamAction::Stop) {
+                let _ = pm_lock.dispatch(7, 0, &payload).await;
+            }
+
+            tracing::info!("Disconnected: Cleared all active streaming capture plugins.");
+        });
+    }
 }

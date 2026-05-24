@@ -272,13 +272,14 @@ pub fn run_benchmark(
 
         // Capture phase
         let cap_start = Instant::now();
+        yuv_planes.is_nv12 = false;
         let mut is_nv12 = false;
 
         match &mut capture_backend {
             CaptureBackend::Dxgi(dxgi) => {
-                match dxgi.capture_frame(&mut yuv_planes, 16) {
+                match dxgi.capture_frame(&mut yuv_planes, 16, encoder.prefers_nv12()) {
                     Ok(true) => {
-                        is_nv12 = true;
+                        is_nv12 = encoder.prefers_nv12();
                     }
                     Ok(false) => {
                         // No desktop changes, wait and skip to prevent redundant encodes

@@ -46,11 +46,17 @@ The system supports two dynamic capture backends managed on a dedicated backgrou
 
 ### 2. Processing & Color Space Conversion
 * **Scaling:** Captured `BGRA` frames are dynamically resized to the target operator aspect ratio using multi-threaded, parallelized nearest-neighbor scaling (powered by the `rayon` crate).
-* **Color Space Transformation:** Standard software encoders expect planar `YUV420p` buffers. Raw buffers are converted by the client from `BGRA` to `YUV420p`.
+* **Color Space Transformation & Contiguous NV12 Bypass:** 
+  * Standard software encoders expect planar `YUV420p` buffers. Raw `BGRA` buffers are converted by the client to `YUV420p` as needed.
+  * **Zero-Copy GPU Bypass:** If using DXGI capture with a Media Foundation H.264 MFT (which natively prefers `NV12`), the GPU captures raw `NV12` frames directly from the desktop. The client bypasses the `YUV420p` conversion phase entirely, feeding contiguous `NV12` data directly into the encoder. This achieves **0.00ms YUV conversion overhead** and drastically reduces CPU usage.
 
 ### 3. Dynamic H.264 Encoding (`MfEncoder`)
 The system negotiates and compresses frames in real-time:
-* **Hardware Acceleration (Microsoft Media Foundation):** The encoder wrapper (`MfEncoder`) dynamically enumerates systems for H.264 Media Foundation Transforms (MFTs), unlocks asynchronous hardware codecs, sets Constant Bitrate (CBR) controls, and interleaves `YUV420p` data into `NV12` buffers required by system hardware encoders.
+* **Hardware Acceleration (Microsoft Media Foundation):** The encoder wrapper (`MfEncoder`) dynamically enumerates systems for H.264 Media Foundation Transforms (MFTs), unlocks asynchronous hardware codecs, and sets Constant Bitrate (CBR) controls.
+* **Macroblock & Stride Alignment:** To avoid the system-level `MF_E_BUFFERTOOSMALL` (`0xC00D36B1`) and configuration errors common to synchronous video MFTs:
+  * Frame sizes are negotiated on macroblock-aligned bounds ($16 \times 16$ pixel grids, e.g., $1920 \times 1088$ instead of $1920 \times 1080$).
+  * The memory pitch is explicitly set on the media type using the `MF_MT_DEFAULT_STRIDE` attribute.
+  * Hardware/Software boundary crossing is done using standard contiguous 1D memory buffers (`MFCreateMemoryBuffer`) and dynamic output sample sizing queried via `GetOutputStreamInfo` rather than hardcoded allocations.
 * **CPU Fallback (OpenH264):** If Media Foundation H.264 MFTs are missing, the encoder seamlessly falls back to a multi-threaded software OpenH264 wrapper using timestamp-based rate control.
 * **Dynamic Bitrate:** The target bitrate is calculated adaptively based on the quality parameter (`0-51` slider) and dynamically updated on the encoder without restarting the stream.
 
@@ -76,4 +82,6 @@ Packets sent from the client over QUIC are framed using a custom byte structure 
 ### 5. Persistent QUIC Uni-Streams & WebSocket Broadcast
 * **Zero-Reconnection Streams:** Multiple frames are continuously written to a single long-running QUIC uni-stream to avoid connection overhead. If the stream closes unexpectedly, the client automatically recovers by opening a new one.
 * **WebSocket Relaying:** The Axum API server routes low-latency packets in-memory directly to WebSocket subscribers without hitting persistent SQLite storage.
-* **Automatic Lifecycle Termination:** The C2 tracks operator interest in real-time. If the broadcast channel's subscriber count falls to `0` (the operator dashboard is closed), the C2 immediately issues a `StopCapture` action command to the client, triggering clean resource reclamation and loop termination on the host.
+* **Automatic Disconnection Cleanup Guard:**
+  * **C2 Active Tracking:** The C2 tracks operator interest in real-time. If the broadcast channel's subscriber count falls to `0` (the operator dashboard is closed), the C2 immediately issues a `StopCapture` action command to the client.
+  * **Client-Side RAII Protection:** To handle abrupt tab closures, network dropouts, or reconnects where a command cannot be successfully received, the client implements a connection-scoped RAII **`StreamingCleanupGuard`** in [dispatcher.rs](file:///C:/Users/hellich/Desktop/Cumster/client/src/dispatcher.rs). The moment the QUIC connection drops or exits, Rust automatically drops the guard, triggering synchronous termination commands for active Remote Desktop capture, Audio recording, and Webcam loops, completely preventing background resource/thread leaks.

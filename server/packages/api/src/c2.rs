@@ -376,7 +376,7 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
                                                     });
 
                                                     if sequence % 30 == 0 || sequence < 5 {
-                                                        tracing::info!(
+                                                        tracing::debug!(
                                                             "Frame #{} relayed for {} (keyframe={}, {}B NAL, {}x{}, subscribers={}{})",
                                                             sequence, hwid_clone, is_keyframe, nal_data.len(), width, height, subscribers,
                                                             if result.is_err() { ", SEND_FAILED (no subscribers)" } else { "" }

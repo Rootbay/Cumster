@@ -452,6 +452,7 @@ pub fn capture_loop(
             }
           }
 
+          yuv_planes.is_nv12 = false;
           let mut is_nv12 = false;
           let capture_start = std::time::Instant::now();
 
@@ -464,9 +465,9 @@ pub fn capture_loop(
 
               match &mut capture_backend {
                   CaptureBackend::Dxgi(dxgi) => {
-                      match dxgi.capture_frame(&mut yuv_planes, timeout_ms) {
+                      match dxgi.capture_frame(&mut yuv_planes, timeout_ms, encoder.prefers_nv12()) {
                           Ok(true) => {
-                              is_nv12 = true;
+                              is_nv12 = encoder.prefers_nv12();
                               consecutive_dxgi_errors = 0;
                           }
                           Ok(false) => {
@@ -789,7 +790,7 @@ pub fn capture_loop(
                       last_encode_time = std::time::Instant::now();
 
                       if seq.is_multiple_of(30) {
-                          tracing::info!(
+                          tracing::debug!(
                               "Capture #{} | cap: {}ms, yuv: {}ms, enc: {}ms | size: {}B",
                               seq,
                               capture_elapsed.as_millis(),
