@@ -294,11 +294,15 @@ pub fn gather_heartbeat(hwid: String) -> shared::models::client::HeartbeatData {
 static RECENT_WINDOWS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static LAST_WINDOW_TITLE: Mutex<Option<String>> = Mutex::new(None);
 
+pub static SLEEP_PAUSE: Mutex<()> = Mutex::new(());
+
 /// Starts a background thread that polls the active window title every 1 second
 pub fn start_window_watcher() {
     std::thread::spawn(|| {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
+            let _guard = SLEEP_PAUSE.lock().unwrap();
+            
             if let Some(title) = get_active_window_title() {
                 let mut last = LAST_WINDOW_TITLE.lock().unwrap();
                 if last.as_ref() != Some(&title) {
