@@ -146,10 +146,10 @@ impl Yuv420Planes {
                         for _ in 0..(w / 2) {
                             // Read pixels as 32-bit integers to avoid multiple memory accesses
                             // and help LLVM auto-vectorize this into SIMD instructions.
-                            let px00 = *p0.cast::<u32>();
-                            let px01 = *p0.add(4).cast::<u32>();
-                            let px10 = *p1.cast::<u32>();
-                            let px11 = *p1.add(4).cast::<u32>();
+                            let px00 = p0.cast::<u32>().read_unaligned();
+                            let px01 = p0.add(4).cast::<u32>().read_unaligned();
+                            let px10 = p1.cast::<u32>().read_unaligned();
+                            let px11 = p1.add(4).cast::<u32>().read_unaligned();
 
                             // Top-left pixel
                             let b00 = px00 & 0xFF;
@@ -233,10 +233,10 @@ impl Yuv420Planes {
                 let mut pv = v_ptr.add((r / 2) * uv_w);
 
                 for _ in 0..(w / 2) {
-                    let px00 = *p0.cast::<u32>();
-                    let px01 = *p0.add(4).cast::<u32>();
-                    let px10 = *p1.cast::<u32>();
-                    let px11 = *p1.add(4).cast::<u32>();
+                    let px00 = p0.cast::<u32>().read_unaligned();
+                    let px01 = p0.add(4).cast::<u32>().read_unaligned();
+                    let px10 = p1.cast::<u32>().read_unaligned();
+                    let px11 = p1.add(4).cast::<u32>().read_unaligned();
 
                     let b00 = px00 & 0xFF;
                     let g00 = (px00 >> 8) & 0xFF;

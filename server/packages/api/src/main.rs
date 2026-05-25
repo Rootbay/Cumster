@@ -310,34 +310,15 @@ async fn main() -> Result<()> {
 
     let active_clients_cache = state.active_clients.clone();
     let window_watcher_alerts_cache = state.window_watcher_alerts_cache.clone();
-    let db_clone = state.db.clone();
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-            let mut hwids = Vec::new();
             let now = std::time::Instant::now();
-            for entry in active_clients_cache.iter() {
-                hwids.push(entry.key().clone());
-            }
             // Retain only recently active clients in memory (seen in last 5 minutes)
             active_clients_cache.retain(|_, last_seen| now.duration_since(*last_seen).as_secs() < 300);
 
             // Prune alerts older than 5 minutes to keep memory footprint minimal
             window_watcher_alerts_cache.retain(|_, last_matched| last_matched.elapsed().as_secs() < 300);
-
-            if !hwids.is_empty() {
-                for chunk in hwids.chunks(900) {
-                    let placeholders = vec!["?"; chunk.len()].join(",");
-                    let query_str = format!("UPDATE clients SET last_seen = CURRENT_TIMESTAMP WHERE hwid IN ({})", placeholders);
-                    let mut query = sqlx::query(&query_str);
-                    for hwid in chunk {
-                        query = query.bind(hwid);
-                    }
-                    if let Err(e) = query.execute(&db_clone).await {
-                        tracing::error!("Failed to flush last_seen timestamps to DB: {}", e);
-                    }
-                }
-            }
         }
     });
 
