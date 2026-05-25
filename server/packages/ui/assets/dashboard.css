@@ -187,9 +187,9 @@
 .activity-action {
     font-size: 0.9rem;
     color: #e2e8f0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: anywhere;
 }
 
 .activity-meta {
