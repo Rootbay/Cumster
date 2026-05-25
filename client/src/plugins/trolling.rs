@@ -139,7 +139,6 @@ impl Plugin for TrollPlugin {
                         let init_res = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
                         if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) {
                             if let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) {
-                                use windows::core::ComInterface;
                                 if let Ok(volume) = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
                                     let level_f32 = (req.level as f32) / 100.0;
                                     let _ = volume.SetMasterVolumeLevelScalar(level_f32, std::ptr::null());

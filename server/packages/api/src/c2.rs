@@ -390,7 +390,7 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
                                                         );
                                                     }
                                                 } else {
-                                                    tracing::warn!("No frame relay channel for {} (frame #{})", hwid_clone, sequence);
+                                                    tracing::debug!("No frame relay channel for {} (frame #{})", hwid_clone, sequence);
                                                 }
                                                 continue;
                                             } else if let Ok(rd_resp) = bincode::deserialize::<RemoteDesktopResponse>(payload) {

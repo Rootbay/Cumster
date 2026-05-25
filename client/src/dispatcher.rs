@@ -227,6 +227,7 @@ impl Drop for StreamingCleanupGuard {
         let pm = self.plugin_manager.clone();
         tokio::spawn(async move {
             let pm_lock = pm.read().await;
+            let was_streaming = pm_lock.is_streaming_active();
 
             // 1. Stop remote desktop
             if let Ok(payload) = bincode::serialize(&shared::models::remotedesktop::RemoteDesktopAction::StopCapture) {
@@ -243,7 +244,9 @@ impl Drop for StreamingCleanupGuard {
                 let _ = pm_lock.dispatch(7, 0, &payload).await;
             }
 
-            tracing::info!("Disconnected: Cleared all active streaming capture plugins.");
+            if was_streaming {
+                tracing::info!("Disconnected: Cleared all active streaming capture plugins.");
+            }
         });
     }
 }

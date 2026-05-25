@@ -103,15 +103,6 @@ fn get_locale() -> String {
     }
 }
 
-fn get_hwid() -> String {
-    let hk_local_machine = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
-    if let Ok(crypt) = hk_local_machine.open_subkey("SOFTWARE\\Microsoft\\Cryptography")
-        && let Ok(guid) = crypt.get_value::<String, _>("MachineGuid")
-    {
-        return guid;
-    }
-    "Unknown-HWID".to_string()
-}
 
 /// Pre-warms the system info static `OnceLock` caches and initial System info
 pub fn prewarm_cache() {
