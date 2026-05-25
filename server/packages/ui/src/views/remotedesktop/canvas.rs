@@ -11,7 +11,8 @@ pub fn RemoteDesktopCanvas(
     mut frame_count: Signal<u64>,
     mut quality: Signal<u8>,
     mut fps_display: Signal<u32>,
-    input_enabled: Signal<bool>,
+    mouse_input_enabled: Signal<bool>,
+    keyboard_input_enabled: Signal<bool>,
 ) -> Element {
     let auth = use_context::<AuthState>();
 
@@ -125,7 +126,7 @@ pub fn RemoteDesktopCanvas(
     // Throttles mousemove events to ~30Hz to avoid flooding the API.
     let mut last_mouse_send = use_signal(std::time::Instant::now);
     let on_mouse_event = move |evt: MouseEvent, action: &str| {
-        if !(*input_enabled.read()) {
+        if !(*mouse_input_enabled.read()) {
             return;
         }
 
@@ -214,7 +215,7 @@ pub fn RemoteDesktopCanvas(
 
     // Keyboard event handler
     let on_key_event = move |evt: KeyboardEvent, action: KeyAction| {
-        if !(*input_enabled.read()) {
+        if !(*keyboard_input_enabled.read()) {
             return;
         }
 
@@ -258,6 +259,17 @@ pub fn RemoteDesktopCanvas(
         });
     });
 
+    use_effect(move || {
+        let mouse = mouse_input_enabled();
+        let keyboard = keyboard_input_enabled();
+        spawn(async move {
+            let _ = document::eval(&format!(
+                "window.__rdMouseInputEnabled = {}; window.__rdKeyboardInputEnabled = {};",
+                mouse, keyboard
+            )).await;
+        });
+    });
+
     rsx! {
         div {
             style: "flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #050508; position: relative;",
@@ -291,7 +303,7 @@ pub fn RemoteDesktopCanvas(
             onkeydown: {
                 let on_key = on_key_event;
                 move |evt: KeyboardEvent| {
-                    if *input_enabled.read() {
+                    if *keyboard_input_enabled.read() {
                         evt.prevent_default();
                     }
                     on_key(evt, KeyAction::Down);
@@ -300,7 +312,7 @@ pub fn RemoteDesktopCanvas(
             onkeyup: {
                 let on_key = on_key_event;
                 move |evt: KeyboardEvent| {
-                    if *input_enabled.read() {
+                    if *keyboard_input_enabled.read() {
                         evt.prevent_default();
                     }
                     on_key(evt, KeyAction::Up);
@@ -311,7 +323,7 @@ pub fn RemoteDesktopCanvas(
                 move |evt: WheelEvent| {
                     // Prevent the browser page from scrolling when zooming/scrolling over the canvas
                     evt.prevent_default();
-                    if !(*input_enabled.read()) {
+                    if !(*mouse_input_enabled.read()) {
                         return;
                     }
                     let _hwid = hwid_wheel.clone();
@@ -361,7 +373,6 @@ pub fn RemoteDesktopCanvas(
                 div { style: "position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.7); gap: 12px; pointer-events: none;",
                     div { style: "width: 32px; height: 32px; border: 3px solid rgba(217,119,6,0.25); border-top-color: #d97706; border-radius: 50%; animation: spin 1s linear infinite;" }
                     span { style: "color: #94a3b8; font-size: 0.9rem;", "Waiting for connection..." }
-                    span { style: "color: #94a3b8; font-size: 0.75rem;", "Connected: {is_connected()}" }
                     style {
                         "
                         @keyframes spin {{

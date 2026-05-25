@@ -41,7 +41,7 @@ pub const CODECAPI_AVENC_VIDEO_FORCE_KEY_FRAME: GUID = GUID::from_u128(0x398c1b9
 pub const CODECAPI_AVLOW_LATENCY_MODE: GUID = GUID::from_u128(0x9c27891a_ed7a_40e1_88e8_b22727a024ee);
 
 pub const MFSAMPLE_EXTENSION_CLEAN_POINT: GUID = GUID::from_u128(0x9cdf01d8_a0f0_43ba_b077_eaa06cbd728a);
-pub const MFT_FRIENDLY_NAME_Attribute: GUID = GUID::from_u128(0x31406525_7484_457e_8a9a_8a2d3d02d0cf);
+pub const MFT_FRIENDLY_NAME_ATTRIBUTE: GUID = GUID::from_u128(0x31406525_7484_457e_8a9a_8a2d3d02d0cf);
 pub const MF_TRANSFORM_ASYNC_UNLOCK: GUID = GUID::from_u128(0xe5666d6b_3422_4eb6_a421_da7db1f8e207);
 pub const MF_TRANSFORM_ASYNC: GUID = GUID::from_u128(0xf81a699a_649a_497d_8c73_29f8fed6ad7a);
 
@@ -137,7 +137,7 @@ impl MfEncoder {
             output_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, (1 << 32) | 1)?;
             output_type.SetUINT32(&MF_MT_INTERLACE_MODE, 2)?; // 2 = MFVideoInterlace_Progressive
             output_type.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
-            output_type.SetUINT32(&MF_MT_MPEG2_PROFILE, 77)?;
+            output_type.SetUINT32(&MF_MT_MPEG2_PROFILE, 66)?; // 66 = eAVEncH264VProfile_Base (Baseline Profile)
  
             let input_type: IMFMediaType = MFCreateMediaType()?;
             tracing::info!("[setup_transform] Step 5: Set attributes on input_type");
@@ -214,9 +214,9 @@ impl MfEncoder {
                         let mut friendly_name = String::new();
                         let mut pwsz = windows::core::PWSTR::null();
                         let mut length = 0u32;
-                        if unsafe { activate.GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &mut pwsz, &mut length) }.is_ok() {
+                        if activate.GetAllocatedString(&MFT_FRIENDLY_NAME_ATTRIBUTE, &mut pwsz, &mut length).is_ok() {
                             if !pwsz.is_null() {
-                                if let Ok(name_str) = unsafe { pwsz.to_string() } {
+                                if let Ok(name_str) = pwsz.to_string() {
                                     friendly_name = name_str;
                                 }
                                 CoTaskMemFree(Some(pwsz.0 as *const _));
@@ -394,13 +394,12 @@ impl MfEncoder {
         let aligned_height = (yuv.height + 15) & !15;
         let aligned_total_size = aligned_width * aligned_height * 3 / 2;
 
-        let mf_calculated_size = unsafe {
-            MFCalculateImageSize(&MFVIDEO_FORMAT_NV12, aligned_width as u32, aligned_height as u32).unwrap_or(0)
-        };
+        let mf_calculated_size =
+            MFCalculateImageSize(&MFVIDEO_FORMAT_NV12, aligned_width as u32, aligned_height as u32).unwrap_or(0);
 
         let allocation_size = (aligned_total_size as u32).max(mf_calculated_size).max(stream_info.cbSize);
 
-        tracing::warn!("MF_ENCODER_ALLOC_DEBUG: width={}, height={}, yuv.width={}, yuv.height={}, total_size={}, aligned_total_size={}, mf_calculated_size={}, allocation_size={}, cbSize={}", yuv.width, yuv.height, yuv.width, yuv.height, total_size, aligned_total_size, mf_calculated_size, allocation_size, stream_info.cbSize);
+        tracing::debug!("MF_ENCODER_ALLOC_DEBUG: width={}, height={}, yuv.width={}, yuv.height={}, total_size={}, aligned_total_size={}, mf_calculated_size={}, allocation_size={}, cbSize={}", yuv.width, yuv.height, yuv.width, yuv.height, total_size, aligned_total_size, mf_calculated_size, allocation_size, stream_info.cbSize);
 
         // 1. Create standard contiguous 1D Media Buffer with generous padding
         let buffer_create_size = allocation_size.max(4 * 1024 * 1024);
@@ -416,39 +415,37 @@ impl MfEncoder {
             return Err(windows::core::Error::from(windows::core::HRESULT::from_win32(13))); // ERROR_INVALID_DATA
         }
 
-        unsafe {
-            // Zero-initialize the entire buffer to clear any padding regions
-            std::ptr::write_bytes(dest_ptr, 0, allocation_size as usize);
+        // Zero-initialize the entire buffer to clear any padding regions
+        std::ptr::write_bytes(dest_ptr, 0, allocation_size as usize);
 
-            if yuv.is_nv12 {
-                let y_len = yuv.width * yuv.height;
-                let uv_len = yuv.width * yuv.height / 2;
+        if yuv.is_nv12 {
+            let y_len = yuv.width * yuv.height;
+            let uv_len = yuv.width * yuv.height / 2;
 
-                // Copy Y plane to offset 0
-                std::ptr::copy_nonoverlapping(yuv.nv12_buf.as_ptr(), dest_ptr, y_len as usize);
+            // Copy Y plane to offset 0
+            std::ptr::copy_nonoverlapping(yuv.nv12_buf.as_ptr(), dest_ptr, y_len as usize);
 
-                // Copy UV plane to offset (aligned_width * aligned_height)
-                let src_uv_ptr = yuv.nv12_buf.as_ptr().add(y_len as usize);
-                let dest_uv_ptr = dest_ptr.add((aligned_width * aligned_height) as usize);
-                std::ptr::copy_nonoverlapping(src_uv_ptr, dest_uv_ptr, uv_len as usize);
-            } else {
-                let y_plane = yuv.y();
-                let u_plane = yuv.u();
-                let v_plane = yuv.v();
-                let y_size = y_plane.len();
+            // Copy UV plane to offset (aligned_width * aligned_height)
+            let src_uv_ptr = yuv.nv12_buf.as_ptr().add(y_len as usize);
+            let dest_uv_ptr = dest_ptr.add((aligned_width * aligned_height) as usize);
+            std::ptr::copy_nonoverlapping(src_uv_ptr, dest_uv_ptr, uv_len as usize);
+        } else {
+            let y_plane = yuv.y();
+            let u_plane = yuv.u();
+            let v_plane = yuv.v();
+            let y_size = y_plane.len();
 
-                // Copy Y plane directly
-                std::ptr::copy_nonoverlapping(y_plane.as_ptr(), dest_ptr, y_size);
+            // Copy Y plane directly
+            std::ptr::copy_nonoverlapping(y_plane.as_ptr(), dest_ptr, y_size);
 
-                // Interleave U and V planes into the NV12 UV plane at offset (aligned_width * aligned_height)
-                let uv_dest = dest_ptr.add((aligned_width * aligned_height) as usize);
-                for i in 0..u_plane.len() {
-                    *uv_dest.add(i * 2) = u_plane[i];
-                    *uv_dest.add(i * 2 + 1) = v_plane[i];
-                }
+            // Interleave U and V planes into the NV12 UV plane at offset (aligned_width * aligned_height)
+            let uv_dest = dest_ptr.add((aligned_width * aligned_height) as usize);
+            for i in 0..u_plane.len() {
+                *uv_dest.add(i * 2) = u_plane[i];
+                *uv_dest.add(i * 2 + 1) = v_plane[i];
             }
-            let _ = buffer.Unlock();
         }
+        let _ = buffer.Unlock();
         buffer.SetCurrentLength(allocation_size)?;
 
         // 2. Create Input Sample and attach buffer
@@ -477,7 +474,7 @@ impl MfEncoder {
 
         // 5. Query and pull output buffer from MFT
         let mut out_stream_info = windows::Win32::Media::MediaFoundation::MFT_OUTPUT_STREAM_INFO::default();
-        if let Ok(info) = unsafe { transform.GetOutputStreamInfo(0) } {
+        if let Ok(info) = transform.GetOutputStreamInfo(0) {
             out_stream_info = info;
         }
         let out_buffer_size = out_stream_info.cbSize.max(1024 * 1024);

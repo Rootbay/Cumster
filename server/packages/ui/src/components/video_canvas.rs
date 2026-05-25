@@ -149,10 +149,10 @@ pub fn VideoCanvas(
                                     return map[key] || 0;
                                 }};
 
-                                window['__'+ns+'InputEnabled'] = true;
+                                window['__'+ns+'MouseInputEnabled'] = true;
+                                window['__'+ns+'KeyboardInputEnabled'] = true;
 
                                 const sendInput = (actionObj) => {{
-                                    if (window['__'+ns+'InputEnabled'] === false) return;
                                     const ws = window['__'+ns+'EventSource'];
                                     if (ws && ws.readyState === 1) {{
                                         ws.send(JSON.stringify(actionObj));
@@ -191,6 +191,7 @@ pub fn VideoCanvas(
                                 canvas.style.outline = 'none';
 
                                 onMouseDown = (e) => {{
+                                    if (window['__'+ns+'MouseInputEnabled'] === false) return;
                                     e.preventDefault();
                                     canvas.focus();
                                     const coords = getRelativeCoords(e);
@@ -205,6 +206,7 @@ pub fn VideoCanvas(
                                 }};
 
                                 onMouseUp = (e) => {{
+                                    if (window['__'+ns+'MouseInputEnabled'] === false) return;
                                     e.preventDefault();
                                     const coords = getRelativeCoords(e);
                                     sendInput({{
@@ -219,6 +221,7 @@ pub fn VideoCanvas(
 
                                 let lastMouseMove = 0;
                                 onMouseMove = (e) => {{
+                                    if (window['__'+ns+'MouseInputEnabled'] === false) return;
                                     const now = performance.now();
                                     if (now - lastMouseMove < 16) return;
                                     lastMouseMove = now;
@@ -239,6 +242,7 @@ pub fn VideoCanvas(
                                 }};
 
                                 onWheel = (e) => {{
+                                    if (window['__'+ns+'MouseInputEnabled'] === false) return;
                                     e.preventDefault();
                                     const coords = getRelativeCoords(e);
                                     const delta = -Math.round(e.deltaY);
@@ -253,7 +257,7 @@ pub fn VideoCanvas(
                                 }};
 
                                 onKeyDown = (e) => {{
-                                    if (window['__'+ns+'InputEnabled'] === false) return;
+                                    if (window['__'+ns+'KeyboardInputEnabled'] === false) return;
                                     e.preventDefault();
                                     const vk = jsKeyToVk(e.key);
                                     if (vk !== 0) {{
@@ -267,7 +271,7 @@ pub fn VideoCanvas(
                                 }};
 
                                 onKeyUp = (e) => {{
-                                    if (window['__'+ns+'InputEnabled'] === false) return;
+                                    if (window['__'+ns+'KeyboardInputEnabled'] === false) return;
                                     e.preventDefault();
                                     const vk = jsKeyToVk(e.key);
                                     if (vk !== 0) {{
@@ -463,12 +467,6 @@ pub fn VideoCanvas(
             canvas {
                 id: "{namespace}-canvas",
                 style: "width: 100%; height: 100%; object-fit: contain; display: block;",
-            }
-
-            if !is_connected() {
-                div { style: "color: #94a3b8; font-size: 1.2rem; position: absolute;",
-                    "Not Connected"
-                }
             }
         }
     }

@@ -2,9 +2,10 @@ use crate::auth_state::AuthState;
 use dioxus::prelude::*;
 use lucide_dioxus::{Check, ChevronDown, Headphones, Mic};
 use shared::models::audio::{AudioAction, AudioDevice};
+use super::toolbar::ToolbarPosition;
 
 #[component]
-pub fn AudioControls(hwid: String) -> Element {
+pub fn AudioControls(hwid: String, position: ToolbarPosition) -> Element {
     let auth = use_context::<AuthState>();
 
     let mut audio_devices = use_signal(Vec::<AudioDevice>::new);
@@ -56,6 +57,53 @@ pub fn AudioControls(hwid: String) -> Element {
     use_effect({
         let fetch_fn = fetch_audio_devices.clone();
         move || { fetch_fn(); }
+    });
+
+    use_effect(move || {
+        let js = r#"
+            (function() {
+                setTimeout(() => {
+                    let listener = function(e) {
+                        let inputBtn = document.getElementById("audio-input-drop-btn");
+                        let inputBtn2 = document.getElementById("audio-input-btn");
+                        let inputMenu = document.getElementById("audio-input-menu");
+                        let outputBtn = document.getElementById("audio-output-drop-btn");
+                        let outputBtn2 = document.getElementById("audio-output-btn");
+                        let outputMenu = document.getElementById("audio-output-menu");
+
+                        let insideInput = (inputBtn && inputBtn.contains(e.target)) || 
+                                          (inputBtn2 && inputBtn2.contains(e.target)) || 
+                                          (inputMenu && inputMenu.contains(e.target));
+                        let insideOutput = (outputBtn && outputBtn.contains(e.target)) || 
+                                           (outputBtn2 && outputBtn2.contains(e.target)) || 
+                                           (outputMenu && outputMenu.contains(e.target));
+
+                        if (!insideInput && !insideOutput) {
+                            dioxus.send("close_audio_dropdowns");
+                        }
+                    };
+                    window.addEventListener("mousedown", listener);
+                    window.__audioMenuListener = listener;
+                }, 100);
+            })();
+        "#;
+        let mut ev = document::eval(js);
+        spawn(async move {
+            while let Ok(msg_val) = ev.recv::<serde_json::Value>().await {
+                if let Some(msg_str) = msg_val.as_str() {
+                    if msg_str == "close_audio_dropdowns" {
+                        show_audio_input_dropdown.set(false);
+                        show_audio_output_dropdown.set(false);
+                    }
+                }
+            }
+        });
+    });
+
+    use_drop(move || {
+        spawn(async move {
+            let _ = document::eval("if (window.__audioMenuListener) { window.removeEventListener('mousedown', window.__audioMenuListener); window.__audioMenuListener = null; }").await;
+        });
     });
 
     let start_audio_stream = {
@@ -195,13 +243,23 @@ window.__audioCleanup = () => {{
         format!("{} background: rgba(217,119,6,0.12); border: 1px solid rgba(217,119,6,0.25); color: #d97706;", base_drop_style)
     };
 
-    let dropdown_style = "position: absolute; top: 32px; right: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 200px; max-height: 200px; overflow-y: auto; z-index: 100;";
+    let dropdown_style = match position {
+        ToolbarPosition::Top => "position: absolute; top: 32px; right: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 200px; max-height: 200px; overflow-y: auto; z-index: 100;",
+        ToolbarPosition::Bottom => "position: absolute; bottom: 32px; right: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 200px; max-height: 200px; overflow-y: auto; z-index: 100;",
+        ToolbarPosition::Left => "position: absolute; left: 32px; bottom: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 200px; max-height: 200px; overflow-y: auto; z-index: 100;",
+        ToolbarPosition::Right => "position: absolute; right: 32px; bottom: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 200px; max-height: 200px; overflow-y: auto; z-index: 100;",
+    };
 
     rsx! {
-        div { style: "display: flex; align-items: center; gap: 8px;",
+        div {
+            style: match position {
+                ToolbarPosition::Top | ToolbarPosition::Bottom => "display: flex; flex-direction: row; align-items: center; gap: 8px; flex-shrink: 0; width: auto; height: auto;",
+                ToolbarPosition::Left | ToolbarPosition::Right => "display: flex; flex-direction: column; align-items: center; gap: 8px; flex-shrink: 0; width: 100%; height: auto;",
+            },
             // Input Split Button
             div { style: "position: relative; display: flex;",
                 button {
+                    id: "audio-input-btn",
                     style: "{input_btn_style}",
                     onclick: {
                         let start_stream_input = start_audio_stream.clone();
@@ -221,6 +279,7 @@ window.__audioCleanup = () => {{
                     }
                 }
                 button {
+                    id: "audio-input-drop-btn",
                     style: "{input_drop_style}",
                     onclick: {
                         let fetch_devices_fn = fetch_audio_devices.clone();
@@ -235,7 +294,9 @@ window.__audioCleanup = () => {{
                     }
                 }
                 if show_audio_input_dropdown() {
-                    div { style: "{dropdown_style}",
+                    div {
+                        id: "audio-input-menu",
+                        style: "{dropdown_style}",
                         for dev in audio_devices().iter().filter(|d| d.is_input) {
                             button {
                                 style: "padding: 8px 12px; background: transparent; border: none; color: #cbd5e1; text-align: left; cursor: pointer; border-radius: 4px; hover:background: rgba(255,255,255,0.05);",
@@ -266,6 +327,7 @@ window.__audioCleanup = () => {{
             // Output Split Button
             div { style: "position: relative; display: flex;",
                 button {
+                    id: "audio-output-btn",
                     style: "{output_btn_style}",
                     onclick: {
                         let start_stream_output = start_audio_stream.clone();
@@ -285,6 +347,7 @@ window.__audioCleanup = () => {{
                     }
                 }
                 button {
+                    id: "audio-output-drop-btn",
                     style: "{output_drop_style}",
                     onclick: {
                         let fetch_devices_fn = fetch_audio_devices.clone();
@@ -299,7 +362,9 @@ window.__audioCleanup = () => {{
                     }
                 }
                 if show_audio_output_dropdown() {
-                    div { style: "{dropdown_style}",
+                    div {
+                        id: "audio-output-menu",
+                        style: "{dropdown_style}",
                         for dev in audio_devices().iter().filter(|d| !d.is_input) {
                             button {
                                 style: "padding: 8px 12px; background: transparent; border: none; color: #cbd5e1; text-align: left; cursor: pointer; border-radius: 4px; hover:background: rgba(255,255,255,0.05);",

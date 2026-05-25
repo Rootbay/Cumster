@@ -10,7 +10,10 @@ use toolbar::Toolbar;
 use canvas::RemoteDesktopCanvas;
 
 #[component]
-pub fn RemoteDesktop(hwid: String) -> Element {
+pub fn RemoteDesktop(
+    hwid: String,
+    view_modal_title: Option<Signal<String>>,
+) -> Element {
     let auth = use_context::<AuthState>();
     let is_connected = use_signal(|| false);
     let fps_display = use_signal(|| 0u32);
@@ -22,7 +25,8 @@ pub fn RemoteDesktop(hwid: String) -> Element {
     let canvas_initialized = use_signal(|| false);
     let selected_monitor = use_signal(|| 0u8);
     let mut monitors = use_signal(Vec::<MonitorInfo>::new);
-    let input_enabled = use_signal(|| false);
+    let mouse_input_enabled = use_signal(|| false);
+    let keyboard_input_enabled = use_signal(|| false);
 
     // Fetch monitors
     let hwid_enum = hwid.clone();
@@ -68,8 +72,10 @@ pub fn RemoteDesktop(hwid: String) -> Element {
 
     // Stop capture when the component is unmounted (navigate away, close tab, etc.)
     let hwid_drop = hwid.clone();
+    let view_modal_title_drop = view_modal_title.clone();
     use_drop(move || {
         let hwid = hwid_drop.clone();
+        let view_modal_title_drop = view_modal_title_drop.clone();
         spawn(async move {
             let api_url = AuthState::api_url();
             if let Some(client) = auth.api_client() {
@@ -79,24 +85,57 @@ pub fn RemoteDesktop(hwid: String) -> Element {
                     .send()
                     .await;
             }
+            let _ = document::eval(
+                "document.title = 'Cumster'; \
+                 const el = document.getElementById('view-modal-title'); \
+                 if (el) el.innerText = 'Remote Desktop';"
+            ).await;
+            if let Some(mut title_sig) = view_modal_title_drop {
+                title_sig.set("Remote Desktop".to_string());
+            }
+            #[cfg(feature = "desktop")]
+            {
+                dioxus::desktop::window().set_title("Cumster");
+            }
+        });
+    });
+
+    let view_modal_title_effect = view_modal_title.clone();
+    use_effect(move || {
+        let fps = fps_display();
+        let title_sig_opt = view_modal_title_effect.clone();
+        spawn(async move {
+            let _ = document::eval(&format!(
+                "document.title = 'Cumster - Remote Desktop | {} FPS'; \
+                 const el = document.getElementById('view-modal-title'); \
+                 if (el) el.innerText = 'Cumster - Remote Desktop | {} FPS';",
+                fps, fps
+            )).await;
+            if let Some(mut title_sig) = title_sig_opt {
+                title_sig.set(format!("Cumster - Remote Desktop | {} FPS", fps));
+            }
+            #[cfg(feature = "desktop")]
+            {
+                dioxus::desktop::window().set_title(&format!("Cumster - Remote Desktop | {} FPS", fps));
+            }
         });
     });
 
     rsx! {
         div {
-            style: "display: flex; flex-direction: column; width: 100%; height: 100%; background: #0a0a0f; color: white; font-family: 'Inter', sans-serif;",
+            id: "remote-desktop-container",
+            style: "display: flex; flex-direction: column; width: 100%; height: 100%; background: #0a0a0f; color: white; font-family: 'Inter', sans-serif; position: relative;",
             
             Toolbar {
                 hwid: hwid.clone(),
                 is_connected,
-                fps_display,
-                frame_count,
                 quality,
                 target_fps,
                 scale_factor,
                 selected_monitor,
                 monitors,
-                input_enabled,
+                mouse_input_enabled,
+                keyboard_input_enabled,
             }
 
             if let Some(err) = error_msg() {
@@ -113,7 +152,8 @@ pub fn RemoteDesktop(hwid: String) -> Element {
                 frame_count,
                 quality,
                 fps_display,
-                input_enabled,
+                mouse_input_enabled,
+                keyboard_input_enabled,
             }
         }
     }

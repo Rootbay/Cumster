@@ -183,8 +183,10 @@ impl Plugin for RemoteDesktopPlugin {
             }
 
             RemoteDesktopAction::StopCapture => {
-                tracing::info!("Stopping remote desktop capture");
-                self.state.capturing.store(false, Ordering::Release);
+                let was_capturing = self.state.capturing.swap(false, Ordering::SeqCst);
+                if was_capturing {
+                    tracing::info!("Stopping remote desktop capture");
+                }
                 self.state.cursor_visible.store(false, Ordering::Release);
                 self.streaming_active
                     .desktop
