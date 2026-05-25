@@ -111,20 +111,6 @@ pub fn create_client_transport_config() -> Arc<TransportConfig> {
     Arc::new(transport_config)
 }
 
-/// Transport config optimized for real-time streaming sessions (remote desktop).
-/// Longer timeouts, keep-alive to survive brief network hiccups, and larger
-/// receive windows for high-throughput H.264 frame data.
-#[must_use] 
-pub fn create_streaming_transport_config() -> Arc<TransportConfig> {
-    let mut transport_config = TransportConfig::default();
-    transport_config.max_idle_timeout(Some(Duration::from_mins(2).try_into().unwrap()));
-    transport_config.keep_alive_interval(Some(Duration::from_secs(5)));
-    // 1MB per-stream receive window for high-throughput frame data
-    transport_config.stream_receive_window((1024u32 * 1024).into());
-    // 4MB connection-level receive window
-    transport_config.receive_window((4u32 * 1024 * 1024).into());
-    Arc::new(transport_config)
-}
 
 pub fn create_server_endpoint(bind_addr: SocketAddr) -> Result<Endpoint> {
     let certs = get_or_generate_certs()?;
@@ -188,31 +174,3 @@ pub fn create_client_endpoint(
     Ok(endpoint)
 }
 
-/// Create a QUIC `ClientConfig` with streaming transport optimizations (Fix #14).
-/// Used for dedicated streaming connections that need longer timeouts and larger windows.
-pub fn create_streaming_client_config(
-    ca_cert_der: &[u8],
-    client_cert_der: &[u8],
-    client_key_der: &[u8],
-) -> Result<ClientConfig> {
-    let mut roots = rustls::RootCertStore::empty();
-    roots.add(ca_cert_der.to_vec().into())?;
-
-    let mut crypto = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_client_auth_cert(
-            vec![client_cert_der.to_vec().into()],
-            PrivateKeyDer::Pkcs8(client_key_der.to_vec().into()),
-        )?;
-
-    crypto.alpn_protocols = vec![b"cumster-c2".to_vec()];
-    crypto.enable_early_data = true;
-
-    let mut client_config = ClientConfig::new(Arc::new(
-        quinn::crypto::rustls::QuicClientConfig::try_from(crypto)
-            .expect("Failed to create QuicClientConfig"),
-    ));
-
-    client_config.transport_config(create_streaming_transport_config());
-    Ok(client_config)
-}

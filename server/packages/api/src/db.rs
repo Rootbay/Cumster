@@ -153,6 +153,8 @@ mod tests {
             geoip_city: Arc::new(None),
             geoip_asn: Arc::new(None),
             quic_addr_tx: Arc::new(quic_addr_tx),
+            window_watcher_rules_cache: Arc::new(DashMap::new()),
+            window_watcher_alerts_cache: Arc::new(DashMap::new()),
         };
 
         // Dispatch a task for client-1 (not active in input_relays)
@@ -205,6 +207,8 @@ mod tests {
             geoip_city: Arc::new(None),
             geoip_asn: Arc::new(None),
             quic_addr_tx: Arc::new(quic_addr_tx),
+            window_watcher_rules_cache: Arc::new(DashMap::new()),
+            window_watcher_alerts_cache: Arc::new(DashMap::new()),
         };
 
         // Insert active input relay channel

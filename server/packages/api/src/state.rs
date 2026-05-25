@@ -39,4 +39,9 @@ pub struct AppState {
     pub geoip_asn: Arc<Option<maxminddb::Reader<Vec<u8>>>>,
     /// Sender to trigger QUIC listener restart/update bind address.
     pub quic_addr_tx: Arc<tokio::sync::watch::Sender<std::net::SocketAddr>>,
+    /// In-memory cache for window watcher rules (HWID -> Vec<(rule_id, pattern)>).
+    pub window_watcher_rules_cache: Arc<DashMap<String, Vec<(i64, String)>>>,
+    /// In-memory cache for active alerts (Key: (HWID, window_title, pattern) -> timestamp).
+    pub window_watcher_alerts_cache: Arc<DashMap<(String, String, String), std::time::Instant>>,
 }
+

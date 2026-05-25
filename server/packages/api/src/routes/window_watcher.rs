@@ -69,6 +69,8 @@ pub async fn add_rule(
     .execute(&state.db)
     .await?;
 
+    state.window_watcher_rules_cache.clear();
+
     Ok(Json(serde_json::json!({ "status": "ok" })))
 }
 
@@ -82,6 +84,8 @@ pub async fn delete_rule(
         .bind(rule_id)
         .execute(&state.db)
         .await?;
+
+    state.window_watcher_rules_cache.clear();
 
     Ok(Json(serde_json::json!({ "status": "ok" })))
 }

@@ -304,9 +304,12 @@ async fn main() -> Result<()> {
         geoip_city,
         geoip_asn,
         quic_addr_tx: Arc::new(quic_addr_tx),
+        window_watcher_rules_cache: Arc::new(dashmap::DashMap::new()),
+        window_watcher_alerts_cache: Arc::new(dashmap::DashMap::new()),
     };
 
     let active_clients_cache = state.active_clients.clone();
+    let window_watcher_alerts_cache = state.window_watcher_alerts_cache.clone();
     let db_clone = state.db.clone();
     tokio::spawn(async move {
         loop {
@@ -318,6 +321,9 @@ async fn main() -> Result<()> {
             }
             // Retain only recently active clients in memory (seen in last 5 minutes)
             active_clients_cache.retain(|_, last_seen| now.duration_since(*last_seen).as_secs() < 300);
+
+            // Prune alerts older than 5 minutes to keep memory footprint minimal
+            window_watcher_alerts_cache.retain(|_, last_matched| last_matched.elapsed().as_secs() < 300);
 
             if !hwids.is_empty() {
                 for chunk in hwids.chunks(900) {
