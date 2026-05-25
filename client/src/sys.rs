@@ -24,70 +24,92 @@ fn get_os_version() -> String {
 }
 
 fn get_hotfixes() -> Vec<String> {
-    use serde::Deserialize;
-    use wmi::{COMLibrary, WMIConnection};
-
-    #[derive(Deserialize, Debug)]
-    #[serde(rename_all = "PascalCase")]
-    #[allow(non_camel_case_types)]
-    struct Win32_QuickFixEngineering {
-        hot_fix_id: String,
-    }
-
     let mut hotfixes = Vec::new();
-    if let Ok(com_con) = COMLibrary::new()
-        && let Ok(wmi_con) = WMIConnection::new(com_con)
-        && let Ok(results) = wmi_con.query::<Win32_QuickFixEngineering>()
-    {
-        for hf in results {
-            hotfixes.push(hf.hot_fix_id);
+    let hk_local_machine = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
+    
+    if let Ok(packages) = hk_local_machine.open_subkey("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\Packages") {
+        for name in packages.enum_keys().filter_map(|k| k.ok()) {
+            if name.starts_with("Package_for_KB") || name.starts_with("Package_for_RollupFix") {
+                if let Ok(pkg) = packages.open_subkey(&name) {
+                    if let Ok(state) = pkg.get_value::<u32, _>("CurrentState") {
+                        if state == 112 { // 112 = Installed
+                            if let Some(idx) = name.find("KB") {
+                                let rest = &name[idx..];
+                                let end = rest.find('~').unwrap_or(rest.len());
+                                let kb = rest[..end].to_string();
+                                if !hotfixes.contains(&kb) {
+                                    hotfixes.push(kb);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     hotfixes
 }
 
 fn get_gpu() -> Option<String> {
-    use serde::Deserialize;
-    use wmi::{COMLibrary, WMIConnection};
-
-    #[derive(Deserialize, Debug)]
-    #[serde(rename_all = "PascalCase")]
-    #[allow(non_camel_case_types)]
-    struct Win32_VideoController {
-        name: String,
-    }
-
-    if let Ok(com_con) = COMLibrary::new()
-        && let Ok(wmi_con) = WMIConnection::new(com_con)
-        && let Ok(results) = wmi_con.query::<Win32_VideoController>()
-        && let Some(gpu) = results.into_iter().next()
-    {
-        return Some(gpu.name);
+    unsafe {
+        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory, IDXGIFactory, DXGI_ADAPTER_DESC};
+        if let Ok(factory) = CreateDXGIFactory::<IDXGIFactory>() {
+            if let Ok(adapter) = factory.EnumAdapters(0) {
+                let mut desc: DXGI_ADAPTER_DESC = std::mem::zeroed();
+                if adapter.GetDesc(&mut desc).is_ok() {
+                    let name = String::from_utf16_lossy(&desc.Description);
+                    let name = name.trim_matches(char::from(0)).to_string();
+                    if !name.is_empty() {
+                        return Some(name);
+                    }
+                }
+            }
+        }
     }
     None
 }
 
 fn get_antivirus() -> Option<Vec<String>> {
-    use serde::Deserialize;
-    use wmi::{COMLibrary, WMIConnection};
-
-    #[derive(Deserialize, Debug)]
-    #[serde(rename_all = "PascalCase")]
-    #[allow(non_camel_case_types)]
-    struct AntiVirusProduct {
-        display_name: String,
-    }
-
     let mut avs = Vec::new();
-    if let Ok(com_con) = COMLibrary::new()
-        && let Ok(wmi_con) = WMIConnection::with_namespace_path("ROOT\\SecurityCenter2", com_con)
-        && let Ok(results) = wmi_con.query::<AntiVirusProduct>()
-    {
-        for av in results {
-            avs.push(av.display_name);
+    let hk_local_machine = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
+    
+    if let Ok(services) = hk_local_machine.open_subkey("SYSTEM\\CurrentControlSet\\Services") {
+        let known_avs = [
+            ("WinDefend", "Windows Defender"),
+            ("WdNisSvc", "Windows Defender Antivirus Network Inspection Service"),
+            ("Sense", "Windows Defender Advanced Threat Protection"),
+            ("MBAMService", "Malwarebytes"),
+            ("mbamwebprotection", "Malwarebytes Web Protection"),
+            ("KAVFS", "Kaspersky"),
+            ("klnagent", "Kaspersky Security Center"),
+            ("Symantec AntiVirus", "Symantec"),
+            ("SepMasterService", "Symantec Endpoint Protection"),
+            ("VSServ", "Bitdefender"),
+            ("McAfeeFramework", "McAfee"),
+            ("McShield", "McAfee Endpoint Security"),
+            ("SAVAdminService", "Sophos"),
+            ("Sophos AutoUpdate Service", "Sophos"),
+            ("PccNTMon", "Trend Micro"),
+            ("TMBMServer", "Trend Micro"),
+            ("ESET Service", "ESET"),
+            ("ekrn", "ESET"),
+            ("CrsSvc", "CrowdStrike Falcon"),
+            ("csagent", "CrowdStrike Falcon"),
+            ("Cybereason", "Cybereason ActiveProbe"),
+            ("SentinelAgent", "SentinelOne"),
+            ("CarbonBlack", "Carbon Black"),
+            ("CylanceSvc", "CylancePROTECT"),
+        ];
+        
+        for (svc, name) in known_avs.iter() {
+            if services.open_subkey(svc).is_ok() {
+                if !avs.contains(&name.to_string()) {
+                    avs.push(name.to_string());
+                }
+            }
         }
     }
-
+    
     if avs.is_empty() { None } else { Some(avs) }
 }
 
