@@ -7,6 +7,10 @@ use crate::sys;
 static IS_FIRST_BEACON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static HWID_CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
+pub fn reset_first_beacon() {
+    IS_FIRST_BEACON.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub async fn handle_connection(
     connection: quinn::Connection,
     plugin_manager: Arc<RwLock<plugins::PluginManager>>,

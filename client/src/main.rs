@@ -151,7 +151,22 @@ async fn run_main() -> Result<()> {
                             }
                             success = true;
                         }
-                        Err(e) => tracing::error!("Connection error: {}", e),
+                        Err(e) => {
+                            tracing::error!("Connection error: {}", e);
+                            let mut re_enroll = false;
+                            for cause in e.chain() {
+                                if let Some(quinn::ConnectionError::ApplicationClosed(ac)) = cause.downcast_ref::<quinn::ConnectionError>() {
+                                    if ac.reason.as_ref() == b"re-enroll" {
+                                        re_enroll = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if re_enroll {
+                                tracing::info!("Server requested re-enrollment. Resetting beacon state.");
+                                dispatcher::reset_first_beacon();
+                            }
+                        }
                     }
                     
                     // Gracefully close connection after check-in/streaming is finished

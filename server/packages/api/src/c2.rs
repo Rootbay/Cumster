@@ -219,10 +219,8 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
                     .await?;
                 if exists.is_none() {
                     // Force the client to drop connection so it retries with a Full beacon next time.
-                    // Wait, currently we don't have a specific error for re-enrollment.
-                    // If we bail here, the client's QUIC connection closes, and next iteration in client dispatcher.
-                    // But wait, the client only resets `IS_FIRST_BEACON` on startup, not on error.
-                    // We can just log it and reject the connection.
+                    // We explicitly close the connection with a "re-enroll" reason so the client knows to reset its flag.
+                    connection.close(1u32.into(), b"re-enroll");
                     anyhow::bail!("Client {} needs re-enrollment, rejecting heartbeat", hwid);
                 }
             }
@@ -246,22 +244,18 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
     };
 
 
-    // 2. Fetch and Send pending tasks
-    let records = sqlx::query("SELECT id, task_blob FROM pending_tasks WHERE hwid = ?")
+    // 2. Fetch and Send pending tasks (atomically delete and retrieve)
+    let records = sqlx::query("DELETE FROM pending_tasks WHERE hwid = ? RETURNING task_blob")
         .bind(&hwid)
         .fetch_all(&state.db)
         .await?;
 
     let mut pending_tasks = Vec::new();
-    let mut task_ids = Vec::new();
-
     for record in records {
         use sqlx::Row;
-        let id: i64 = record.get("id");
         let task_blob: Vec<u8> = record.get("task_blob");
         if let Ok(task) = bincode::deserialize::<PluginMessage>(&task_blob) {
             pending_tasks.push(task);
-            task_ids.push(id);
         }
     }
 
@@ -279,16 +273,6 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
 
     let encoded_tasks = bincode::serialize(&checkin_resp)?;
     shared::protocol::framing::write_frame_finish(&mut send, &encoded_tasks).await?;
-
-    if !task_ids.is_empty() {
-        let placeholders = vec!["?"; task_ids.len()].join(",");
-        let query_str = format!("DELETE FROM pending_tasks WHERE id IN ({})", placeholders);
-        let mut query = sqlx::query(&query_str);
-        for id in task_ids {
-            query = query.bind(id);
-        }
-        query.execute(&state.db).await?;
-    }
 
     let (input_tx, mut input_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     let input_tx_clone = input_tx.clone();
@@ -331,9 +315,9 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
                             // Read ALL frames from this stream (supports persistent streams
                             // where multiple frames are sent on a single uni-stream, Fix #8)
                             let mut stream_frame_count = 0u64;
-                            let upload_start_time: Option<std::time::Instant> = None;
+                            let mut upload_start_time: Option<std::time::Instant> = None;
                             let mut upload_bytes_received = 0u64;
-                            let is_upload_stream = false;
+                            let mut is_upload_stream = false;
 
                             loop {
                                 let data = match shared::protocol::framing::read_frame(&mut recv).await {
@@ -513,8 +497,9 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
                                                              }
                                                          }
                                                          shared::models::network_bench::NetworkBenchAction::UploadStart { total_chunks, chunk_size } => {
-                                                             let upload_start_time = std::time::Instant::now();
-                                                             let mut upload_bytes_received = 0u64;
+                                                             upload_start_time = Some(std::time::Instant::now());
+                                                             upload_bytes_received = 0u64;
+                                                             is_upload_stream = true;
                                                              tracing::info!("Upload benchmark starting for {}: {} chunks of {}B", hwid_clone, total_chunks, chunk_size);
 
                                                              // Proactively switch this task to a high-speed raw stream read loop to bypass framing/serialization
@@ -523,31 +508,9 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
                                                                  upload_bytes_received += n as u64;
                                                              }
 
-                                                             // Calculate stats and send UploadFinished response directly
-                                                             let duration = upload_start_time.elapsed();
-                                                             let duration_ms = duration.as_millis().max(1) as u64;
-                                                             let upload_mbps = (upload_bytes_received as f64 * 8.0 / 1_000_000.0) / duration.as_secs_f64().max(0.001);
-                                                             tracing::info!("Upload bench completed for {}: received {} bytes in {}ms ({:.2} Mbps)", hwid_clone, upload_bytes_received, duration_ms, upload_mbps);
-
-                                                             let bench_resp = shared::models::network_bench::NetworkBenchResponse::UploadFinished {
-                                                                 bytes_received: upload_bytes_received,
-                                                                 duration_ms,
-                                                                 upload_mbps,
-                                                             };
-                                                             if let Ok(payload) = bincode::serialize(&bench_resp) {
-                                                                 let pm = shared::protocol::command::PluginMessage {
-                                                                     plugin_id: 14,
-                                                                     action_id: 120,
-                                                                     payload,
-                                                                 };
-                                                                 if let Ok(encoded) = bincode::serialize(&pm) {
-                                                                     if let Ok(mut send_stream) = connection.open_uni().await {
-                                                                         let _ = shared::protocol::framing::write_frame_finish(&mut send_stream, &encoded).await;
-                                                                     }
-                                                                 }
-                                                             }
-                                                             // Break the read loop since raw reading consumed to EOF and benchmark successfully finished
-                                                             break;
+                                                             // The stream is now at EOF. Do NOT break here.
+                                                             // Let the main loop reiterate. It will call read_frame,
+                                                             // immediately get Ok(None), and trigger the stats calculation.
                                                          }
                                                          shared::models::network_bench::NetworkBenchAction::DownloadStart { total_chunks, chunk_size } => {
                                                               tracing::info!("Download benchmark starting for {}: {} chunks of {}B (zero-allocation)", hwid_clone, total_chunks, chunk_size);
