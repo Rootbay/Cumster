@@ -23,3 +23,9 @@
 .idea/
 .DS_Store
 Thumbs.db
+
+# Payloads
+server/packages/api/payload/*.exe
+
+# GeoIP databases
+data/*.mmdb
