@@ -52,7 +52,7 @@ pub fn SubWindowApp(props: SubWindowProps) -> Element {
     });
 
     let padding = match props.view_type.as_str() {
-        "remotedesktop" | "webcam" | "clipboard" | "shell" | "openurl" | "chat" | "avnc" => "0",
+        "remotedesktop" | "webcam" | "clipboard" | "shell" | "openurl" | "chat" | "avnc" | "keylogger" => "0",
         _ => "1.5rem",
     };
 
@@ -135,6 +135,9 @@ pub fn SubWindowApp(props: SubWindowProps) -> Element {
                 },
                 "recovery" => rsx! {
                     Recovery { hwid: props.hwid.clone() }
+                },
+                "keylogger" => rsx! {
+                    crate::views::Keylogger { hwid: props.hwid.clone() }
                 },
                 "sysinfo" => {
                     if let Some(info) = props.sysinfo.clone() {

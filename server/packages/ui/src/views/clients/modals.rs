@@ -320,6 +320,9 @@ pub fn ViewModal(
                     "recovery" => rsx! {
                         Recovery { hwid: view_modal_hwid() }
                     },
+                    "keylogger" => rsx! {
+                        crate::views::Keylogger { hwid: view_modal_hwid() }
+                    },
                     _ => rsx! { "Unknown view" }
                 }
             }

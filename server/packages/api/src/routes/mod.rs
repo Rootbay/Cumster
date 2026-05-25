@@ -21,3 +21,4 @@ pub mod recovery;
 pub mod network_bench;
 pub mod avnc;
 pub mod trolling;
+pub mod keylogger;

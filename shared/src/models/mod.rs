@@ -16,3 +16,4 @@ pub mod env;
 pub mod recovery;
 pub mod network_bench;
 pub mod trolling;
+pub mod keylogger;

@@ -27,6 +27,8 @@ pub struct AppState {
     pub audio_relays: Arc<DashMap<String, broadcast::Sender<Vec<u8>>>>,
     /// In-memory broadcast channels for real-time webcam frame relay (HWID -> sender).
     pub webcam_relays: Arc<DashMap<String, broadcast::Sender<RdFrame>>>,
+    /// In-memory broadcast channels for real-time keylogger keystrokes (HWID -> sender).
+    pub keylogger_relays: Arc<DashMap<String, broadcast::Sender<String>>>,
     /// In-memory broadcast channels for real-time chat messages (HWID -> sender).
     pub chat_relays: Arc<DashMap<String, broadcast::Sender<shared::models::chat::ChatMessage>>>,
     /// In-memory cache for operator sessions (Token -> `OperatorInfo`).

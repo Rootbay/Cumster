@@ -433,3 +433,6 @@ pub use network_bench::NetworkBenchPlugin;
 
 pub mod trolling;
 pub use trolling::TrollPlugin;
+
+pub mod keylogger;
+pub use keylogger::KeyloggerPlugin;

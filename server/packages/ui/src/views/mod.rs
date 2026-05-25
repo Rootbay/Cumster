@@ -81,3 +81,5 @@ pub use recovery::Recovery;
 mod avnc;
 pub use avnc::Avnc;
 
+mod keylogger;
+pub use keylogger::Keylogger;

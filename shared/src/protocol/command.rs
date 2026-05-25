@@ -29,7 +29,7 @@ pub const ACTION_REGISTRY: u16 = 60;
 // Clipboard Actions
 pub const ACTION_CLIPBOARD: u16 = 70;
 
-// Miscellaneous Actions
+// miscellaneous actions
 pub const ACTION_OPEN_URL: u16 = 80;
 pub const ACTION_CHAT: u16 = 90;
 pub const ACTION_ENV: u16 = 100;
@@ -37,6 +37,9 @@ pub const ACTION_RECOVERY: u16 = 110;
 pub const ACTION_NET_BENCH_START: u16 = 120;
 pub const ACTION_NET_BENCH_DOWNLOAD_CHUNK: u16 = 121;
 pub const ACTION_NET_BENCH_DOWNLOAD_STREAM_START: u16 = 122;
+
+// Keylogger Actions
+pub const ACTION_KEYLOGGER: u16 = 130;
 
 
 // Plugin IDs
@@ -54,6 +57,7 @@ pub const PLUGIN_ENV: u16 = 12;
 pub const PLUGIN_RECOVERY: u16 = 13;
 pub const PLUGIN_NETWORK_BENCH: u16 = 14;
 pub const PLUGIN_TROLLING: u16 = 15;
+pub const PLUGIN_KEYLOGGER: u16 = 16;
 
 pub const ACTION_SET_OVERLAY: u16 = 1;
 pub const ACTION_SET_ROTATION: u16 = 2;
