@@ -37,13 +37,14 @@ pub fn ContextMenu(
     let is_online_selected = selected_client_info().is_some_and(|info| is_client_online(&info.last_seen));
 
     // Tool window/modal spawning helper
-    let mut open_tool = move |tool_type: &'static str, title: &'static str, width: f64, height: f64, sysinfo: Option<ClientInfo>| {
+    let mut open_tool = move |tool_type: &'static str, title: &str, width: f64, height: f64, sysinfo: Option<ClientInfo>| {
+        let title_formatted = format!("Cumster - {}", title);
         #[cfg(feature = "desktop")]
         spawn_sub_window(
             selected_hwid(),
             auth.token.read().clone(),
             tool_type,
-            title,
+            &title_formatted,
             width,
             height,
             sysinfo,
@@ -53,7 +54,7 @@ pub fn ContextMenu(
             let _ = sysinfo; // Keep compiler happy for non-desktop
             view_modal_hwid.set(selected_hwid());
             view_modal_type.set(tool_type.to_string());
-            view_modal_title.set(title.to_string());
+            view_modal_title.set(title_formatted);
             show_view_modal.set(true);
         }
     };
@@ -161,7 +162,7 @@ pub fn ContextMenu(
                                 selected_hwid(),
                                 auth.token.read().clone(),
                                 "notes",
-                                "Client Notes",
+                                "Cumster - Notes",
                                 620.0,
                                 500.0,
                                 None,

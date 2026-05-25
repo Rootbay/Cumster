@@ -4,7 +4,10 @@ use dioxus::prelude::*;
 use shared::models::webcam::*;
 
 #[component]
-pub fn Webcam(hwid: String) -> Element {
+pub fn Webcam(
+    hwid: String,
+    view_modal_title: Option<Signal<String>>,
+) -> Element {
     let auth = use_context::<AuthState>();
     let mut is_connected = use_signal(|| false);
     let mut error_msg = use_signal(|| None::<String>);
@@ -12,6 +15,80 @@ pub fn Webcam(hwid: String) -> Element {
     let mut selected_device = use_signal(|| 0u32);
     let mut target_fps = use_signal(|| 15u32);
     let canvas_initialized = use_signal(|| false);
+
+    let view_modal_title_future = view_modal_title.clone();
+    use_future(move || {
+        let is_conn = is_connected();
+        let title_sig_opt = view_modal_title_future.clone();
+        async move {
+            if is_conn {
+                loop {
+                    crate::sleep(std::time::Duration::from_secs(1)).await;
+                    
+                    let fps = if let Ok(val) = document::eval("return window.__webcamGetFps ? window.__webcamGetFps() : 0;").await {
+                        val.as_u64().unwrap_or(0)
+                    } else {
+                        0
+                    };
+                    
+                    let title = format!("Cumster - Webcam Control | {} FPS", fps);
+                    
+                    let _ = document::eval(&format!(
+                        "document.title = '{}'; \
+                         const el = document.getElementById('view-modal-title'); \
+                         if (el) el.innerText = '{}';",
+                        title, title
+                    )).await;
+                    
+                    if let Some(title_sig) = title_sig_opt.clone() {
+                        let mut ts = title_sig;
+                        ts.set(title.clone());
+                    }
+                    
+                    #[cfg(feature = "desktop")]
+                    {
+                        dioxus::desktop::window().set_title(&title);
+                    }
+                }
+            } else {
+                let title = "Cumster - Webcam Control";
+                let _ = document::eval(&format!(
+                    "document.title = 'Cumster'; \
+                     const el = document.getElementById('view-modal-title'); \
+                     if (el) el.innerText = '{}';",
+                    title
+                )).await;
+                if let Some(title_sig) = title_sig_opt {
+                    let mut ts = title_sig;
+                    ts.set(title.to_string());
+                }
+                #[cfg(feature = "desktop")]
+                {
+                    dioxus::desktop::window().set_title("Cumster");
+                }
+            }
+        }
+    });
+
+    let view_modal_title_drop = view_modal_title.clone();
+    use_drop(move || {
+        let view_modal_title_drop = view_modal_title_drop.clone();
+        spawn(async move {
+            let _ = document::eval(
+                "document.title = 'Cumster'; \
+                 const el = document.getElementById('view-modal-title'); \
+                 if (el) el.innerText = 'Webcam Control';"
+            ).await;
+            if let Some(title_sig) = view_modal_title_drop {
+                let mut ts = title_sig;
+                ts.set("Webcam Control".to_string());
+            }
+            #[cfg(feature = "desktop")]
+            {
+                dioxus::desktop::window().set_title("Cumster");
+            }
+        });
+    });
 
     // Fetch devices on mount
     let hwid_enum = hwid.clone();

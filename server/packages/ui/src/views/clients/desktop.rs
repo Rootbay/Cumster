@@ -104,7 +104,7 @@ pub fn SubWindowApp(props: SubWindowProps) -> Element {
                     RegistryManager { hwid: props.hwid.clone() }
                 },
                 "remotedesktop" => rsx! {
-                    RemoteDesktop { hwid: props.hwid.clone() }
+                    RemoteDesktop { hwid: props.hwid.clone(), view_modal_title: None }
                 },
                 "avnc" => rsx! {
                     Avnc { hwid: props.hwid.clone() }
@@ -116,7 +116,7 @@ pub fn SubWindowApp(props: SubWindowProps) -> Element {
                     EnvManager { hwid: props.hwid.clone() }
                 },
                 "webcam" => rsx! {
-                    Webcam { hwid: props.hwid.clone() }
+                    Webcam { hwid: props.hwid.clone(), view_modal_title: None }
                 },
                 "clipboard" => rsx! {
                     ClipboardManager { hwid: props.hwid.clone() }

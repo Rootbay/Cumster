@@ -273,7 +273,7 @@ pub fn ViewModal(
 
                 div {
                     style: "padding: 1.25rem 1.5rem; border-bottom: 1px solid rgba(255,255,255,0.05); display: flex; align-items: center; gap: 8px; background: rgba(15, 23, 42, 0.4);",
-                    span { style: "font-weight: 600; color: #f8fafc; font-size: 0.95rem;", "{view_modal_title()}" }
+                    span { id: "view-modal-title", style: "font-weight: 600; color: #f8fafc; font-size: 0.95rem;", "{view_modal_title()}" }
                     span { style: "font-size: 0.75rem; color: #64748b; font-family: monospace;", "({view_modal_hwid()})" }
                 }
 
@@ -285,13 +285,13 @@ pub fn ViewModal(
                         Shell { hwid: view_modal_hwid() }
                     },
                     "remotedesktop" => rsx! {
-                        RemoteDesktop { hwid: view_modal_hwid() }
+                        RemoteDesktop { hwid: view_modal_hwid(), view_modal_title: Some(view_modal_title) }
                     },
                     "avnc" => rsx! {
                         Avnc { hwid: view_modal_hwid() }
                     },
                     "webcam" => rsx! {
-                        Webcam { hwid: view_modal_hwid() }
+                        Webcam { hwid: view_modal_hwid(), view_modal_title: Some(view_modal_title) }
                     },
                     "taskmanager" => rsx! {
                         TaskManager { hwid: view_modal_hwid() }
