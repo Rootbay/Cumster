@@ -5,7 +5,6 @@ use crate::state::AppState;
 pub const DEFAULT_PAYLOAD_KEY: &[u8; 32] = b"cumster-c2-payload-aes256-key!!_";
 
 pub async fn serve_payload(State(state): State<AppState>) -> axum::response::Response {
-    // Read encryption key from settings DB
     let payload_key: [u8; 32] = {
         use sqlx::Row;
         let key_str = sqlx::query("SELECT value FROM settings WHERE key = 'payload_key'")
@@ -13,11 +12,20 @@ pub async fn serve_payload(State(state): State<AppState>) -> axum::response::Res
             .await
             .ok()
             .flatten().map_or_else(|| String::from_utf8_lossy(DEFAULT_PAYLOAD_KEY).to_string(), |row| row.get::<String, _>("value"));
-        let bytes = key_str.as_bytes();
+        
         let mut key = [0u8; 32];
-        let len = bytes.len().min(32);
-        key[..len].copy_from_slice(&bytes[..len]);
-        tracing::info!("Using payload key: {:?}", std::str::from_utf8(&key).unwrap_or("invalid utf8"));
+        if key_str.len() == 64 {
+            for i in 0..32 {
+                if let Ok(b) = u8::from_str_radix(&key_str[i*2..i*2+2], 16) {
+                    key[i] = b;
+                }
+            }
+        } else {
+            let bytes = key_str.as_bytes();
+            let len = bytes.len().min(32);
+            key[..len].copy_from_slice(&bytes[..len]);
+        }
+        tracing::info!("Loaded payload key.");
         key
     };
 
