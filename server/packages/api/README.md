@@ -1,13 +1,41 @@
-# API
+# Cumster Command & Control (C2) Daemon
 
-This crate contains all shared fullstack server functions. This is a great place to place any server-only logic you would like to expose in multiple platforms like a method that accesses your database or a method that sends an email.
+The `api` crate represents the standalone C2 server backend. It acts as the central coordinator in the Cumster ecosystem—accepting encrypted control links from remote Rust agents over custom QUIC streams and serving administrative HTTP/WebSocket APIs to operator dashboards.
 
-This crate will be built twice:
-1. Once for the server build with the `dioxus/server` feature enabled
-2. Once for the client build with the client feature disabled
+## Core Features
 
-During the server build, the server functions will be collected and hosted on a public API for the client to call. During the client build, the server functions will be compiled into the client build.
+* **Dual Network Engines:**
+  - **QUIC Listener (Port 4433):** Driven by `s2n-quic` and mutual TLS (mTLS), handling incoming client registration, persistent control channels, and background task queues.
+  - **Axum Web Server (Port 8080):** Serves RESTful endpoints for configuration, logging, database queries, and raw WebSocket pipelines for low-latency streaming (e.g., remote desktop H.264 packets).
+* **Cryptographic Foundation:** Automatically validates and signs client credentials using a self-signed Root CA generated on first run.
+* **Persistent State Machine:** Uses SQLite inside a WAL-mode transaction pool (`cumster.db`) to record connected agents, task states, file manager transfers, keylogger streams, and system settings.
+* **Authentication Engine:** Implements bcrypt-hashed credentials and signed JWT tokens for operators connecting via Web/Desktop.
 
-## Dependencies
+## Codebase Architecture
 
-Most server dependencies (like sqlx and tokio) will not compile on client platforms like WASM. To avoid building server dependencies on the client, you should add platform specific dependencies under the `server` feature in the [Cargo.toml](../Cargo.toml) file. More details about managing server only dependencies can be found in the [Dioxus guide](https://dioxuslabs.com/learn/0.7/guides/fullstack/managing_dependencies#adding-server-only-dependencies).
+```text
+api/src/
+├── main.rs         # Daemon bootstrapper, spins up Axum web router and the QUIC event loop
+├── c2.rs           # Core QUIC listener; processes agent frames, heartbeat cycles, and commands
+├── db.rs           # SQLite pooling and SQLx migrations driver
+├── auth.rs         # Operator authentication, JWT parsing, and session guard middleware
+├── plugins.rs      # Dynamic relay handlers mapping UI queries to agent capabilities
+└── routes/         # Axum REST & WS route controllers
+    ├── clients.rs     # Remote agent metadata & ping registries
+    ├── shell.rs       # WS-to-QUIC relay for interactive command shells
+    ├── desktop.rs     # High-speed frame relayer for DXGI/GDI screen feeds
+    └── ...            # C2 APIs for specific administrative modules
+```
+
+## Setup & Running
+
+The API daemon is executed as a standard binary:
+
+```bash
+cargo run --bin api
+```
+
+On first launch, it will:
+1. Initialize the SQLite database `cumster.db` and run migrations.
+2. Generate mTLS root and entity certificates in `/certs`.
+3. Boot the REST router on port `8080` and the QUIC listener on port `4433`.

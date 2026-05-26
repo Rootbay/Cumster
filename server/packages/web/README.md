@@ -1,26 +1,28 @@
-# Development
+# Cumster Web Operator Application
 
-The web crate defines the entrypoint for the web app along with any assets, components and dependencies that are specific to web builds. The web crate starts out something like this:
+The `web` crate serves as the browser-compatible build target for the operator dashboard, compiling the shared frontend engine into WebAssembly (WASM).
 
-```
+## Architecture & Integration
+
+* **Zero-Footprint WASM Target:** Re-compiles the entire Operator UI suite into highly optimized WASM binaries that execute client-side inside any modern web browser.
+* **Shared Routing & Views:** Directly maps the global routing configurations (`ui::routes::Route`), responsive layouts, and background WebSocket relays from the `ui` package.
+* **Web Setup (`src/main.rs`):** Launches the browser container, binds the custom favicon asset, sets up the reactive authentication provider, and mounts the shared router.
+
+## Structure
+
+```text
 web/
-├─ assets/ # Assets used by the web app - Any platform specific assets should go in this folder
-├─ src/
-│  ├─ main.rs # The entrypoint for the web app.It also defines the routes for the web platform
-│  ├─ views/ # The views each route will render in the web version of the app
-│  │  ├─ mod.rs # Defines the module for the views route and re-exports the components for each route
-│  │  ├─ blog.rs # The component that will render at the /blog/:id route
-│  │  ├─ home.rs # The component that will render at the / route
-├─ Cargo.toml # The web crate's Cargo.toml - This should include all web specific dependencies
+├── Cargo.toml      # Web dependencies and wasm-bindgen configurations
+└── src/
+    └── main.rs     # Web application bootstrapper
 ```
 
-## Dependencies
-This crate will only be included in the web build, so you should add all web specific dependencies to this crate's [Cargo.toml](../Cargo.toml) file instead of the shared [ui](../ui/Cargo.toml) crate.
+## Running the Web Dashboard
 
-### Serving Your Web App
-
-You can start your web app with the following command:
+To run a hot-reloading development web server:
 
 ```bash
-dx serve
+dx serve --package web
 ```
+
+Once running, you can access the Operator Dashboard by opening your browser at the local address printed by the Dioxus CLI (usually `http://localhost:8080`).

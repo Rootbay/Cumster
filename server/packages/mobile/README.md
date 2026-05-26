@@ -1,26 +1,34 @@
-# Development
+# Cumster Mobile Operator Shell
 
-The mobile crate defines the entrypoint for the mobile app along with any assets, components and dependencies that are specific to mobile builds. The mobile crate starts out something like this:
+The `mobile` crate provides the Dioxus Mobile build target for the operator dashboard, supporting both Android and iOS devices.
 
-```
+## Current Setup & Navigation
+
+* **Mobile-Specific Router:** Defines a mobile-friendly router configuration mapping simple routes to responsive Views (`Home`, `Blog`) to demonstrate mobile layout structures.
+* **Mobile Navigation Wrapper (`MobileNavbar`):** Adapts the shared `Navbar` component from the `ui` crate into a responsive mobile-friendly wrapper.
+* **Global Theme Compliance:** Imports `PremiumStyles` from the shared `ui` package to ensure full color, font, and button stylistic synchronization across desktop and mobile.
+
+## Structure
+
+```text
 mobile/
-├─ assets/ # Assets used by the mobile app - Any platform specific assets should go in this folder
-├─ src/
-│  ├─ main.rs # The entrypoint for the mobile app.It also defines the routes for the mobile platform
-│  ├─ views/ # The views each route will render in the mobile version of the app
-│  │  ├─ mod.rs # Defines the module for the views route and re-exports the components for each route
-│  │  ├─ blog.rs # The component that will render at the /blog/:id route
-│  │  ├─ home.rs # The component that will render at the / route
-├─ Cargo.toml # The mobile crate's Cargo.toml - This should include all mobile specific dependencies
+├── src/
+│   ├── main.rs      # Bootstraps Dioxus Mobile app and defines mobile routes
+│   └── views/       # Mobile-specific pages
+│       ├── mod.rs   # Views module definitions
+│       ├── home.rs  # Home page component importing shared `Hero` layout
+│       └── blog.rs  # Dynamic URL param testing view
+└── Cargo.toml       # Mobile platform dependencies
 ```
 
-## Dependencies
-This crate will only be included in the mobile build, so you should add all mobile specific dependencies to this crate's [Cargo.toml](../Cargo.toml) file instead of the shared [ui](../ui/Cargo.toml) crate.
+## Running the Mobile App
 
-### Serving Your Mobile App
-
-Mobile platforms are shared in a single crate. To serve mobile, you need to explicitly set your target device to `android` or `ios`:
+To run and preview the mobile app interface, utilize the Dioxus CLI specifying your platform target (Android or iOS):
 
 ```bash
+# Preview on Android
 dx serve --platform android
+
+# Preview on iOS
+dx serve --platform ios
 ```

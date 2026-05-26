@@ -1,65 +1,68 @@
-# Development
+# Cumster C2 Server & Operator Workspace
 
-Your new workspace contains a member crate for each of the web, desktop and mobile platforms, and a `ui` crate for components that are shared between multiple platforms:
+This workspace houses the Command & Control (C2) server and the multi-platform Operator Dashboards. It is designed using a modular, shared-UI architecture to allow consistent user experiences across Desktop, Web, and Mobile interfaces while maintaining a robust, high-performance Axum & QUIC backend.
 
-```
-your_project/
-├─ README.md
-├─ Cargo.toml
-└─ packages/
-   ├─ web/
-   │  └─ ... # Web specific UI/logic
-   ├─ desktop/
-   │  └─ ... # Desktop specific UI/logic
-   ├─ mobile/
-   │  └─ ... # Mobile specific UI/logic
-   └─  ui/
-      └─ ... # Component shared between multiple platforms
-```
+## Workspace Structure
 
-## Platform crates
-
-Each platform crate contains the entry point for the platform, and any assets, components and dependencies that are specific to that platform. For example, the desktop crate in the workspace looks something like this:
-
-```
-desktop/ # The desktop crate contains all platform specific UI, logic and dependencies for the desktop app
-├─ assets/ # Assets used by the desktop app - Any platform specific assets should go in this folder
-├─ src/
-│  ├─ main.rs # The entrypoint for the desktop app. It also defines the routes for the desktop platform
-│  ├─ views/ # The views each route will render in the desktop version of the app
-│  │  ├─ mod.rs # Defines the module for the views route and re-exports the components for each route
-│  │  ├─ blog.rs # The component that will render at the /blog/:id route
-│  │  ├─ home.rs # The component that will render at the / route
-├─ Cargo.toml # The desktop crate's Cargo.toml - This should include all desktop specific dependencies
+```text
+server/
+├── README.md
+├── Cargo.toml
+└── packages/
+    ├── api/      # Standalone C2 Backend (Axum REST/WS & QUIC mTLS Listener)
+    ├── ui/       # Shared UI Crate (Dioxus components, routing, views, auth, and state)
+    ├── desktop/  # Desktop Operator Application (Dioxus WebView2 target)
+    ├── web/      # Web Operator Application (Dioxus Web/WASM target)
+    └── mobile/   # Mobile Operator Application (Dioxus Android/iOS target)
 ```
 
-When you start developing with the workspace setup each of the platform crates will look almost identical. The UI starts out exactly the same on all platforms. However, as you continue developing your application, this setup makes it easy to let the views for each platform change independently.
+## Crate Responsibilities
 
-## Shared UI crate
+### 1. C2 Backend (`packages/api`)
+The core engine of Cumster. It handles all backend services:
+* **QUIC Listener:** High-performance, secure mTLS connection hub for client agents on port `4433`.
+* **REST & WebSockets:** Axum router that exposes management APIs and frame relays (video, audio, shell, registry) to the operators.
+* **Database & Persistence:** Connects to `cumster.db` using SQLite with WAL mode.
+* **mTLS Cert Generation:** Automatically provisions CA and keys on startup.
 
-The workspace contains a `ui` crate with components that are shared between multiple platforms. You should put any UI elements you want to use in multiple platforms in this crate. You can also put some shared client side logic in this crate, but be careful to not pull in platform specific dependencies. The `ui` crate starts out something like this:
+### 2. Operator UI Engine (`packages/ui`)
+The visual and behavioral foundation of the Operator Dashboard. Contains:
+* **Views:** Modern management interfaces for Remote Desktop, Interactive Shell, File Manager, Audio/Webcam relays, Keylogger, System Info, Clipboard, and Settings.
+* **Router & Auth:** High-level navigation (`Route`) and reactive session management (`AuthState`).
+* **Design System:** Custom theme tokens, premium layout rules, and responsive glassmorphism styles.
 
-```
-ui/
-├─ src/
-│  ├─ lib.rs # The entrypoint for the ui crate
-│  ├─ hero.rs # The Hero component that will be used in every platform
-│  ├─ navbar.rs # The Navbar component that will be used in the layout of every platform's router
-```
+### 3. Platform Targets (`packages/desktop`, `packages/web`, `packages/mobile`)
+Minimal entrypoint bundles that compile the shared UI specifically for each client environment:
+* **Desktop:** Leverages system-native WebView2 with arguments tailored for hardware-accelerated video codecs (WebCodecs).
+* **Web:** Packs the app as highly optimized WASM bundles.
+* **Mobile:** Serves as the bootstrap shell for Android and iOS devices.
 
+---
 
+## Getting Started
 
-### Serving Your App
+To launch the C2 C&C suite during development:
 
-Navigate to the platform crate of your choice:
+### 1. Start the API Server
+The API backend must run first to handle cert provisioning and initialize the SQLite database:
 ```bash
-cd web
+cargo run --bin api
 ```
 
-and serve:
+### 2. Serve the Operator Interface
+Start the operator dashboard for your preferred target platform:
 
-```bash
-dx serve
-```
+* **Desktop App:**
+  ```bash
+  dx serve --package desktop
+  ```
 
+* **Web App:**
+  ```bash
+  dx serve --package web
+  ```
 
+* **Mobile App:**
+  ```bash
+  dx serve --package mobile --platform android  # Or ios
+  ```

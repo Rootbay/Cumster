@@ -1,26 +1,32 @@
-# Development
+# Cumster Desktop Operator Application
 
-The desktop crate defines the entrypoint for the desktop app along with any assets, components and dependencies that are specific to desktop builds. The desktop crate starts out something like this:
+The `desktop` package is the native Windows, macOS, and Linux build target for the operator interface. It is built using the **Dioxus Desktop** backend, embedding a system-native Webview instance (such as WebView2 on Windows) to deliver a zero-latency desktop dashboard app.
 
-```
+## Key Desktop Features & Optimization
+
+* **Hardware-Accelerated Decoding:** To achieve smooth, sub-100ms remote desktop and webcam streams, the desktop app needs the standard HTML5 **WebCodecs API**. Because WebView2 restricts WebCodecs to secure context (`https://` or `localhost`), the entry point sets `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` to force WebView2 to treat the custom Dioxus page protocol (`http://dioxus.index.html`) as a secure origin:
+  ```rust
+  std::env::set_var(
+      "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+      "--unsafely-treat-insecure-origin-as-secure=http://dioxus.index.html",
+  );
+  ```
+* **Shared UI Shell:** Rather than maintaining duplicate UI logic, this crate acts as a thin launcher. It imports the entire routing schema (`ui::routes::Route`) and authentication context (`ui::auth_state::AuthState`) from the shared `ui` crate.
+* **Global Custom Styling:** Injects `PremiumStyles` directly into the Dioxus component tree to load custom glassmorphism and modern responsive themes.
+
+## Structure
+
+```text
 desktop/
-├─ assets/ # Assets used by the desktop app - Any platform specific assets should go in this folder
-├─ src/
-│  ├─ main.rs # The entrypoint for the desktop app.It also defines the routes for the desktop platform
-│  ├─ views/ # The views each route will render in the desktop version of the app
-│  │  ├─ mod.rs # Defines the module for the views route and re-exports the components for each route
-│  │  ├─ blog.rs # The component that will render at the /blog/:id route
-│  │  ├─ home.rs # The component that will render at the / route
-├─ Cargo.toml # The desktop crate's Cargo.toml - This should include all desktop specific dependencies
+├── Cargo.toml      # Desktop specific Cargo profile with Wry/WebView configurations
+└── src/
+    └── main.rs     # Platform bootstrapper, initializes WebView2/window properties, runs app loop
 ```
 
-## Dependencies
-This crate will only be included in the desktop build, so you should add all desktop specific dependencies to this crate's [Cargo.toml](../Cargo.toml) file instead of the shared [ui](../ui/Cargo.toml) crate.
+## How to Run
 
-### Serving Your Desktop App
-
-You can start your desktop app with the following command:
+Compile and run the operator client locally inside Dioxus's hot-reloading shell:
 
 ```bash
-dx serve
+dx serve --package desktop
 ```
