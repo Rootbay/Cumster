@@ -62,6 +62,7 @@ pub fn RegistryTree(
                     
                     rsx! {
                         button {
+                            key: "{hive:?}\\{path}\\{name}",
                             class: "tree-node-btn",
                             style: format!(
                                 "display: flex; align-items: center; gap: 4px; width: calc(100% - {}px); padding: 4px 6px; border: none; background: {}; color: {}; cursor: pointer; font-size: 12px; text-align: left; border-radius: 4px; transition: all 0.15s; font-weight: 500; font-family: 'Inter', sans-serif; white-space: nowrap; margin-left: {}px; overflow: hidden; text-overflow: ellipsis;",

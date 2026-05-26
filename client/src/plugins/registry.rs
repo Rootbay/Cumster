@@ -83,7 +83,7 @@ impl RegistryPlugin {
                 }
             }
             REG_BINARY => RegistryValueData::Binary(val.bytes.clone()),
-            _ => RegistryValueData::None,
+            _ => RegistryValueData::Binary(val.bytes.clone()),
         }
     }
 
@@ -123,10 +123,10 @@ impl RegistryPlugin {
                     root.open_subkey_with_flags(&path, KEY_READ)?
                 };
 
-                let subkeys: Vec<String> = key.enum_keys().flatten().collect();
+                let subkeys: Vec<String> = key.enum_keys().flatten().take(1000).collect();
 
                 let mut values = Vec::new();
-                for (name, val) in key.enum_values().flatten() {
+                for (name, val) in key.enum_values().flatten().take(1000) {
                     let data = self.decode_value(&val);
                     values.push(RegistryValue { name, data });
                 }
@@ -151,6 +151,9 @@ impl RegistryPlugin {
                 })
             }
             RegistryRequest::DeleteKey { hive, path, name } => {
+                if name.trim().is_empty() {
+                    anyhow::bail!("Cannot delete a subkey with an empty name to prevent root key corruption.");
+                }
                 let root = self.get_hive(&hive);
                 let key = if path.is_empty() {
                     root
@@ -199,6 +202,10 @@ impl RegistryPlugin {
                             bytes.extend_from_slice(&0u16.to_ne_bytes());
                         }
                         bytes.extend_from_slice(&0u16.to_ne_bytes());
+                        if bytes.len() == 2 {
+                            // Ensure double null-terminator for empty MultiString (4 bytes total)
+                            bytes.extend_from_slice(&0u16.to_ne_bytes());
+                        }
                         let rv = RegValue {
                             vtype: REG_MULTI_SZ,
                             bytes,

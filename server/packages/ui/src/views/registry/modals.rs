@@ -139,32 +139,9 @@ pub fn NewValueDialog(
                                     let list = data().lines().map(|s| s.to_string()).collect();
                                     Ok(RegistryValueData::MultiString(list))
                                 }
-                                "DWORD" => {
-                                    data()
-                                        .trim()
-
-                                        .parse::<u32>()
-                                        .map(RegistryValueData::Dword)
-                                        .map_err(|_| "Invalid DWORD integer (32-bit unsigned required)")
-                                }
-                                "QWORD" => {
-                                    data()
-                                        .trim()
-                                        .parse::<u64>()
-                                        .map(RegistryValueData::Qword)
-                                        .map_err(|_| "Invalid QWORD integer (64-bit unsigned required)")
-                                }
-                                "BINARY" => {
-                                    let bytes_res: Result<Vec<u8>, _> = data()
-                                        .split_whitespace()
-                                        .map(|s| u8::from_str_radix(s, 16))
-                                        .collect();
-                                    bytes_res
-                                        .map(RegistryValueData::Binary)
-                                        .map_err(|_| {
-                                            "Invalid hex sequence. Use space-separated hex bytes, e.g. 0A 1F FF"
-                                        })
-                                }
+                                "DWORD" => parse_dword(&data()),
+                                "QWORD" => parse_qword(&data()),
+                                "BINARY" => parse_binary(&data()),
                                 _ => Ok(RegistryValueData::None),
                             };
                             match parse_res {
@@ -279,29 +256,9 @@ pub fn EditValueDialog(
                                     let list = edit_value_data().lines().map(|s| s.to_string()).collect();
                                     Ok(RegistryValueData::MultiString(list))
                                 }
-                                RegistryValueData::Dword(_) => {
-                                    edit_value_data()
-                                        .trim()
-                                        .parse::<u32>()
-                                        .map(RegistryValueData::Dword)
-                                        .map_err(|_| "Invalid DWORD integer")
-                                }
-                                RegistryValueData::Qword(_) => {
-                                    edit_value_data()
-                                        .trim()
-                                        .parse::<u64>()
-                                        .map(RegistryValueData::Qword)
-                                        .map_err(|_| "Invalid QWORD integer")
-                                }
-                                RegistryValueData::Binary(_) => {
-                                    let bytes_res: Result<Vec<u8>, _> = edit_value_data()
-                                        .split_whitespace()
-                                        .map(|s| u8::from_str_radix(s, 16))
-                                        .collect();
-                                    bytes_res
-                                        .map(RegistryValueData::Binary)
-                                        .map_err(|_| "Invalid hex bytes (space separated, e.g. 0E 1F)")
-                                }
+                                RegistryValueData::Dword(_) => parse_dword(&edit_value_data()),
+                                RegistryValueData::Qword(_) => parse_qword(&edit_value_data()),
+                                RegistryValueData::Binary(_) => parse_binary(&edit_value_data()),
                                 RegistryValueData::None => Ok(RegistryValueData::None),
                             };
                             match parse_res {
@@ -320,4 +277,55 @@ pub fn EditValueDialog(
             }
         }
     }
+}
+
+fn parse_dword(s: &str) -> Result<RegistryValueData, &'static str> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Err("Input is empty");
+    }
+    let val = if let Some(stripped) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        u32::from_str_radix(stripped, 16).map_err(|_| "Invalid hex 32-bit integer")?
+    } else if let Ok(val) = s.parse::<u32>() {
+        val
+    } else {
+        u32::from_str_radix(s, 16).map_err(|_| "Invalid 32-bit unsigned integer (use decimal or hex, e.g. 25 or 0x19)")?
+    };
+    Ok(RegistryValueData::Dword(val))
+}
+
+fn parse_qword(s: &str) -> Result<RegistryValueData, &'static str> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Err("Input is empty");
+    }
+    let val = if let Some(stripped) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        u64::from_str_radix(stripped, 16).map_err(|_| "Invalid hex 64-bit integer")?
+    } else if let Ok(val) = s.parse::<u64>() {
+        val
+    } else {
+        u64::from_str_radix(s, 16).map_err(|_| "Invalid 64-bit unsigned integer (use decimal or hex, e.g. 25 or 0x19)")?
+    };
+    Ok(RegistryValueData::Qword(val))
+}
+
+fn parse_binary(s: &str) -> Result<RegistryValueData, &'static str> {
+    let mut cleaned = s.replace(' ', "").replace('\n', "").replace('\r', "").replace('\t', "");
+    if cleaned.is_empty() {
+        return Ok(RegistryValueData::Binary(Vec::new()));
+    }
+    if cleaned.len() % 2 != 0 {
+        cleaned = format!("0{}", cleaned);
+    }
+    let mut bytes = Vec::new();
+    let mut chars = cleaned.chars();
+    while let (Some(c1), Some(c2)) = (chars.next(), chars.next()) {
+        let byte_str = format!("{}{}", c1, c2);
+        if let Ok(byte) = u8::from_str_radix(&byte_str, 16) {
+            bytes.push(byte);
+        } else {
+            return Err("Invalid hex characters found in sequence");
+        }
+    }
+    Ok(RegistryValueData::Binary(bytes))
 }

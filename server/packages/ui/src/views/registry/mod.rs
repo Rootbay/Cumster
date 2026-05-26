@@ -128,10 +128,8 @@ pub fn RegistryManager(hwid: String) -> Element {
                                     {
                                         match registry_resp {
                                             RegistryResponse::KeysAndValues { hive: resp_hive, path: resp_path, subkeys: s, values: v } => {
-                                                // Cache the subkeys
-                                                let mut cache = cached_subkeys.read().clone();
-                                                cache.insert((resp_hive.clone(), resp_path.clone()), s.clone());
-                                                cached_subkeys.set(cache);
+                                                // Cache the subkeys in-place
+                                                cached_subkeys.write().insert((resp_hive.clone(), resp_path.clone()), s.clone());
 
                                                 if resp_hive == selected_hive.peek().clone() && resp_path == current_path.peek().clone() {
                                                     subkeys.set(s);

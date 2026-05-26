@@ -47,6 +47,7 @@ pub fn RegistryValueList(
 
                                 rsx! {
                                     tr {
+                                        key: "{name}",
                                         style: "border-bottom: 1px solid rgba(255,255,255,0.02); hover:background: rgba(255,255,255,0.03); transition: background 0.1s;",
                                         td {
                                             style: "padding: 8px 16px; font-weight: 500; color: #cbd5e1; display: flex; align-items: center; gap: 8px;",
