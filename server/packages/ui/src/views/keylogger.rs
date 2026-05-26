@@ -30,7 +30,8 @@ pub fn Keylogger(hwid: String) -> Element {
     // Auto-scroll the text area using a little javascript
     let _ = dioxus::prelude::document::eval(
         r#"
-        setInterval(() => {
+        if (window.__klScrollInterval) clearInterval(window.__klScrollInterval);
+        window.__klScrollInterval = setInterval(() => {
             const ta = document.getElementById('keylogger-live-textarea');
             if (ta && ta.dataset.autoscroll === 'true') {
                 ta.scrollTop = ta.scrollHeight;
@@ -120,7 +121,15 @@ pub fn Keylogger(hwid: String) -> Element {
     });
 
     use_drop(move || {
-        let _ = dioxus::prelude::document::eval("if (window.__klCleanup) window.__klCleanup();");
+        let _ = dioxus::prelude::document::eval(
+            r#"
+            if (window.__klCleanup) window.__klCleanup();
+            if (window.__klScrollInterval) {
+                clearInterval(window.__klScrollInterval);
+                window.__klScrollInterval = null;
+            }
+            "#
+        );
     });
 
     let hwid_for_coroutine = hwid.clone();
@@ -149,6 +158,7 @@ pub fn Keylogger(hwid: String) -> Element {
 
         let auth = auth.clone();
         spawn(async move {
+            let mut found = false;
             if let Some(client) = auth.api_client() {
                 // Poll for the result
                 for _ in 0..10 {
@@ -161,6 +171,7 @@ pub fn Keylogger(hwid: String) -> Element {
                                         if let Ok(shared::models::keylogger::KeyloggerResponse::OfflineLogsFetched { data: log_data }) = bincode::deserialize(data) {
                                             if let Ok(text) = String::from_utf8(log_data) {
                                                 fetched_offline_logs.set(text);
+                                                found = true;
                                                 break;
                                             }
                                         }
@@ -170,6 +181,9 @@ pub fn Keylogger(hwid: String) -> Element {
                         }
                     }
                 }
+            }
+            if !found {
+                fetched_offline_logs.set("Timed out waiting for offline logs. The client may be sleeping (high jitter). Please try fetching again later.".to_string());
             }
             is_fetching_logs.set(false);
         });
