@@ -19,6 +19,7 @@ pub struct CreateBuildRequest {
 }
 
 #[derive(Debug, serde::Deserialize)]
+#[allow(dead_code)]
 pub struct TriggerBuildRequest {
     server_ip: String,
     server_port: String,
@@ -359,7 +360,7 @@ async fn run_background_build(build_id: i64, req: TriggerBuildRequest, db: sqlx:
             log_accumulator.push_str("> Stager Template not found. Compiling fallback template...\n");
             update_progress("building", None, None, &log_accumulator).await;
 
-            let mut args = vec!["build".to_string(), "-p".into(), "stager".into(), "--release".into()];
+            let args = vec!["build".to_string(), "-p".into(), "stager".into(), "--release".into()];
             let out = Command::new("cargo")
                 .args(&args)
                 .current_dir(&workspace_root)

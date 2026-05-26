@@ -25,7 +25,7 @@ pub fn Keylogger(hwid: String) -> Element {
     let mut fetched_offline_logs = use_signal(|| String::new());
     let mut is_fetching_logs = use_signal(|| false);
     let mut ws_connected = use_signal(|| false);
-    let mut ws_reconnect_trigger = use_signal(|| 0);
+    let ws_reconnect_trigger = use_signal(|| 0);
     
     // Auto-scroll the text area using a little javascript
     let _ = dioxus::prelude::document::eval(

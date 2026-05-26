@@ -37,7 +37,7 @@ pub fn ContextMenu(
     let is_online_selected = selected_client_info().is_some_and(|info| is_client_online(&info.last_seen));
 
     // Tool window/modal spawning helper
-    let mut open_tool = move |tool_type: &'static str, title: &str, width: f64, height: f64, sysinfo: Option<ClientInfo>| {
+    let open_tool = move |tool_type: &'static str, title: &str, width: f64, height: f64, sysinfo: Option<ClientInfo>| {
         let title_formatted = format!("Cumster - {}", title);
         #[cfg(feature = "desktop")]
         spawn_sub_window(
