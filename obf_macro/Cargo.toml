@@ -10,3 +10,9 @@ proc-macro = true
 quote = "1.0"
 syn = { version = "2.0", features = ["full"] }
 rand = "0.8"
+
+[features]
+default = ["std", "alloc"]
+std = ["alloc"]
+alloc = []
+

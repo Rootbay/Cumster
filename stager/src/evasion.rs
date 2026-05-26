@@ -158,10 +158,10 @@ fn is_vm() -> bool {
             vendor[4..8].copy_from_slice(&cpuid_hv.ecx.to_le_bytes());
             vendor[8..12].copy_from_slice(&cpuid_hv.edx.to_le_bytes());
             
-            if vendor == obf_macro::obf_bytes!("VMwareVMware") 
-                || vendor == obf_macro::obf_bytes!("VBoxVBoxVBox") 
-                || vendor.starts_with(&obf_macro::obf_bytes!("KVMKVMKVM")) 
-                || vendor == obf_macro::obf_bytes!("XenVMMXenVMM") 
+            if vendor == *obf_macro::obf_bytes!("VMwareVMware") 
+                || vendor == *obf_macro::obf_bytes!("VBoxVBoxVBox") 
+                || vendor.starts_with(&*obf_macro::obf_bytes!("KVMKVMKVM")) 
+                || vendor == *obf_macro::obf_bytes!("XenVMMXenVMM") 
             {
                 return true;
             }
