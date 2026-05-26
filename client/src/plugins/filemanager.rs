@@ -73,10 +73,12 @@ fn list_directory(path: &str) -> FileResponse {
     #[cfg(windows)]
     if path.is_empty() {
         let mut entries = Vec::new();
-        // Check which drives exist from A to Z
+        // Check which logical drives exist using non-blocking Windows API
+        let drives_mask = unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() };
         for letter in b'A'..=b'Z' {
-            let drive_path = format!("{}:\\", letter as char);
-            if std::path::Path::new(&drive_path).exists() {
+            let drive_idx = letter - b'A';
+            if (drives_mask & (1 << drive_idx)) != 0 {
+                let drive_path = format!("{}:\\", letter as char);
                 entries.push(FileEntry {
                     name: format!("{}:", letter as char),
                     path: drive_path,
@@ -137,11 +139,13 @@ fn list_directory(path: &str) -> FileResponse {
                 });
             }
 
-            // Directories first, then alphabetical
-            entries.sort_by(|a, b| {
-                b.is_dir
-                    .cmp(&a.is_dir)
-                    .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            // Directories first, then alphabetical (case-insensitive, zero-allocation, non-allocating sort)
+            entries.sort_unstable_by(|a, b| {
+                b.is_dir.cmp(&a.is_dir).then_with(|| {
+                    let a_chars = a.name.chars().flat_map(char::to_lowercase);
+                    let b_chars = b.name.chars().flat_map(char::to_lowercase);
+                    a_chars.cmp(b_chars)
+                })
             });
 
             FileResponse::DirListing {
@@ -154,9 +158,14 @@ fn list_directory(path: &str) -> FileResponse {
 }
 
 fn read_file(path: &str) -> FileResponse {
-    let metadata = match std::fs::metadata(path) {
+    use std::io::Read;
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) => return map_io_error(e, &format!("Failed to open '{path}'")),
+    };
+    let metadata = match file.metadata() {
         Ok(m) => m,
-        Err(e) => return map_io_error(e, "Failed to get metadata"),
+        Err(e) => return map_io_error(e, &format!("Failed to read metadata of '{path}'")),
     };
     if metadata.len() > 10 * 1024 * 1024 {
         return FileResponse::DetailedError {
@@ -165,8 +174,23 @@ fn read_file(path: &str) -> FileResponse {
         };
     }
 
-    match std::fs::read(path) {
-        Ok(data) => {
+    // Limit read size to prevent OOM/DoS on special virtual files (metadata.len() == 0)
+    let limit = 10 * 1024 * 1024;
+    let mut data = Vec::with_capacity(metadata.len().min(limit) as usize);
+    match file.by_ref().take(limit).read_to_end(&mut data) {
+        Ok(bytes_read) => {
+            if bytes_read as u64 >= limit {
+                // Probe if there is more data remaining in the stream
+                let mut probe = [0u8; 1];
+                if let Ok(extra) = file.read(&mut probe) {
+                    if extra > 0 {
+                        return FileResponse::DetailedError {
+                            error: FileErrorKind::PermissionDenied,
+                            message: "File exceeds 10 MB limit. Please use chunked download to prevent memory exhaustion.".to_string(),
+                        };
+                    }
+                }
+            }
             let size = data.len() as u64;
             FileResponse::FileContent {
                 path: path.to_string(),
@@ -188,9 +212,18 @@ fn write_file(path: &str, data: &[u8]) -> FileResponse {
 }
 
 fn put_file(name: &str, data: &[u8]) -> FileResponse {
+    let file_name = match std::path::Path::new(name).file_name() {
+        Some(n) => n,
+        None => {
+            return FileResponse::DetailedError {
+                error: FileErrorKind::PermissionDenied,
+                message: "Invalid or empty filename provided".to_string(),
+            }
+        }
+    };
     let path = std::env::current_dir()
         .unwrap_or_else(|_| std::path::PathBuf::from("."))
-        .join(name);
+        .join(file_name);
     match std::fs::write(&path, data) {
         Ok(()) => FileResponse::Success {
             message: format!("Uploaded: {}", path.display()),
@@ -200,8 +233,12 @@ fn put_file(name: &str, data: &[u8]) -> FileResponse {
 }
 
 fn delete_path(path: &str) -> FileResponse {
-    let p = std::path::Path::new(path);
-    let result = if p.is_dir() {
+    let is_dir = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta.file_type().is_dir(),
+        Err(e) => return map_io_error(e, &format!("Failed to read metadata of '{path}'")),
+    };
+
+    let result = if is_dir {
         std::fs::remove_dir_all(path)
     } else {
         std::fs::remove_file(path)
@@ -246,7 +283,19 @@ fn read_file_chunk(path: &str, offset: u64, size: u32) -> FileResponse {
     if let Err(e) = file.seek(std::io::SeekFrom::Start(offset)) {
         return map_io_error(e, "Failed to seek file");
     }
-    let mut buffer = vec![0u8; size as usize];
+    
+    // Clamp the chunk size to a maximum of 8 MB to prevent memory exhaustion / DoS
+    const MAX_CHUNK_SIZE: u32 = 8 * 1024 * 1024;
+    let remaining = if total_size > offset {
+        total_size - offset
+    } else {
+        0
+    };
+    let read_size = (size as u64)
+        .min(MAX_CHUNK_SIZE as u64)
+        .min(remaining) as usize;
+    
+    let mut buffer = vec![0u8; read_size];
     match file.read(&mut buffer) {
         Ok(bytes_read) => {
             buffer.truncate(bytes_read);

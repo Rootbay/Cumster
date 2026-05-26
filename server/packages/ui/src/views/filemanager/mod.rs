@@ -325,15 +325,28 @@ pub fn FileManager(hwid: String) -> Element {
                                             }
                                             FileResponse::DetailedError { error, message } => {
                                                 status_msg.set(format!("❌ {:?}", error));
+                                                // Reset chunk upload and download state machines on error
+                                                upload_file_path.set(String::new());
+                                                upload_data.set(Vec::new());
+                                                upload_offset.set(0);
+                                                downloading_file.set(None);
+                                                download_buffer.set(Vec::new());
+
                                                 let js = format!("alert('Error: {}');", message.replace('\'', "\\'"));
                                                 let _ = document::eval(&js);
                                             }
                                             FileResponse::Error { message } => {
                                                 status_msg.set("❌ Error".into());
+                                                // Reset chunk upload and download state machines on error
+                                                upload_file_path.set(String::new());
+                                                upload_data.set(Vec::new());
+                                                upload_offset.set(0);
+                                                downloading_file.set(None);
+                                                download_buffer.set(Vec::new());
+
                                                 let js = format!("alert('Error: {}');", message.replace('\'', "\\'"));
                                                 let _ = document::eval(&js);
                                             }
-                                            _ => {}
                                         }
                                     }
                                 }
