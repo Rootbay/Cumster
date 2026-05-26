@@ -43,6 +43,24 @@ pub fn capture_loop(
     }
 
     #[cfg(windows)]
+    let mut avnc_desktop: Option<avnc::VirtualDesktop> = None;
+    
+    #[cfg(windows)]
+    if is_avnc {
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let desktop_name = format!("avnc_{}", ts);
+        if let Ok(desktop) = avnc::VirtualDesktop::create(&desktop_name) {
+            if let Ok(_) = desktop.switch_thread() {
+                avnc_desktop = Some(desktop);
+            } else {
+                tracing::error!("aVNC: Failed to switch thread to virtual desktop!");
+            }
+        } else {
+            tracing::error!("aVNC: Failed to create virtual desktop!");
+        }
+    }
+
+    #[cfg(windows)]
     let _com_guard = COMGuard::new();
 
     #[cfg(windows)]
@@ -59,24 +77,14 @@ pub fn capture_loop(
         }
     }
 
-    let mut taskbar_instance: Option<windows::Win32::UI::Shell::ITaskbarList> = None;
-    #[cfg(windows)]
-    unsafe {
-        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
-        use windows::Win32::UI::Shell::{TaskbarList, ITaskbarList};
-        if let Ok(tb) = CoCreateInstance::<_, ITaskbarList>(&TaskbarList, None, CLSCTX_INPROC_SERVER) {
-            if tb.HrInit().is_ok() {
-                taskbar_instance = Some(tb);
-            }
-        }
-    }
-
     let mut target_pid: Option<u32> = None;
     let mut avnc_profile_dir: Option<std::path::PathBuf> = None;
+
     #[cfg(windows)]
-    if let Some(ref raw_path) = app_path {
-        if !raw_path.trim().is_empty() {
-            match avnc::spawn_isolated_app(raw_path, &mut job_guard) {
+    if let Some(ref raw_path) = app_path
+        && !raw_path.trim().is_empty() {
+            let desktop_name_opt = avnc_desktop.as_ref().map(|d| d.name.as_str());
+            match avnc::spawn_isolated_app(raw_path, &mut job_guard, desktop_name_opt) {
                 Ok((pid, profile_dir)) => {
                     target_pid = Some(pid);
                     avnc_profile_dir = Some(profile_dir);
@@ -86,35 +94,25 @@ pub fn capture_loop(
                 }
             }
         }
-    }
 
     let mut target_hwnd: Option<windows::Win32::Foundation::HWND> = None;
-    let mut sys = sysinfo::System::new();
-    let mut target_exe: Option<String> = None;
+    let _sys = sysinfo::System::new();
+    let _target_exe: Option<String> = None;
 
     #[cfg(windows)]
     if is_avnc {
-        match avnc::find_target_window(
-            &app_path,
-            target_pid,
-            action_width,
-            action_height,
-            &mut sys,
-            &taskbar_instance,
-            &state,
-            &tx,
-        ) {
-            Ok(Some((hwnd, exe))) => {
+        // Wait for the window to spawn and find it on the virtual desktop
+        for _ in 0..100 {
+            if let Some(hwnd) = avnc::find_avnc_window(target_pid) {
                 target_hwnd = Some(hwnd);
-                target_exe = exe;
+                state.target_hwnd.store(hwnd.0 as usize, Ordering::Release);
+                break;
             }
-            Ok(None) => {
-                return Ok(());
-            }
-            Err(e) => {
-                tracing::error!("aVNC error in finding target window: {}", e);
-                return Ok(());
-            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        if target_hwnd.is_none() {
+            tracing::error!("aVNC: Could not find application window on virtual desktop");
+            anyhow::bail!("aVNC window not found");
         }
     }
 
@@ -122,8 +120,8 @@ pub fn capture_loop(
     let mut physical_w_i32 = 0;
     let mut physical_h_i32 = 0;
 
-    if !is_avnc {
-        if let Ok(monitors) = crate::plugins::dxgi_capture::enumerate_monitors() {
+    if !is_avnc
+        && let Ok(monitors) = crate::plugins::dxgi_capture::enumerate_monitors() {
             let selected_monitor = monitors.iter().find(|m| m.id == monitor_index);
             if selected_monitor.is_none() && !monitors.is_empty() {
                 tracing::warn!("Selected monitor #{} not found, defaulting to monitor #0", monitor_index);
@@ -134,7 +132,6 @@ pub fn capture_loop(
                 physical_h_i32 = i32::from(m.height);
             }
         }
-    }
 
     if physical_w_i32 == 0 || physical_h_i32 == 0 {
         let (vw, vh) = get_screen_dimensions();
@@ -159,7 +156,7 @@ pub fn capture_loop(
     let mut capture_backend = {
         use windows::Win32::Graphics::Gdi::{
             BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
-            DIB_RGB_COLORS, DeleteDC, GetDC, RGBQUAD, ReleaseDC, SelectObject,
+            DIB_RGB_COLORS, DeleteDC, GetDC, RGBQUAD, SelectObject,
         };
 
         let force_gdi = is_avnc;
@@ -221,14 +218,18 @@ pub fn capture_loop(
             physical_h = local_physical_h;
 
             unsafe {
-                let hwnd_desktop = GetDesktopWindow();
-                let hdc_screen = GetDC(hwnd_desktop);
+                let target_hwnd_capture = if is_avnc { target_hwnd.unwrap() } else { GetDesktopWindow() };
+                let hdc_screen = if is_avnc {
+                    windows::Win32::Graphics::Gdi::GetWindowDC(target_hwnd_capture)
+                } else {
+                    GetDC(target_hwnd_capture)
+                };
                 if hdc_screen.is_invalid() {
-                    anyhow::bail!("GetDC failed");
+                    anyhow::bail!("GetDC/GetWindowDC failed");
                 }
                 let hdc_mem = CreateCompatibleDC(hdc_screen);
                 if hdc_mem.is_invalid() {
-                    ReleaseDC(hwnd_desktop, hdc_screen);
+                    windows::Win32::Graphics::Gdi::ReleaseDC(target_hwnd_capture, hdc_screen);
                     anyhow::bail!("CreateCompatibleDC failed");
                 }
                 let bmi = BITMAPINFO {
@@ -259,13 +260,13 @@ pub fn capture_loop(
                     Ok(h) if !h.is_invalid() && !pixel_ptr.is_null() => h,
                     _ => {
                         let _ = DeleteDC(hdc_mem);
-                        ReleaseDC(hwnd_desktop, hdc_screen);
+                        windows::Win32::Graphics::Gdi::ReleaseDC(target_hwnd_capture, hdc_screen);
                         anyhow::bail!("CreateDIBSection failed");
                     }
                 };
                 let old_bm = SelectObject(hdc_mem, hbm);
                 CaptureBackend::Gdi {
-                    hwnd: if is_avnc { target_hwnd.unwrap() } else { hwnd_desktop },
+                    hwnd: target_hwnd_capture,
                     hdc_screen,
                     hdc_mem,
                     hbm,
@@ -368,21 +369,11 @@ pub fn capture_loop(
                     break;
                 }
                 
-                if frame_count % 10 == 0 && IsIconic(hwnd).as_bool() {
+                if frame_count.is_multiple_of(10) && IsIconic(hwnd).as_bool() {
                     let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 }
 
-                if frame_count % 60 == 0 {
-                    // Periodically enforce style, off-screen position, and taskbar removal for ALL windows in target process tree
-                    avnc::enforce_isolation(
-                        target_pid,
-                        &target_exe,
-                        &mut sys,
-                        &taskbar_instance,
-                        action_width,
-                        action_height,
-                    );
-                }
+                // We no longer need to enforce isolation since it's on a virtual desktop
             }
 
             // Handle window resize dynamically
@@ -492,8 +483,12 @@ pub fn capture_loop(
                                           DIB_RGB_COLORS, DeleteDC, GetDC, RGBQUAD, ReleaseDC, SelectObject,
                                       };
                                       
-                                      let hwnd_desktop = GetDesktopWindow();
-                                      let hdc_screen = GetDC(hwnd_desktop);
+                                      let target_hwnd_capture = if is_avnc { target_hwnd.unwrap() } else { GetDesktopWindow() };
+                                      let hdc_screen = if is_avnc {
+                                          windows::Win32::Graphics::Gdi::GetWindowDC(target_hwnd_capture)
+                                      } else {
+                                          GetDC(target_hwnd_capture)
+                                      };
                                       if !hdc_screen.is_invalid() {
                                           let hdc_mem = CreateCompatibleDC(hdc_screen);
                                           if !hdc_mem.is_invalid() {
@@ -546,7 +541,7 @@ pub fn capture_loop(
                                                   if !hbm.is_invalid() && !pixel_ptr.is_null() {
                                                       let old_bm = SelectObject(hdc_mem, hbm);
                                                       capture_backend = CaptureBackend::Gdi {
-                                                          hwnd: hwnd_desktop,
+                                                          hwnd: target_hwnd_capture,
                                                           hdc_screen,
                                                           hdc_mem,
                                                           hbm,
@@ -557,15 +552,15 @@ pub fn capture_loop(
                                                       };
                                                       tracing::info!("Successfully transitioned to GDI fallback.");
                                                   } else {
-                                                      ReleaseDC(hwnd_desktop, hdc_screen);
+                                                      ReleaseDC(target_hwnd_capture, hdc_screen);
                                                       let _ = DeleteDC(hdc_mem);
                                                   }
                                               } else {
-                                                  ReleaseDC(hwnd_desktop, hdc_screen);
+                                                  ReleaseDC(target_hwnd_capture, hdc_screen);
                                                   let _ = DeleteDC(hdc_mem);
                                               }
                                           } else {
-                                              ReleaseDC(hwnd_desktop, hdc_screen);
+                                              ReleaseDC(target_hwnd_capture, hdc_screen);
                                           }
                                       }
                                   }
@@ -590,11 +585,9 @@ pub fn capture_loop(
                       use windows::Win32::Graphics::Gdi::{BitBlt, SRCCOPY};
                       
                       let (src_x, src_y) = if is_avnc {
-                          let mut rect = windows::Win32::Foundation::RECT::default();
-                          unsafe {
-                              let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(*hwnd, &mut rect);
-                          }
-                          (rect.left, rect.top)
+                          // Since we get the Window's DC, coordinate (0, 0) maps to the top-left of the window,
+                          // rather than the screen coordinates.
+                          (0, 0)
                       } else {
                           (*monitor_left, *monitor_top)
                       };
@@ -610,14 +603,17 @@ pub fn capture_loop(
                                       nFlags: u32,
                                   ) -> windows::Win32::Foundation::BOOL;
                               }
-                              // PW_RENDERFULLCONTENT = 2
+                              // PW_RENDERFULLCONTENT (2) is required for hardware-accelerated or composite windows like Chromium.
+                              // Standard WM_PRINT (0) is ignored by Chromium's web contents, yielding a black screen.
                               if PrintWindow(*hwnd, *hdc_mem, 2).as_bool() {
                                   capture_ok = true;
+                              } else {
+                                  tracing::warn!("PrintWindow failed on aVNC virtual desktop");
                               }
                           }
 
-                          if !capture_ok {
-                              if let Err(e) = BitBlt(
+                          if !capture_ok
+                              && let Err(e) = BitBlt(
                                   *hdc_mem,
                                   0,
                                   0,
@@ -635,7 +631,6 @@ pub fn capture_loop(
                                   }
                                   continue;
                               }
-                          }
                           // Draw GDI cursor if visible
                           if is_avnc {
                               if state.cursor_visible.load(Ordering::Acquire) {

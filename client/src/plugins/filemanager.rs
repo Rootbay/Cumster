@@ -182,14 +182,13 @@ fn read_file(path: &str) -> FileResponse {
             if bytes_read as u64 >= limit {
                 // Probe if there is more data remaining in the stream
                 let mut probe = [0u8; 1];
-                if let Ok(extra) = file.read(&mut probe) {
-                    if extra > 0 {
+                if let Ok(extra) = file.read(&mut probe)
+                    && extra > 0 {
                         return FileResponse::DetailedError {
                             error: FileErrorKind::PermissionDenied,
                             message: "File exceeds 10 MB limit. Please use chunked download to prevent memory exhaustion.".to_string(),
                         };
                     }
-                }
             }
             let size = data.len() as u64;
             FileResponse::FileContent {
@@ -286,11 +285,7 @@ fn read_file_chunk(path: &str, offset: u64, size: u32) -> FileResponse {
     
     // Clamp the chunk size to a maximum of 8 MB to prevent memory exhaustion / DoS
     const MAX_CHUNK_SIZE: u32 = 8 * 1024 * 1024;
-    let remaining = if total_size > offset {
-        total_size - offset
-    } else {
-        0
-    };
+    let remaining = total_size.saturating_sub(offset);
     let read_size = (size as u64)
         .min(MAX_CHUNK_SIZE as u64)
         .min(remaining) as usize;

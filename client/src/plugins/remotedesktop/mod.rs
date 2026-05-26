@@ -87,7 +87,7 @@ impl Plugin for RemoteDesktopPlugin {
                 height,
                 monitor_index,
             } => {
-                if self.state.capturing.load(Ordering::Acquire) {
+                if self.state.capturing.swap(true, Ordering::AcqRel) {
                     tracing::warn!("Remote desktop capture already running, ignoring start");
                     return Ok(None);
                 }
@@ -96,7 +96,6 @@ impl Plugin for RemoteDesktopPlugin {
                 self.state
                     .quality
                     .store(quality.clamp(0, 51), Ordering::Release);
-                self.state.capturing.store(true, Ordering::Release);
                 self.state.sequence.store(0, Ordering::Relaxed);
                 self.state.cursor_visible.store(false, Ordering::Release);
                 self.streaming_active.desktop.store(true, Ordering::Release);
@@ -138,7 +137,7 @@ impl Plugin for RemoteDesktopPlugin {
                 app_path,
                 window_title,
             } => {
-                if self.state.capturing.load(Ordering::Acquire) {
+                if self.state.capturing.swap(true, Ordering::AcqRel) {
                     tracing::warn!("Remote desktop capture already running, ignoring start");
                     return Ok(None);
                 }
@@ -147,7 +146,6 @@ impl Plugin for RemoteDesktopPlugin {
                 self.state
                     .quality
                     .store(quality.clamp(0, 51), Ordering::Release);
-                self.state.capturing.store(true, Ordering::Release);
                 self.state.sequence.store(0, Ordering::Relaxed);
                 self.state.cursor_visible.store(false, Ordering::Release);
                 self.streaming_active.desktop.store(true, Ordering::Release);

@@ -19,54 +19,48 @@ pub async fn handle_benchmark_args(args: &[String]) -> Result<bool> {
         let mut i = 1;
         while i < args.len() {
             match args[i].as_str() {
-                "--monitor" | "-m" => {
-                    if i + 1 < args.len() {
+                "--monitor" | "-m"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             monitor = v;
                         }
                         i += 1;
                     }
-                }
-                "--fps" | "-f" => {
-                    if i + 1 < args.len() {
+                "--fps" | "-f"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             fps = v;
                         }
                         i += 1;
                     }
-                }
-                "--quality" | "-q" => {
-                    if i + 1 < args.len() {
+                "--quality" | "-q"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             quality = v;
                         }
                         i += 1;
                     }
-                }
-                "--duration" | "-d" => {
-                    if i + 1 < args.len() {
+                "--duration" | "-d"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             duration = v;
                         }
                         i += 1;
                     }
-                }
-                "--width" | "-w" => {
-                    if i + 1 < args.len() {
+                "--width" | "-w"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             width = v;
                         }
                         i += 1;
                     }
-                }
-                "--height" | "-h" => {
-                    if i + 1 < args.len() {
+                "--height" | "-h"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             height = v;
                         }
                         i += 1;
                     }
-                }
                 "--force" => {
                     force = true;
                 }
@@ -97,46 +91,41 @@ pub async fn handle_benchmark_args(args: &[String]) -> Result<bool> {
         let mut i = 1;
         while i < args.len() {
             match args[i].as_str() {
-                "--device" | "-dev" => {
-                    if i + 1 < args.len() {
+                "--device" | "-dev"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             device_index = v;
                         }
                         i += 1;
                     }
-                }
-                "--fps" | "-f" => {
-                    if i + 1 < args.len() {
+                "--fps" | "-f"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             fps = v;
                         }
                         i += 1;
                     }
-                }
-                "--duration" | "-d" => {
-                    if i + 1 < args.len() {
+                "--duration" | "-d"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             duration = v;
                         }
                         i += 1;
                     }
-                }
-                "--width" | "-w" => {
-                    if i + 1 < args.len() {
+                "--width" | "-w"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             width = v;
                         }
                         i += 1;
                     }
-                }
-                "--height" | "-h" => {
-                    if i + 1 < args.len() {
+                "--height" | "-h"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             height = v;
                         }
                         i += 1;
                     }
-                }
                 _ => {}
             }
             i += 1;
@@ -164,29 +153,26 @@ pub async fn handle_benchmark_args(args: &[String]) -> Result<bool> {
         let mut i = 1;
         while i < args.len() {
             match args[i].as_str() {
-                "--device" | "-dev" => {
-                    if i + 1 < args.len() {
+                "--device" | "-dev"
+                    if i + 1 < args.len() => {
                         device_name = Some(args[i + 1].clone());
                         i += 1;
                     }
-                }
-                "--duration" | "-d" => {
-                    if i + 1 < args.len() {
+                "--duration" | "-d"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             duration = v;
                         }
                         i += 1;
                     }
-                }
                 "--output-device" | "-out" => {
                     use_output = true;
                 }
-                "--dummy" | "-dum" => {
-                    if i + 1 < args.len() {
+                "--dummy" | "-dum"
+                    if i + 1 < args.len() => {
                         dummy_type = Some(args[i + 1].clone());
                         i += 1;
                     }
-                }
                 _ => {}
             }
             i += 1;
@@ -212,30 +198,27 @@ pub async fn handle_benchmark_args(args: &[String]) -> Result<bool> {
         let mut i = 1;
         while i < args.len() {
             match args[i].as_str() {
-                "--ping-count" | "-pc" => {
-                    if i + 1 < args.len() {
+                "--ping-count" | "-pc"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             ping_count = v;
                         }
                         i += 1;
                     }
-                }
-                "--chunk-count" | "-cc" => {
-                    if i + 1 < args.len() {
+                "--chunk-count" | "-cc"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             chunk_count = v;
                         }
                         i += 1;
                     }
-                }
-                "--chunk-size" | "-cs" => {
-                    if i + 1 < args.len() {
+                "--chunk-size" | "-cs"
+                    if i + 1 < args.len() => {
                         if let Ok(v) = args[i + 1].parse() {
                             chunk_size = v;
                         }
                         i += 1;
                     }
-                }
                 _ => {}
             }
             i += 1;
@@ -296,8 +279,8 @@ pub async fn run_headless_benchmark(ping_count: u32, chunk_count: u32, chunk_siz
             let u_tx = u_tx_mutex.clone();
             tokio::spawn(async move {
                 while let Ok(Some(buf)) = shared::protocol::framing::read_frame(&mut recv).await {
-                    if let Ok(pm) = bincode::deserialize::<shared::protocol::command::PluginMessage>(&buf) {
-                        if pm.plugin_id == shared::protocol::command::PLUGIN_NETWORK_BENCH {
+                    if let Ok(pm) = bincode::deserialize::<shared::protocol::command::PluginMessage>(&buf)
+                        && pm.plugin_id == shared::protocol::command::PLUGIN_NETWORK_BENCH {
                             if pm.action_id == 122 { // ACTION_NET_BENCH_DOWNLOAD_STREAM_START
                                 let tx = {
                                     let lock = plugins::network_bench::DOWNLOAD_CHANNEL.lock().unwrap();
@@ -330,7 +313,6 @@ pub async fn run_headless_benchmark(ping_count: u32, chunk_count: u32, chunk_siz
                                 }
                             }
                         }
-                    }
                 }
             });
         }

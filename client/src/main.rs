@@ -1,5 +1,13 @@
-
-
+#![allow(non_camel_case_types)]
+#![allow(unsafe_op_in_unsafe_fn)]
+#![allow(unused_variables)]
+#![allow(clippy::upper_case_acronyms)]
+#![allow(clippy::missing_transmute_annotations)]
+#![allow(clippy::manual_find)]
+#![allow(clippy::field_reassign_with_default)]
+#![allow(clippy::type_complexity)]
+#![allow(clippy::too_many_arguments)]
+#![allow(clippy::fn_to_numeric_cast)]
 
 use anyhow::Result;
 use std::sync::Arc;
@@ -173,12 +181,11 @@ async fn run_main() -> Result<()> {
                             tracing::error!("Connection error: {}", e);
                             let mut re_enroll = false;
                             for cause in e.chain() {
-                                if let Some(quinn::ConnectionError::ApplicationClosed(ac)) = cause.downcast_ref::<quinn::ConnectionError>() {
-                                    if ac.reason.as_ref() == b"re-enroll" {
+                                if let Some(quinn::ConnectionError::ApplicationClosed(ac)) = cause.downcast_ref::<quinn::ConnectionError>()
+                                    && ac.reason.as_ref() == b"re-enroll" {
                                         re_enroll = true;
                                         break;
                                     }
-                                }
                             }
                             if re_enroll {
                                 tracing::info!("Server requested re-enrollment. Resetting beacon state.");

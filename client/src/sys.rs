@@ -29,10 +29,10 @@ fn get_hotfixes() -> Vec<String> {
     
     if let Ok(packages) = hk_local_machine.open_subkey("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\Packages") {
         for name in packages.enum_keys().filter_map(|k| k.ok()) {
-            if name.starts_with("Package_for_KB") || name.starts_with("Package_for_RollupFix") {
-                if let Ok(pkg) = packages.open_subkey(&name) {
-                    if let Ok(state) = pkg.get_value::<u32, _>("CurrentState") {
-                        if state == 112 { // 112 = Installed
+            if (name.starts_with("Package_for_KB") || name.starts_with("Package_for_RollupFix"))
+                && let Ok(pkg) = packages.open_subkey(&name)
+                    && let Ok(state) = pkg.get_value::<u32, _>("CurrentState")
+                        && state == 112 { // 112 = Installed
                             if let Some(idx) = name.find("KB") {
                                 let rest = &name[idx..];
                                 let end = rest.find('~').unwrap_or(rest.len());
@@ -42,9 +42,6 @@ fn get_hotfixes() -> Vec<String> {
                                 }
                             }
                         }
-                    }
-                }
-            }
         }
     }
     hotfixes
@@ -53,8 +50,8 @@ fn get_hotfixes() -> Vec<String> {
 fn get_gpu() -> Option<String> {
     unsafe {
         use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory, IDXGIFactory, DXGI_ADAPTER_DESC};
-        if let Ok(factory) = CreateDXGIFactory::<IDXGIFactory>() {
-            if let Ok(adapter) = factory.EnumAdapters(0) {
+        if let Ok(factory) = CreateDXGIFactory::<IDXGIFactory>()
+            && let Ok(adapter) = factory.EnumAdapters(0) {
                 let mut desc: DXGI_ADAPTER_DESC = std::mem::zeroed();
                 if adapter.GetDesc(&mut desc).is_ok() {
                     let name = String::from_utf16_lossy(&desc.Description);
@@ -64,7 +61,6 @@ fn get_gpu() -> Option<String> {
                     }
                 }
             }
-        }
     }
     None
 }
@@ -102,11 +98,10 @@ fn get_antivirus() -> Option<Vec<String>> {
         ];
         
         for (svc, name) in known_avs.iter() {
-            if services.open_subkey(svc).is_ok() {
-                if !avs.contains(&name.to_string()) {
+            if services.open_subkey(svc).is_ok()
+                && !avs.contains(&name.to_string()) {
                     avs.push(name.to_string());
                 }
-            }
         }
     }
     

@@ -10,12 +10,12 @@ fn main() {
     let client_cert_path = cert_dir.join("client_cert.der");
     let client_key_path = cert_dir.join("client_key.der");
 
-    if !ca_cert_path.exists() || !client_cert_path.exists() || !client_key_path.exists() {
-        if let Ok(ca_params) = rcgen::CertificateParams::new(vec!["CumsterCA".to_string()]) {
+    if (!ca_cert_path.exists() || !client_cert_path.exists() || !client_key_path.exists())
+        && let Ok(ca_params) = rcgen::CertificateParams::new(vec!["CumsterCA".to_string()]) {
             let mut ca_params = ca_params;
             ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-            if let Ok(ca_key) = rcgen::KeyPair::generate() {
-                if let Ok(ca_cert) = ca_params.self_signed(&ca_key) {
+            if let Ok(ca_key) = rcgen::KeyPair::generate()
+                && let Ok(ca_cert) = ca_params.self_signed(&ca_key) {
                     let ca_cert_der = ca_cert.der();
                     
                     let server_params = rcgen::CertificateParams::new(vec![
@@ -40,9 +40,7 @@ fn main() {
                     let _ = std::fs::write(&client_cert_path, client_cert_der.as_ref());
                     let _ = std::fs::write(&client_key_path, &client_key_der);
                 }
-            }
         }
-    }
 
     // C2 configuration is now patched dynamically into the compiled binary via template patching.
     // The variables below are only for PE metadata fallback during manual template builds.

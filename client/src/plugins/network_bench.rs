@@ -375,7 +375,7 @@ pub async fn run_benchmark_core(
         send.write_all(&dummy_data[..to_send]).await?;
         bytes_sent += to_send as u64;
 
-        if is_headless && bytes_sent % (1024 * 1024) == 0 {
+        if is_headless && bytes_sent.is_multiple_of(1024 * 1024) {
             // Update progress bar based on megabytes sent
             let current_chunk = (bytes_sent / chunk_size as u64).min(chunk_count as u64) as u32;
             print_progress_bar("Uploading raw stream", current_chunk, chunk_count);

@@ -254,11 +254,10 @@ pub fn decrypt_firefox_credentials(
                 if let Ok(path) = key.get_value::<String, _>("Path") {
                     return Some(path);
                 }
-                if let Ok(default_val) = key.get_value::<String, _>("") {
-                    if let Some(parent) = Path::new(&default_val).parent() {
+                if let Ok(default_val) = key.get_value::<String, _>("")
+                    && let Some(parent) = Path::new(&default_val).parent() {
                         return Some(parent.to_string_lossy().to_string());
                     }
-                }
             }
         }
 
@@ -355,8 +354,8 @@ pub fn decrypt_firefox_credentials(
                         len: 0,
                     };
 
-                    if pk11sdr_decrypt(&mut in_user, &mut out_user, std::ptr::null_mut()) == 0 {
-                        if pk11sdr_decrypt(&mut in_pass, &mut out_pass, std::ptr::null_mut()) == 0 {
+                    if pk11sdr_decrypt(&mut in_user, &mut out_user, std::ptr::null_mut()) == 0
+                        && pk11sdr_decrypt(&mut in_pass, &mut out_pass, std::ptr::null_mut()) == 0 {
                             let dec_user = String::from_utf8_lossy(std::slice::from_raw_parts(
                                 out_user.data,
                                 out_user.len as usize,
@@ -375,7 +374,6 @@ pub fn decrypt_firefox_credentials(
                                 password: dec_pass,
                             });
                         }
-                    }
                 }
             }
         }

@@ -177,11 +177,10 @@ impl AudioPlugin {
                     device.build_input_stream(
                         &stream_config,
                         move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                            if !data.is_empty() {
-                                if let Ok(mut ring) = ring_buffer_clone2.lock() {
+                            if !data.is_empty()
+                                && let Ok(mut ring) = ring_buffer_clone2.lock() {
                                     ring.write_f32(data, channels as usize);
                                 }
-                            }
                         },
                         err_fn,
                         None,
@@ -191,11 +190,10 @@ impl AudioPlugin {
                     device.build_input_stream(
                         &stream_config,
                         move |data: &[i16], _: &cpal::InputCallbackInfo| {
-                            if !data.is_empty() {
-                                if let Ok(mut ring) = ring_buffer_clone2.lock() {
+                            if !data.is_empty()
+                                && let Ok(mut ring) = ring_buffer_clone2.lock() {
                                     ring.write_i16(data, channels as usize);
                                 }
-                            }
                         },
                         err_fn,
                         None,
@@ -284,21 +282,19 @@ impl AudioPlugin {
                         let chunk: Vec<u8> = accumulator.drain(0..2048).collect();
                         let mut encoder =
                             flate2::write::ZlibEncoder::new(Vec::with_capacity(1024), flate2::Compression::fast());
-                        if encoder.write_all(&chunk).is_ok() {
-                            if let Ok(compressed) = encoder.finish() {
+                        if encoder.write_all(&chunk).is_ok()
+                            && let Ok(compressed) = encoder.finish() {
                                 let resp = AudioResponse::AudioData { data: compressed };
                                 if let Err(e) = sender_clone.try_send(ClientResponse {
                                     origin_plugin_id: 6,
                                     status: ResponseStatus::Success,
                                     message: None,
                                     data: bincode::serialize(&resp).ok(),
-                                }) {
-                                    if matches!(e, tokio::sync::mpsc::error::TrySendError::Full(_)) {
+                                })
+                                    && matches!(e, tokio::sync::mpsc::error::TrySendError::Full(_)) {
                                         tracing::warn!("Audio transmission buffer full, dropping chunk");
                                     }
-                                }
                             }
-                        }
                     }
                 } else {
                     // Small sleep to avoid high-frequency spinning when ring buffer is empty
@@ -310,8 +306,8 @@ impl AudioPlugin {
             if !accumulator.is_empty() {
                 let mut encoder =
                     flate2::write::ZlibEncoder::new(Vec::with_capacity(1024), flate2::Compression::fast());
-                if encoder.write_all(&accumulator).is_ok() {
-                    if let Ok(compressed) = encoder.finish() {
+                if encoder.write_all(&accumulator).is_ok()
+                    && let Ok(compressed) = encoder.finish() {
                         let resp = AudioResponse::AudioData { data: compressed };
                         let _ = sender_clone.try_send(ClientResponse {
                             origin_plugin_id: 6,
@@ -320,7 +316,6 @@ impl AudioPlugin {
                             data: bincode::serialize(&resp).ok(),
                         });
                     }
-                }
             }
             
             // Capture and drop stream here to stop and clean up the CPAL stream cleanly

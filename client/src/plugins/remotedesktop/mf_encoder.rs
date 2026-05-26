@@ -147,7 +147,7 @@ impl MfEncoder {
             input_type.SetUINT64(&MF_MT_FRAME_RATE, ((fps as u64) << 32) | 1)?;
             input_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, (1 << 32) | 1)?;
             input_type.SetUINT32(&MF_MT_INTERLACE_MODE, 2)?;
-            input_type.SetUINT32(&MF_MT_DEFAULT_STRIDE, aligned_width as u32)?;
+            input_type.SetUINT32(&MF_MT_DEFAULT_STRIDE, aligned_width)?;
  
             // Negotiate media types in the standard recommended order (OutputType first, then InputType)
             tracing::info!("[setup_transform] Step 6: SetOutputType");
@@ -205,23 +205,21 @@ impl MfEncoder {
                 for i in 0..count as usize {
                     if let Some(activate) = &slice[i] {
                         let mut is_async = false;
-                        if let Ok(async_val) = activate.GetUINT32(&MF_TRANSFORM_ASYNC) {
-                            if async_val != 0 {
+                        if let Ok(async_val) = activate.GetUINT32(&MF_TRANSFORM_ASYNC)
+                            && async_val != 0 {
                                 is_async = true;
                             }
-                        }
 
                         let mut friendly_name = String::new();
                         let mut pwsz = windows::core::PWSTR::null();
                         let mut length = 0u32;
-                        if activate.GetAllocatedString(&MFT_FRIENDLY_NAME_ATTRIBUTE, &mut pwsz, &mut length).is_ok() {
-                            if !pwsz.is_null() {
+                        if activate.GetAllocatedString(&MFT_FRIENDLY_NAME_ATTRIBUTE, &mut pwsz, &mut length).is_ok()
+                            && !pwsz.is_null() {
                                 if let Ok(name_str) = pwsz.to_string() {
                                     friendly_name = name_str;
                                 }
                                 CoTaskMemFree(Some(pwsz.0 as *const _));
                             }
-                        }
 
                         tracing::info!("Enumerated H.264 Encoder: {} | async={}", friendly_name, is_async);
 
@@ -423,12 +421,12 @@ impl MfEncoder {
             let uv_len = yuv.width * yuv.height / 2;
 
             // Copy Y plane to offset 0
-            std::ptr::copy_nonoverlapping(yuv.nv12_buf.as_ptr(), dest_ptr, y_len as usize);
+            std::ptr::copy_nonoverlapping(yuv.nv12_buf.as_ptr(), dest_ptr, y_len);
 
             // Copy UV plane to offset (aligned_width * aligned_height)
-            let src_uv_ptr = yuv.nv12_buf.as_ptr().add(y_len as usize);
-            let dest_uv_ptr = dest_ptr.add((aligned_width * aligned_height) as usize);
-            std::ptr::copy_nonoverlapping(src_uv_ptr, dest_uv_ptr, uv_len as usize);
+            let src_uv_ptr = yuv.nv12_buf.as_ptr().add(y_len);
+            let dest_uv_ptr = dest_ptr.add(aligned_width * aligned_height  );
+            std::ptr::copy_nonoverlapping(src_uv_ptr, dest_uv_ptr, uv_len);
         } else {
             let y_plane = yuv.y();
             let u_plane = yuv.u();
@@ -439,7 +437,7 @@ impl MfEncoder {
             std::ptr::copy_nonoverlapping(y_plane.as_ptr(), dest_ptr, y_size);
 
             // Interleave U and V planes into the NV12 UV plane at offset (aligned_width * aligned_height)
-            let uv_dest = dest_ptr.add((aligned_width * aligned_height) as usize);
+            let uv_dest = dest_ptr.add(aligned_width * aligned_height  );
             for i in 0..u_plane.len() {
                 *uv_dest.add(i * 2) = u_plane[i];
                 *uv_dest.add(i * 2 + 1) = v_plane[i];
@@ -459,14 +457,13 @@ impl MfEncoder {
         sample.SetSampleTime(timestamp)?;
 
         // 3. Handle Keyframe Request via ICodecAPI if needed
-        if force_keyframe {
-            if let Ok(codec_api) = transform.cast::<ICodecAPI>() {
+        if force_keyframe
+            && let Ok(codec_api) = transform.cast::<ICodecAPI>() {
                 let mut force_val = VARIANT::default();
                 (*force_val.Anonymous.Anonymous).vt = VT_UI4;
                 (*force_val.Anonymous.Anonymous).Anonymous.ulVal = 1;
                 let _ = codec_api.SetValue(&CODECAPI_AVENC_VIDEO_FORCE_KEY_FRAME, &force_val);
             }
-        }
 
         // 4. Feed input to the encoder MFT
         transform.ProcessInput(0, Some(&sample), 0)?;

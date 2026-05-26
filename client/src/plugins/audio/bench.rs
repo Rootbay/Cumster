@@ -70,26 +70,23 @@ pub fn run_benchmark(
             let mut found = None;
             if let Ok(devs) = host.input_devices() {
                 for dev in devs {
-                    if let Ok(name) = dev.name() {
-                        if name.contains(target_name) || target_name.contains(&name) {
+                    if let Ok(name) = dev.name()
+                        && (name.contains(target_name) || target_name.contains(&name)) {
                             found = Some(dev);
                             break;
                         }
-                    }
                 }
             }
-            if found.is_none() {
-                if let Ok(devs) = host.output_devices() {
+            if found.is_none()
+                && let Ok(devs) = host.output_devices() {
                     for dev in devs {
-                        if let Ok(name) = dev.name() {
-                            if name.contains(target_name) || target_name.contains(&name) {
+                        if let Ok(name) = dev.name()
+                            && (name.contains(target_name) || target_name.contains(&name)) {
                                 found = Some(dev);
                                 break;
                             }
-                        }
                     }
                 }
-            }
             match found {
                 Some(d) => d,
                 None => {
@@ -183,8 +180,8 @@ pub fn run_benchmark(
                 let mut encoder =
                     flate2::write::ZlibEncoder::new(Vec::with_capacity(1024), flate2::Compression::fast());
                 
-                if encoder.write_all(&accumulator).is_ok() {
-                    if let Ok(compressed) = encoder.finish() {
+                if encoder.write_all(&accumulator).is_ok()
+                    && let Ok(compressed) = encoder.finish() {
                         let compress_elapsed = compress_start.elapsed().as_micros();
                         let original_len = accumulator.len();
                         let compressed_len = compressed.len();
@@ -210,7 +207,6 @@ pub fn run_benchmark(
                         let _ = std::io::Write::flush(&mut std::io::stdout());
                         seq += 1;
                     }
-                }
                 accumulator.clear();
                 accum_start = Instant::now();
             }
@@ -238,11 +234,10 @@ pub fn run_benchmark(
                 dev.build_input_stream(
                     cfg,
                     move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                        if !data.is_empty() {
-                            if let Ok(mut ring) = ring_buffer_clone.lock() {
+                        if !data.is_empty()
+                            && let Ok(mut ring) = ring_buffer_clone.lock() {
                                 ring.write_f32(data, channels as usize);
                             }
-                        }
                     },
                     err_fn,
                     None,
@@ -253,11 +248,10 @@ pub fn run_benchmark(
                 dev.build_input_stream(
                     cfg,
                     move |data: &[i16], _: &cpal::InputCallbackInfo| {
-                        if !data.is_empty() {
-                            if let Ok(mut ring) = ring_buffer_clone.lock() {
+                        if !data.is_empty()
+                            && let Ok(mut ring) = ring_buffer_clone.lock() {
                                 ring.write_i16(data, channels as usize);
                             }
-                        }
                     },
                     err_fn,
                     None,

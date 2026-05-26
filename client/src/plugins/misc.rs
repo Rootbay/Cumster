@@ -52,7 +52,7 @@ impl Plugin for MiscPlugin {
                 #[cfg(windows)]
                 {
                     let _ = std::process::Command::new("cmd")
-                        .args(&["/c", "start", "", &req.url])
+                        .args(["/c", "start", "", &req.url])
                         .spawn();
                 }
                 #[cfg(not(windows))]

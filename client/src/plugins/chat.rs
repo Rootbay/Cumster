@@ -244,11 +244,10 @@ unsafe extern "system" fn wnd_proc(
         WM_DESTROY => {
             *HWND_GLOBAL.lock().unwrap() = None;
             // Reset streaming state flag only if the close was authorized by the server
-            if ALLOW_CLOSE.load(Ordering::SeqCst) {
-                if let Some(flag) = STREAMING_FLAG.lock().unwrap().as_ref() {
+            if ALLOW_CLOSE.load(Ordering::SeqCst)
+                && let Some(flag) = STREAMING_FLAG.lock().unwrap().as_ref() {
                     flag.chat.store(false, Ordering::SeqCst);
                 }
-            }
             unsafe {
                 PostQuitMessage(0);
             }

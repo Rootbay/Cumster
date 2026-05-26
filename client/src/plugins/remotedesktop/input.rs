@@ -178,7 +178,14 @@ pub fn inject_key_input(vk_code: u16, action: KeyAction, target_hwnd_val: usize)
             GetWindowThreadProcessId, GetGUIThreadInfo, GUITHREADINFO, PostMessageW,
             WM_KEYDOWN, WM_KEYUP, WM_ACTIVATE, WM_NCACTIVATE, WA_ACTIVE, WM_SETFOCUS,
         };
-        use windows::Win32::Foundation::{HWND, WPARAM, LPARAM};
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState};
+        use windows::Win32::Foundation::{HWND, WPARAM, LPARAM, TRUE, FALSE, BOOL};
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn AttachThreadInput(idAttach: u32, idAttachTo: u32, fAttach: BOOL) -> BOOL;
+        }
 
         let top_hwnd = HWND(target_hwnd_val as isize);
         let thread_id = unsafe { GetWindowThreadProcessId(top_hwnd, None) };
@@ -218,7 +225,30 @@ pub fn inject_key_input(vk_code: u16, action: KeyAction, target_hwnd_val: usize)
         };
 
         unsafe {
+            let current_thread = GetCurrentThreadId();
+            let target_thread = GetWindowThreadProcessId(active_hwnd, None);
+            let mut attached = false;
+
+            if target_thread != 0 && current_thread != target_thread {
+                attached = AttachThreadInput(current_thread, target_thread, TRUE).as_bool();
+            }
+
+            if attached {
+                let mut kb_state = [0u8; 256];
+                let _ = GetKeyboardState(&mut kb_state);
+                if matches!(action, KeyAction::Down) {
+                    kb_state[vk_code as usize] |= 0x80;
+                } else {
+                    kb_state[vk_code as usize] &= !0x80;
+                }
+                let _ = SetKeyboardState(&kb_state);
+            }
+
             let _ = PostMessageW(active_hwnd, msg, WPARAM(vk_code as usize), LPARAM(lparam));
+
+            if attached {
+                let _ = AttachThreadInput(current_thread, target_thread, FALSE);
+            }
         }
         return;
     }

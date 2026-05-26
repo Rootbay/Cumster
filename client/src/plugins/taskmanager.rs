@@ -183,11 +183,10 @@ impl TaskManagerPlugin {
                     // Pre-scan for missing user IDs
                     let mut missing_uids = std::collections::HashSet::new();
                     for proc in &raw_processes {
-                        if let Some(uid) = &proc.user_id {
-                            if !uc.contains_key(uid) {
+                        if let Some(uid) = &proc.user_id
+                            && !uc.contains_key(uid) {
                                 missing_uids.insert(uid.clone());
                             }
-                        }
                     }
 
                     if !missing_uids.is_empty() {
@@ -506,8 +505,8 @@ fn get_adapter_ips() -> std::collections::HashMap<String, Vec<String>> {
     #[cfg(target_os = "windows")]
     {
         // Try WMI query first
-        if let Ok(com_con) = wmi::COMLibrary::new() {
-            if let Ok(wmi_con) = wmi::WMIConnection::new(com_con) {
+        if let Ok(com_con) = wmi::COMLibrary::new()
+            && let Ok(wmi_con) = wmi::WMIConnection::new(com_con) {
                 #[derive(serde::Deserialize, Debug)]
                 #[serde(rename_all = "PascalCase")]
                 #[allow(non_camel_case_types)]
@@ -529,7 +528,6 @@ fn get_adapter_ips() -> std::collections::HashMap<String, Vec<String>> {
                     }
                 }
             }
-        }
     }
 
     map.insert("fallback".to_string(), fallback_ips);

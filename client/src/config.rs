@@ -41,9 +41,9 @@ impl Config {
         if &CONFIG_BLOCK[..16] == magic {
             let data = &CONFIG_BLOCK[16..];
             let len = data.iter().position(|&c| c == 0).unwrap_or(data.len());
-            if len > 0 {
-                if let Ok(json_str) = std::str::from_utf8(&data[..len]) {
-                    if let Ok(tc) = serde_json::from_str::<TemplateConfig>(json_str) {
+            if len > 0
+                && let Ok(json_str) = std::str::from_utf8(&data[..len])
+                    && let Ok(tc) = serde_json::from_str::<TemplateConfig>(json_str) {
                         let ip = tc.server_ip;
                         let port = tc.server_port;
                         // Handle IPv6 brackets
@@ -61,8 +61,6 @@ impl Config {
                             jitter_percentage: tc.jitter_pct.parse().context("Invalid jitter_pct")?,
                         });
                     }
-                }
-            }
         }
         
         // Fallback for local debugging (cargo run)

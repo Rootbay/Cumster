@@ -3,6 +3,12 @@
 pub struct COMGuard;
 
 #[cfg(windows)]
+impl Default for COMGuard {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl COMGuard {
     pub fn new() -> Self {
         unsafe {

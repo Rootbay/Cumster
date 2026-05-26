@@ -109,11 +109,11 @@ impl Yuv420Planes {
         debug_assert!(self.u.len() >= uv_w * (h / 2));
         debug_assert!(self.v.len() >= uv_w * (h / 2));
 
-        let chunk_rows: usize = if h % 60 == 0 {
+        let chunk_rows: usize = if h.is_multiple_of(60) {
             60
-        } else if h % 20 == 0 {
+        } else if h.is_multiple_of(20) {
             20
-        } else if h % 8 == 0 {
+        } else if h.is_multiple_of(8) {
             8
         } else {
             2

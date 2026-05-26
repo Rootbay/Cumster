@@ -196,7 +196,7 @@ impl WebcamPlugin {
                 let start_time = std::time::Instant::now();
 
                 let pixels = if is_mock {
-                    generate_mock_frame(width as u32, height as u32, mock_frame_idx, &mut mock_buffer);
+                    generate_mock_frame(width, height, mock_frame_idx, &mut mock_buffer);
                     mock_frame_idx += 1;
                     &mock_buffer
                 } else {

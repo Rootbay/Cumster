@@ -303,11 +303,10 @@ impl KeyloggerPlugin {
     #[cfg(windows)]
     fn clear_offline_logs(&self) -> Result<KeyloggerResponse> {
         let path = get_offline_log_path();
-        if path.exists() {
-            if let Err(e) = std::fs::remove_file(path) {
+        if path.exists()
+            && let Err(e) = std::fs::remove_file(path) {
                 return Ok(KeyloggerResponse::Error(format!("Failed to delete offline log file: {}", e)));
             }
-        }
         Ok(KeyloggerResponse::OfflineLogsCleared)
     }
 

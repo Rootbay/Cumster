@@ -268,7 +268,7 @@ pub fn run_benchmark(
         let frame_start = Instant::now();
 
         // Enforce I-frame every 2 seconds or on first frame
-        let is_keyframe = frame_count == 0 || frame_count % (u64::from(target_fps) * 2) == 0;
+        let is_keyframe = frame_count == 0 || frame_count.is_multiple_of(u64::from(target_fps) * 2);
 
         // Capture phase
         let cap_start = Instant::now();

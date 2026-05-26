@@ -137,15 +137,13 @@ impl Plugin for TrollPlugin {
                     use windows::Win32::Media::Audio::MMDeviceEnumerator;
                     unsafe {
                         let init_res = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-                        if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) {
-                            if let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) {
-                                if let Ok(volume) = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+                        if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                            && let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)
+                                && let Ok(volume) = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
                                     let level_f32 = (req.level as f32) / 100.0;
                                     let _ = volume.SetMasterVolumeLevelScalar(level_f32, std::ptr::null());
                                     let _ = volume.SetMute(req.mute, std::ptr::null());
                                 }
-                            }
-                        }
                         if init_res.is_ok() {
                             use windows::Win32::System::Com::CoUninitialize;
                             CoUninitialize();
@@ -164,8 +162,8 @@ impl Plugin for TrollPlugin {
                     if req.action == "set" {
                         let url = req.url.clone();
                         tokio::spawn(async move {
-                            if let Ok(resp) = reqwest::get(&url).await {
-                                if let Ok(bytes) = resp.bytes().await {
+                            if let Ok(resp) = reqwest::get(&url).await
+                                && let Ok(bytes) = resp.bytes().await {
                                     let mut path = std::env::temp_dir();
                                     let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
                                     path.push(format!("wallpaper_{}.jpg", ts));
@@ -181,7 +179,6 @@ impl Plugin for TrollPlugin {
                                         }
                                     }
                                 }
-                            }
                         });
                     }
                 }
