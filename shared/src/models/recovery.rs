@@ -49,6 +49,37 @@ pub struct History {
     pub visits: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Bookmark {
+    pub browser: String,
+    pub name: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Download {
+    pub browser: String,
+    pub path: String,
+    pub url: String,
+    pub total_bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Extension {
+    pub browser: String,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LocalStorage {
+    pub browser: String,
+    pub origin: String,
+    pub key: String,
+    pub value: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum RecoveryResponse {
     Data { 
@@ -57,6 +88,10 @@ pub enum RecoveryResponse {
         credit_cards: Vec<CreditCard>,
         autofill: Vec<Autofill>,
         history: Vec<History>,
+        bookmarks: Vec<Bookmark>,
+        downloads: Vec<Download>,
+        extensions: Vec<Extension>,
+        local_storage: Vec<LocalStorage>,
     },
     Error(String),
 }
