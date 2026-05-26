@@ -1,6 +1,6 @@
 use anyhow::Result;
 use async_trait::async_trait;
-use shared::models::filemanager::{FileAction, FileEntry, FileResponse};
+use shared::models::filemanager::{FileAction, FileEntry, FileResponse, FileErrorKind};
 
 use super::Plugin;
 
@@ -40,6 +40,10 @@ impl Plugin for FileManagerPlugin {
             FileAction::Delete { path } => delete_path(&path),
             FileAction::CreateDir { path } => create_directory(&path),
             FileAction::Rename { from, to } => rename_path(&from, &to),
+            FileAction::ReadFileChunk { path, offset, size } => read_file_chunk(&path, offset, size),
+            FileAction::WriteFileChunk { path, offset, data, is_last } => {
+                write_file_chunk(&path, offset, &data, is_last)
+            }
         })
         .await?;
 
@@ -48,15 +52,55 @@ impl Plugin for FileManagerPlugin {
     }
 }
 
+fn to_file_error_kind(err: &std::io::Error) -> FileErrorKind {
+    match err.kind() {
+        std::io::ErrorKind::PermissionDenied => FileErrorKind::PermissionDenied,
+        std::io::ErrorKind::NotFound => FileErrorKind::NotFound,
+        std::io::ErrorKind::AlreadyExists => FileErrorKind::AlreadyExists,
+        _ => FileErrorKind::Unknown,
+    }
+}
+
+fn map_io_error(e: std::io::Error, prefix: &str) -> FileResponse {
+    let kind = to_file_error_kind(&e);
+    FileResponse::DetailedError {
+        error: kind,
+        message: format!("{}: {}", prefix, e),
+    }
+}
+
 fn list_directory(path: &str) -> FileResponse {
-    let dir_path = if path.is_empty() {
-        #[cfg(windows)]
-        {
-            "C:\\".to_string()
+    #[cfg(windows)]
+    if path.is_empty() {
+        let mut entries = Vec::new();
+        // Check which drives exist from A to Z
+        for letter in b'A'..=b'Z' {
+            let drive_path = format!("{}:\\", letter as char);
+            if std::path::Path::new(&drive_path).exists() {
+                entries.push(FileEntry {
+                    name: format!("{}:", letter as char),
+                    path: drive_path,
+                    is_dir: true,
+                    size: 0,
+                    modified: None,
+                    readonly: false,
+                });
+            }
         }
+        return FileResponse::DirListing {
+            path: String::new(),
+            entries,
+        };
+    }
+
+    let dir_path = if path.is_empty() {
         #[cfg(not(windows))]
         {
             "/".to_string()
+        }
+        #[cfg(windows)]
+        {
+            "C:\\".to_string()
         }
     } else {
         path.to_string()
@@ -66,6 +110,11 @@ fn list_directory(path: &str) -> FileResponse {
         Ok(read_dir) => {
             let mut entries = Vec::new();
             for entry in read_dir.flatten() {
+                // Truncate directory listing at 5,000 files to prevent OOM
+                if entries.len() >= 5000 {
+                    break;
+                }
+
                 let metadata = entry.metadata().ok();
                 let is_dir = metadata.as_ref().is_some_and(std::fs::Metadata::is_dir);
                 let size = metadata.as_ref().map_or(0, std::fs::Metadata::len);
@@ -100,13 +149,22 @@ fn list_directory(path: &str) -> FileResponse {
                 entries,
             }
         }
-        Err(e) => FileResponse::Error {
-            message: format!("Failed to list '{dir_path}': {e}"),
-        },
+        Err(e) => map_io_error(e, &format!("Failed to list '{dir_path}'")),
     }
 }
 
 fn read_file(path: &str) -> FileResponse {
+    let metadata = match std::fs::metadata(path) {
+        Ok(m) => m,
+        Err(e) => return map_io_error(e, "Failed to get metadata"),
+    };
+    if metadata.len() > 10 * 1024 * 1024 {
+        return FileResponse::DetailedError {
+            error: FileErrorKind::PermissionDenied,
+            message: "File exceeds 10 MB limit. Please use chunked download to prevent memory exhaustion.".to_string(),
+        };
+    }
+
     match std::fs::read(path) {
         Ok(data) => {
             let size = data.len() as u64;
@@ -116,9 +174,7 @@ fn read_file(path: &str) -> FileResponse {
                 size,
             }
         }
-        Err(e) => FileResponse::Error {
-            message: format!("Failed to read '{path}': {e}"),
-        },
+        Err(e) => map_io_error(e, &format!("Failed to read '{path}'")),
     }
 }
 
@@ -127,9 +183,7 @@ fn write_file(path: &str, data: &[u8]) -> FileResponse {
         Ok(()) => FileResponse::Success {
             message: format!("Written: {path}"),
         },
-        Err(e) => FileResponse::Error {
-            message: format!("Failed to write '{path}': {e}"),
-        },
+        Err(e) => map_io_error(e, &format!("Failed to write '{path}'")),
     }
 }
 
@@ -141,9 +195,7 @@ fn put_file(name: &str, data: &[u8]) -> FileResponse {
         Ok(()) => FileResponse::Success {
             message: format!("Uploaded: {}", path.display()),
         },
-        Err(e) => FileResponse::Error {
-            message: format!("Failed to upload '{}': {}", path.display(), e),
-        },
+        Err(e) => map_io_error(e, &format!("Failed to upload '{}'", path.display())),
     }
 }
 
@@ -159,9 +211,7 @@ fn delete_path(path: &str) -> FileResponse {
         Ok(()) => FileResponse::Success {
             message: format!("Deleted: {path}"),
         },
-        Err(e) => FileResponse::Error {
-            message: format!("Failed to delete '{path}': {e}"),
-        },
+        Err(e) => map_io_error(e, &format!("Failed to delete '{path}'")),
     }
 }
 
@@ -170,9 +220,7 @@ fn create_directory(path: &str) -> FileResponse {
         Ok(()) => FileResponse::Success {
             message: format!("Created directory: {path}"),
         },
-        Err(e) => FileResponse::Error {
-            message: format!("Failed to create directory '{path}': {e}"),
-        },
+        Err(e) => map_io_error(e, &format!("Failed to create directory '{path}'")),
     }
 }
 
@@ -181,8 +229,65 @@ fn rename_path(from: &str, to: &str) -> FileResponse {
         Ok(()) => FileResponse::Success {
             message: format!("Renamed '{from}' -> '{to}'"),
         },
-        Err(e) => FileResponse::Error {
-            message: format!("Failed to rename '{from}' to '{to}': {e}"),
-        },
+        Err(e) => map_io_error(e, &format!("Failed to rename '{from}' to '{to}'")),
+    }
+}
+
+fn read_file_chunk(path: &str, offset: u64, size: u32) -> FileResponse {
+    use std::io::{Read, Seek};
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) => return map_io_error(e, "Failed to open file"),
+    };
+    let total_size = match file.metadata() {
+        Ok(m) => m.len(),
+        Err(e) => return map_io_error(e, "Failed to get metadata"),
+    };
+    if let Err(e) = file.seek(std::io::SeekFrom::Start(offset)) {
+        return map_io_error(e, "Failed to seek file");
+    }
+    let mut buffer = vec![0u8; size as usize];
+    match file.read(&mut buffer) {
+        Ok(bytes_read) => {
+            buffer.truncate(bytes_read);
+            FileResponse::FileChunk {
+                path: path.to_string(),
+                offset,
+                data: buffer,
+                total_size,
+            }
+        }
+        Err(e) => map_io_error(e, "Failed to read file chunk"),
+    }
+}
+
+fn write_file_chunk(path: &str, offset: u64, data: &[u8], is_last: bool) -> FileResponse {
+    use std::io::{Write, Seek};
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true);
+    if offset == 0 {
+        options.truncate(true);
+    }
+    
+    let mut file = match options.open(path) {
+        Ok(f) => f,
+        Err(e) => return map_io_error(e, "Failed to open file for writing"),
+    };
+    if let Err(e) = file.seek(std::io::SeekFrom::Start(offset)) {
+        return map_io_error(e, "Failed to seek file for writing");
+    }
+    match file.write_all(data) {
+        Ok(()) => {
+            if is_last {
+                FileResponse::Success {
+                    message: format!("Written (completed chunked upload): {path}"),
+                }
+            } else {
+                FileResponse::Success {
+                    message: format!("Written chunk at offset {offset}: {path}"),
+                }
+            }
+        }
+        Err(e) => map_io_error(e, "Failed to write file chunk"),
     }
 }

@@ -139,6 +139,11 @@ pub fn FileManager(hwid: String) -> Element {
     let mut editing_file = use_signal(|| None::<FileEntry>);
     let mut edit_content = use_signal(String::new);
 
+    let mut download_buffer = use_signal(Vec::<u8>::new);
+    let mut upload_file_path = use_signal(String::new);
+    let mut upload_data = use_signal(Vec::<u8>::new);
+    let mut upload_offset = use_signal(|| 0u64);
+
     let hwid_clone = hwid.clone();
 
     // Poll for results
@@ -178,6 +183,58 @@ pub fn FileManager(hwid: String) -> Element {
                                             }
                                             FileResponse::Success { message } => {
                                                 status_msg.set(format!("✓ {}", message));
+                                                
+                                                if !upload_file_path.peek().is_empty() {
+                                                    let path = upload_file_path.peek().clone();
+                                                    let offset = *upload_offset.peek() + 4 * 1024 * 1024;
+                                                    let data = upload_data.peek();
+                                                    if offset < data.len() as u64 {
+                                                        upload_offset.set(offset);
+                                                        let chunk_size = 4 * 1024 * 1024;
+                                                        let end = (offset as usize + chunk_size).min(data.len());
+                                                        let chunk_data = data[offset as usize..end].to_vec();
+                                                        let is_last = end == data.len();
+                                                        
+                                                        status_msg.set(format!(
+                                                            "Uploading chunk ({:.1}MB / {:.1}MB)...",
+                                                            offset as f64 / 1024.0 / 1024.0,
+                                                            data.len() as f64 / 1024.0 / 1024.0
+                                                        ));
+                                                        
+                                                        do_dispatch(
+                                                            auth,
+                                                            poll_hwid.clone(),
+                                                            FileAction::WriteFileChunk {
+                                                                path,
+                                                                offset,
+                                                                data: chunk_data,
+                                                                is_last,
+                                                            },
+                                                            is_loading,
+                                                            status_msg,
+                                                        );
+                                                    } else {
+                                                        // Done chunked upload!
+                                                        drop(data);
+                                                        upload_file_path.set(String::new());
+                                                        upload_data.set(Vec::new());
+                                                        upload_offset.set(0);
+                                                        status_msg.set("Upload complete".into());
+                                                        
+                                                        // Refresh directory listing
+                                                        do_navigate(
+                                                            path_input(),
+                                                            auth,
+                                                            poll_hwid.clone(),
+                                                            selected_idx,
+                                                            entries,
+                                                            path_input,
+                                                            is_loading,
+                                                            status_msg,
+                                                            directory_cache,
+                                                        );
+                                                    }
+                                                }
                                             }
                                             FileResponse::FileContent {
                                                 path,
@@ -210,6 +267,71 @@ pub fn FileManager(hwid: String) -> Element {
                                                     edit_content.set(text);
                                                     status_msg.set("Ready to edit".into());
                                                 }
+                                            }
+                                            FileResponse::FileChunk {
+                                                path,
+                                                offset,
+                                                data,
+                                                total_size,
+                                            } => {
+                                                if downloading_file.peek()
+                                                    .as_ref()
+                                                    .is_some_and(|e| e.path == path)
+                                                {
+                                                    // Append chunk data
+                                                    let mut buf = download_buffer.write();
+                                                    let end_offset = offset as usize + data.len();
+                                                    if buf.len() < end_offset {
+                                                        buf.resize(end_offset, 0);
+                                                    }
+                                                    buf[offset as usize..end_offset].copy_from_slice(&data);
+
+                                                    let next_offset = end_offset as u64;
+                                                    if next_offset < total_size {
+                                                        status_msg.set(format!(
+                                                            "Downloading chunk ({:.1}MB / {:.1}MB)...",
+                                                            next_offset as f64 / 1024.0 / 1024.0,
+                                                            total_size as f64 / 1024.0 / 1024.0
+                                                        ));
+                                                        do_dispatch(
+                                                            auth,
+                                                            poll_hwid.clone(),
+                                                            FileAction::ReadFileChunk {
+                                                                path: path.clone(),
+                                                                offset: next_offset,
+                                                                size: 4 * 1024 * 1024,
+                                                            },
+                                                            is_loading,
+                                                            status_msg,
+                                                        );
+                                                    } else {
+                                                        // Done chunked download!
+                                                        let b64 = base64::engine::general_purpose::STANDARD
+                                                            .encode(&*buf);
+                                                        let name = downloading_file.peek().as_ref().unwrap().name.clone();
+                                                        let js = format!("
+                                                            const a = document.createElement('a');
+                                                            a.href = 'data:application/octet-stream;base64,{}';
+                                                            a.download = '{}';
+                                                            a.click();
+                                                        ", b64, name);
+                                                        let _ = document::eval(&js);
+                                                        drop(buf);
+                                                        downloading_file.set(None);
+                                                        download_buffer.set(Vec::new());
+                                                        status_msg.set("Download complete".into());
+                                                    }
+                                                }
+                                            }
+                                            FileResponse::DetailedError { error, message } => {
+                                                status_msg.set(format!("❌ {:?}", error));
+                                                let js = format!("alert('Error: {}');", message.replace('\'', "\\'"));
+                                                let _ = document::eval(&js);
+                                            }
+                                            FileResponse::Error { message } => {
+                                                status_msg.set("❌ Error".into());
+                                                let js = format!("alert('Error: {}');", message.replace('\'', "\\'"));
+                                                let _ = document::eval(&js);
                                             }
                                             _ => {}
                                         }
@@ -333,7 +455,7 @@ pub fn FileManager(hwid: String) -> Element {
                     let mut on_nav = on_navigate.clone();
                     move |p| on_nav(p)
                 },
-                on_upload: move |(name, data)| {
+                on_upload: move |(name, data): (String, Vec<u8>)| {
                     let current_path = path_input();
                     let is_slash = current_path.contains('/');
                     let path = if current_path.ends_with('\\') || current_path.ends_with('/') {
@@ -343,16 +465,40 @@ pub fn FileManager(hwid: String) -> Element {
                     } else {
                         format!("{}\\{}", current_path, name)
                     };
-                    do_dispatch(
-                        auth,
-                        h(),
-                        FileAction::WriteFile {
-                            path,
-                            data,
-                        },
-                        is_loading,
-                        status_msg,
-                    );
+                    if data.len() > 10 * 1024 * 1024 {
+                        upload_file_path.set(path.clone());
+                        upload_data.set(data.clone());
+                        upload_offset.set(0);
+                        
+                        let chunk_size = 4 * 1024 * 1024;
+                        let chunk_data = data[0..chunk_size.min(data.len())].to_vec();
+                        let is_last = chunk_data.len() == data.len();
+                        
+                        status_msg.set(format!("Uploading chunk 1 (0 / {} bytes)...", data.len()));
+                        do_dispatch(
+                            auth,
+                            h(),
+                            FileAction::WriteFileChunk {
+                                path,
+                                offset: 0,
+                                data: chunk_data,
+                                is_last,
+                            },
+                            is_loading,
+                            status_msg,
+                        );
+                    } else {
+                        do_dispatch(
+                            auth,
+                            h(),
+                            FileAction::WriteFile {
+                                path,
+                                data,
+                            },
+                            is_loading,
+                            status_msg,
+                        );
+                    }
                 },
             }
 
@@ -396,16 +542,33 @@ pub fn FileManager(hwid: String) -> Element {
                     do_dispatch(auth, h(), action, is_loading, status_msg);
                 },
                 on_download: move |entry: FileEntry| {
-                    downloading_file.set(Some(entry.clone()));
-                    do_dispatch(
-                        auth,
-                        h(),
-                        FileAction::ReadFile {
-                            path: entry.path,
-                        },
-                        is_loading,
-                        status_msg,
-                    );
+                    download_buffer.set(Vec::new());
+                    if entry.size > 10 * 1024 * 1024 {
+                        downloading_file.set(Some(entry.clone()));
+                        status_msg.set(format!("Downloading chunk 1 (0 / {} bytes)...", entry.size));
+                        do_dispatch(
+                            auth,
+                            h(),
+                            FileAction::ReadFileChunk {
+                                path: entry.path.clone(),
+                                offset: 0,
+                                size: 4 * 1024 * 1024,
+                            },
+                            is_loading,
+                            status_msg,
+                        );
+                    } else {
+                        downloading_file.set(Some(entry.clone()));
+                        do_dispatch(
+                            auth,
+                            h(),
+                            FileAction::ReadFile {
+                                path: entry.path,
+                            },
+                            is_loading,
+                            status_msg,
+                        );
+                    }
                 },
                 on_edit: move |entry: FileEntry| {
                     editing_file.set(Some(entry.clone()));

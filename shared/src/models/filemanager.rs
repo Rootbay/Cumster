@@ -1,5 +1,13 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum FileErrorKind {
+    PermissionDenied,
+    NotFound,
+    AlreadyExists,
+    Unknown,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FileAction {
     ListDir { path: String },
@@ -9,6 +17,8 @@ pub enum FileAction {
     Delete { path: String },
     CreateDir { path: String },
     Rename { from: String, to: String },
+    ReadFileChunk { path: String, offset: u64, size: u32 },
+    WriteFileChunk { path: String, offset: u64, data: Vec<u8>, is_last: bool },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -32,7 +42,17 @@ pub enum FileResponse {
         data: Vec<u8>,
         size: u64,
     },
+    FileChunk {
+        path: String,
+        offset: u64,
+        data: Vec<u8>,
+        total_size: u64,
+    },
     Success {
+        message: String,
+    },
+    DetailedError {
+        error: FileErrorKind,
         message: String,
     },
     Error {
