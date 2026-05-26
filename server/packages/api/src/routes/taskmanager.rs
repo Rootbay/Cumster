@@ -18,7 +18,15 @@ pub async fn taskmanager_action(
     )
     .await?;
 
-    log_activity(&state.db, Some(&hwid), "Task manager request", Some(5));
+    let activity_detail = match &req {
+        TaskManagerRequest::GetProcesses => "Query process list".to_string(),
+        TaskManagerRequest::KillProcess { pid } => format!("Terminate process (PID: {})", pid),
+        TaskManagerRequest::GetPerformance => "Query system performance metrics".to_string(),
+        TaskManagerRequest::GetNetwork => "Query network adapters".to_string(),
+        TaskManagerRequest::GetConnections => "Query active network sockets (netstat)".to_string(),
+    };
+
+    log_activity(&state.db, Some(&hwid), &activity_detail, Some(5));
 
     let message = if dispatched {
         "Task manager request dispatched in real-time"

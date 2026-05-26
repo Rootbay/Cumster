@@ -44,20 +44,8 @@ fn main() {
         }
     }
 
-    println!("cargo:rerun-if-env-changed=C2_SERVER_ADDR");
-    println!("cargo:rerun-if-env-changed=C2_SERVER_NAME");
-    println!("cargo:rerun-if-env-changed=C2_SLEEP_INTERVAL");
-    println!("cargo:rerun-if-env-changed=BEACON_JITTER_PCT");
-
-    let server_addr = std::env::var("C2_SERVER_ADDR").unwrap_or_else(|_| "127.0.0.1:4433".into());
-    let server_name = std::env::var("C2_SERVER_NAME").unwrap_or_else(|_| "localhost".into());
-    let sleep_interval = std::env::var("C2_SLEEP_INTERVAL").unwrap_or_else(|_| "5".into());
-    let jitter_pct = std::env::var("BEACON_JITTER_PCT").unwrap_or_else(|_| "20".into());
-
-    println!("cargo:rustc-env=C2_SERVER_ADDR={server_addr}");
-    println!("cargo:rustc-env=C2_SERVER_NAME={server_name}");
-    println!("cargo:rustc-env=C2_SLEEP_INTERVAL={sleep_interval}");
-    println!("cargo:rustc-env=BEACON_JITTER_PCT={jitter_pct}");
+    // C2 configuration is now patched dynamically into the compiled binary via template patching.
+    // The variables below are only for PE metadata fallback during manual template builds.
 
     // PE metadata — only on Windows targets
     #[cfg(target_os = "windows")]

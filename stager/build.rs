@@ -12,41 +12,7 @@ fn main() {
         println!("cargo:rustc-cfg=stager_debug");
     }
 
-    // Parse STAGER_KEY and write to OUT_DIR
-    let key_str = std::env::var("STAGER_KEY").unwrap_or_else(|_| "0000000000000000000000000000000000000000000000000000000000000000".to_string());
-    
-    // First, try to treat it as a raw 32-byte string if it's exactly 32 characters
-    let key_bytes = if key_str.len() == 32 {
-        key_str.into_bytes()
-    } else if let Ok(bytes) = hex::decode(&key_str) {
-        bytes
-    } else if let Ok(bytes) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &key_str) {
-        bytes
-    } else {
-        key_str.into_bytes()
-    };
-
-    if key_bytes.len() != 32 {
-        panic!("STAGER_KEY must decode to exactly 32 bytes (got {} bytes)", key_bytes.len());
-    }
-
-    let out_dir = std::env::var("OUT_DIR").unwrap();
-    let dest_path = std::path::Path::new(&out_dir).join("key.rs");
-    
-    let mut formatted_key = String::new();
-    for (i, b) in key_bytes.iter().enumerate() {
-        formatted_key.push_str(&format!("0x{:02x}, ", b));
-        if (i + 1) % 8 == 0 {
-            formatted_key.push('\n');
-        }
-    }
-
-    let code = format!(
-        "pub static PAYLOAD_KEY: [u8; 32] = [\n{}];\n",
-        formatted_key
-    );
-
-    std::fs::write(&dest_path, code).unwrap();
+    // Stager keys and settings are now patched dynamically into the compiled binary via template patching.
 
     // Prevent PDB path leaks in release builds
     if std::env::var("PROFILE").unwrap_or_default() == "release" {

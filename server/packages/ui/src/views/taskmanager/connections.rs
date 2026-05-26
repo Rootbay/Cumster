@@ -34,11 +34,11 @@ pub fn ConnectionsTab(connections: Vec<TcpConnectionInfo>, processes: Vec<Proces
             connections
                 .iter()
                 .filter(|conn| {
-                    conn.local_ip.contains(&query)
+                    conn.local_ip.to_string().contains(&query)
                         || conn.local_port.to_string().contains(&query)
-                        || conn.remote_ip.contains(&query)
+                        || conn.remote_ip.to_string().contains(&query)
                         || conn.remote_port.to_string().contains(&query)
-                        || conn.state.to_lowercase().contains(&query)
+                        || conn.state.to_string().to_lowercase().contains(&query)
                         || resolve_process(conn.pid).to_lowercase().contains(&query)
                 })
                 .cloned()
@@ -102,7 +102,8 @@ pub fn ConnectionsTab(connections: Vec<TcpConnectionInfo>, processes: Vec<Proces
                         tbody {
                             for conn in filtered_connections {
                                 {
-                                    let state_upper = conn.state.to_uppercase();
+                                    let state_str = conn.state.to_string();
+                                    let state_upper = state_str.to_uppercase();
                                     let (bg_color, border_color, text_color) = if state_upper.contains("ESTABLISHED") {
                                         ("rgba(16, 185, 129, 0.12)", "rgba(16, 185, 129, 0.35)", "#34d399")
                                     } else if state_upper.contains("LISTEN") {
