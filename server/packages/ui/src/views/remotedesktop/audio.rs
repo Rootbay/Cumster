@@ -141,8 +141,15 @@ ws.binaryType = "arraybuffer";
 
 let nextStartTime = 0;
 
-ws.onmessage = (event) => {{
-    let raw = event.data;
+ws.onmessage = async (event) => {{
+    let compressed = event.data;
+    let ds = new DecompressionStream('deflate');
+    let writer = ds.writable.getWriter();
+    writer.write(compressed);
+    writer.close();
+    let decompressedRes = new Response(ds.readable);
+    let raw = await decompressedRes.arrayBuffer();
+
     let is_f32 = {};
     let channels = {};
     let sampleRate = {};
@@ -165,8 +172,11 @@ ws.onmessage = (event) => {{
     source.buffer = audioBuffer;
     source.connect(audioCtx.destination);
     
-    if (nextStartTime < audioCtx.currentTime) {{
-        nextStartTime = audioCtx.currentTime + 0.05;
+    const jitterCushion = 0.12; // 120ms dynamic jitter buffer to absorb packet arrival jitter
+    const maxDrift = 0.40;      // 400ms max latency threshold before force-resyncing
+    
+    if (nextStartTime < audioCtx.currentTime || nextStartTime > audioCtx.currentTime + maxDrift) {{
+        nextStartTime = audioCtx.currentTime + jitterCushion;
     }}
     source.start(nextStartTime);
     nextStartTime += audioBuffer.duration;

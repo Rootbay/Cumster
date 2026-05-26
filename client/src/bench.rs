@@ -159,6 +159,7 @@ pub async fn handle_benchmark_args(args: &[String]) -> Result<bool> {
         let mut device_name: Option<String> = None;
         let mut duration: u64 = 10;
         let mut use_output = false;
+        let mut dummy_type: Option<String> = None;
 
         let mut i = 1;
         while i < args.len() {
@@ -180,6 +181,12 @@ pub async fn handle_benchmark_args(args: &[String]) -> Result<bool> {
                 "--output-device" | "-out" => {
                     use_output = true;
                 }
+                "--dummy" | "-dum" => {
+                    if i + 1 < args.len() {
+                        dummy_type = Some(args[i + 1].clone());
+                        i += 1;
+                    }
+                }
                 _ => {}
             }
             i += 1;
@@ -189,6 +196,7 @@ pub async fn handle_benchmark_args(args: &[String]) -> Result<bool> {
             device_name,
             duration,
             use_output,
+            dummy_type,
         ) {
             eprintln!("\x1b[1;31mError: Audio benchmark failed: {}\x1b[0m", e);
             std::process::exit(1);

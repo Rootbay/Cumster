@@ -412,17 +412,10 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
                                     } else if response.origin_plugin_id == 6 {
                                         if let Some(ref payload) = response.data {
                                             if let Ok(audio_resp) = bincode::deserialize::<AudioResponse>(payload) {
-                                                match &audio_resp {
+                                                match audio_resp {
                                                     AudioResponse::AudioData { data } => {
-                                                        use std::io::Read;
-                                                        let mut decoder = flate2::read::ZlibDecoder::new(&data[..]);
-                                                        let mut decompressed = Vec::new();
-                                                        if decoder.read_to_end(&mut decompressed).is_ok() {
-                                                            if let Some(tx) = audio_relays.get(&hwid_clone) {
-                                                                let _ = tx.send(decompressed);
-                                                            }
-                                                        } else {
-                                                            tracing::error!("Failed to decompress audio data from {}", hwid_clone);
+                                                        if let Some(tx) = audio_relays.get(&hwid_clone) {
+                                                            let _ = tx.send(data);
                                                         }
                                                         continue; // Don't store audio frames in DB
                                                     }

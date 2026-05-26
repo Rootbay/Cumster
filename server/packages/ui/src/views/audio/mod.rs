@@ -191,101 +191,126 @@ pub fn AudioManager(hwid: String) -> Element {
                                                         
                                                         let nextStartTime = 0;
                                                         
-                                                        ws.onmessage = (event) => {{
-                                                            try {{
-                                                                const raw = event.data;
-                                                                const is_f32 = {is_f32};
-                                                                const channels = {channels};
-                                                                const sampleRate = {sample_rate};
-                                                                
-                                                                const floats = is_f32 ? new Float32Array(raw) : new Int16Array(raw);
-                                                                const numSamples = floats.length / channels;
-                                                                if (numSamples === 0) return;
-                                                                
-                                                                const audioBuffer = audioCtx.createBuffer(channels, numSamples, sampleRate);
-                                                                
-                                                                // Calculate audio amplitude (RMS) for the VU meter
-                                                                let sumSquare = 0;
-                                                                for (let c = 0; c < channels; c++) {{
-                                                                    const channelData = audioBuffer.getChannelData(c);
-                                                                    for (let i = 0; i < numSamples; i++) {{
-                                                                        let val = floats[i * channels + c];
-                                                                        if (!is_f32) {{
-                                                                            val = val / 32768.0; // Normalize Int16 to Float32 [-1.0, 1.0]
-                                                                        }}
-                                                                        channelData[i] = val;
-                                                                        sumSquare += val * val;
-                                                                    }}
-                                                                }}
-                                                                
-                                                                // Calculate volume levels (RMS)
-                                                                const rms = Math.sqrt(sumSquare / floats.length) || 0;
-                                                                // Boost and clamp visual level
-                                                                const volumeLevel = Math.min(100, Math.round(rms * 450));
-                                                                
-                                                                // Direct DOM updates for butter-smooth visual latency
-                                                                const meterBar = document.getElementById("standalone-vu-fill");
-                                                                const meterValue = document.getElementById("standalone-vu-value");
-                                                                const audioPulse = document.getElementById("audio-pulse-ring");
-                                                                
-                                                                if (meterBar) {{
-                                                                    meterBar.style.width = volumeLevel + "%";
-                                                                    // Dynamic coloring based on volume: green -> yellow -> red
-                                                                    if (volumeLevel < 50) {{
-                                                                        meterBar.style.background = "linear-gradient(90deg, #10b981 0%, #34d399 100%)";
-                                                                    }} else if (volumeLevel < 80) {{
-                                                                        meterBar.style.background = "linear-gradient(90deg, #34d399 0%, #f59e0b 100%)";
-                                                                    }} else {{
-                                                                        meterBar.style.background = "linear-gradient(90deg, #f59e0b 0%, #ef4444 100%)";
-                                                                    }}
-                                                                }}
-                                                                if (meterValue) {{
-                                                                    meterValue.textContent = volumeLevel + "%";
-                                                                }}
-                                                                if (audioPulse) {{
-                                                                    // Pulsing scale animation based on input volume
-                                                                    const scale = 1.0 + (rms * 0.8);
-                                                                    audioPulse.style.transform = "scale(" + scale + ")";
-                                                                    audioPulse.style.opacity = Math.min(0.8, 0.15 + (rms * 2)).toString();
-                                                                }}
-                                                                
-                                                                const source = audioCtx.createBufferSource();
-                                                                source.buffer = audioBuffer;
-                                                                source.connect(audioCtx.destination);
-                                                                
-                                                                if (nextStartTime < audioCtx.currentTime) {{
-                                                                    nextStartTime = audioCtx.currentTime + 0.03; // Tiny buffer buffer
-                                                                }}
-                                                                source.start(nextStartTime);
-                                                                nextStartTime += audioBuffer.duration;
-                                                            }} catch (e) {{
-                                                                console.error("[Audio] WS playback error:", e);
-                                                            }}
+                                                        ws.onmessage = async (event) => {{
+                                                             try {{
+                                                                 const compressed = event.data;
+                                                                 const ds = new DecompressionStream('deflate');
+                                                                 const writer = ds.writable.getWriter();
+                                                                 writer.write(compressed);
+                                                                 writer.close();
+                                                                 const decompressedRes = new Response(ds.readable);
+                                                                 const raw = await decompressedRes.arrayBuffer();
+
+                                                                 const is_f32 = {is_f32};
+                                                                 const channels = {channels};
+                                                                 const sampleRate = {sample_rate};
+                                                                 
+                                                                 const floats = is_f32 ? new Float32Array(raw) : new Int16Array(raw);
+                                                                 const numSamples = floats.length / channels;
+                                                                 if (numSamples === 0) return;
+                                                                 
+                                                                 const audioBuffer = audioCtx.createBuffer(channels, numSamples, sampleRate);
+                                                                 
+                                                                 // Calculate audio amplitude (RMS) for the VU meter
+                                                                 let sumSquare = 0;
+                                                                 if (channels === 1 && !is_f32) {{
+                                                                     const channelData = audioBuffer.getChannelData(0);
+                                                                     const len = floats.length;
+                                                                     for (let i = 0; i < len; i++) {{
+                                                                         const val = floats[i] / 32768.0; // Normalize Int16 to Float32 [-1.0, 1.0]
+                                                                         channelData[i] = val;
+                                                                         sumSquare += val * val;
+                                                                     }}
+                                                                 }} else {{
+                                                                     for (let c = 0; c < channels; c++) {{
+                                                                         const channelData = audioBuffer.getChannelData(c);
+                                                                         for (let i = 0; i < numSamples; i++) {{
+                                                                             let val = floats[i * channels + c];
+                                                                             if (!is_f32) {{
+                                                                                 val = val / 32768.0;
+                                                                             }}
+                                                                             channelData[i] = val;
+                                                                             sumSquare += val * val;
+                                                                         }}
+                                                                     }}
+                                                                 }}
+                                                                 
+                                                                 // Calculate volume levels (RMS)
+                                                                 const rms = Math.sqrt(sumSquare / floats.length) || 0;
+                                                                 // Boost and clamp visual level
+                                                                 const volumeLevel = Math.min(100, Math.round(rms * 450));
+                                                                 
+                                                                 // Direct DOM updates for butter-smooth visual latency
+                                                                 const meterBar = document.getElementById("standalone-vu-fill");
+                                                                 const meterValue = document.getElementById("standalone-vu-value");
+                                                                 const audioPulse = document.getElementById("audio-pulse-ring");
+                                                                 
+                                                                 if (meterBar) {{
+                                                                     meterBar.style.width = volumeLevel + "%";
+                                                                     // Dynamic coloring based on volume: green -> yellow -> red
+                                                                     if (volumeLevel < 50) {{
+                                                                         meterBar.style.background = "linear-gradient(90deg, #10b981 0%, #34d399 100%)";
+                                                                     }} else if (volumeLevel < 80) {{
+                                                                         meterBar.style.background = "linear-gradient(90deg, #34d399 0%, #f59e0b 100%)";
+                                                                     }} else {{
+                                                                         meterBar.style.background = "linear-gradient(90deg, #f59e0b 0%, #ef4444 100%)";
+                                                                     }}
+                                                                 }}
+                                                                 if (meterValue) {{
+                                                                     meterValue.textContent = volumeLevel + "%";
+                                                                 }}
+                                                                 if (audioPulse) {{
+                                                                     // Pulsing scale animation based on input volume
+                                                                     const scale = 1.0 + (rms * 0.8);
+                                                                     audioPulse.style.transform = "scale(" + scale + ")";
+                                                                     audioPulse.style.opacity = Math.min(0.8, 0.15 + (rms * 2)).toString();
+                                                                 }}
+                                                                 
+                                                                 const source = audioCtx.createBufferSource();
+                                                                 source.buffer = audioBuffer;
+                                                                 source.connect(audioCtx.destination);
+                                                                 
+                                                                 // Explicitly disconnect the source node when finished playing to reduce memory leaks and GC pressure
+                                                                 source.onended = () => {{
+                                                                     source.disconnect();
+                                                                 }};
+                                                                 
+                                                                 const jitterCushion = 0.12; // 120ms dynamic jitter buffer to absorb packet arrival jitter
+                                                                 const maxDrift = 0.40;      // 400ms max latency threshold before force-resyncing
+                                                                 
+                                                                 if (nextStartTime < audioCtx.currentTime || nextStartTime > audioCtx.currentTime + maxDrift) {{
+                                                                     nextStartTime = audioCtx.currentTime + jitterCushion;
+                                                                 }}
+                                                                 source.start(nextStartTime);
+                                                                 nextStartTime += audioBuffer.duration;
+                                                             }} catch (e) {{
+                                                                 console.error("[Audio] WS playback error:", e);
+                                                             }}
                                                         }};
                                                         
                                                         ws.onclose = () => {{
-                                                            console.log("[Audio] Stream WebSocket disconnected");
+                                                             console.log("[Audio] Stream WebSocket disconnected");
                                                         }};
                                                         
                                                         window.__standaloneAudioCleanup = () => {{
-                                                            try {{
-                                                                ws.close();
-                                                                if (audioCtx && audioCtx.state !== 'closed') {{
-                                                                    audioCtx.close();
-                                                                }}
-                                                            }} catch (e) {{}}
-                                                            window.__standaloneAudioCleanup = null;
-                                                            
-                                                            // Reset VU meter DOM
-                                                            const meterBar = document.getElementById("standalone-vu-fill");
-                                                            const meterValue = document.getElementById("standalone-vu-value");
-                                                            const audioPulse = document.getElementById("audio-pulse-ring");
-                                                            if (meterBar) meterBar.style.width = "0%";
-                                                            if (meterValue) meterValue.textContent = "0%";
-                                                            if (audioPulse) {{
-                                                                audioPulse.style.transform = "scale(1)";
-                                                                audioPulse.style.opacity = "0";
-                                                            }}
+                                                             try {{
+                                                                 ws.close();
+                                                                 if (audioCtx && audioCtx.state !== 'closed') {{
+                                                                     audioCtx.close();
+                                                                 }}
+                                                             }} catch (e) {{}}
+                                                             window.__standaloneAudioCleanup = null;
+                                                             
+                                                             // Reset VU meter DOM
+                                                             const meterBar = document.getElementById("standalone-vu-fill");
+                                                             const meterValue = document.getElementById("standalone-vu-value");
+                                                             const audioPulse = document.getElementById("audio-pulse-ring");
+                                                             if (meterBar) meterBar.style.width = "0%";
+                                                             if (meterValue) meterValue.textContent = "0%";
+                                                             if (audioPulse) {{
+                                                                 audioPulse.style.transform = "scale(1)";
+                                                                 audioPulse.style.opacity = "0";
+                                                             }}
                                                         }};
                                                         "#,
                                                         sample_rate = sample_rate,
