@@ -59,6 +59,8 @@ pub enum RemoteDesktopAction {
 pub struct MonitorInfo {
     pub id: u8,
     pub name: String,
+    pub left: i32,
+    pub top: i32,
     pub width: u16,
     pub height: u16,
     pub is_primary: bool,

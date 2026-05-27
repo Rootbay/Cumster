@@ -64,6 +64,8 @@ impl<T> SafeWinResult<T> for Result<T, windows::core::Error> {
 }
 
 pub struct DxgiCapture {
+    pub left: i32,
+    pub top: i32,
     _device: ID3D11Device,
     context: ID3D11DeviceContext,
     video_context: ID3D11VideoContext,
@@ -108,6 +110,8 @@ impl DxgiCapture {
             height,
             physical_width,
             physical_height,
+            left,
+            top,
         ) = Self::init_dxgi(monitor_index, target_width, target_height)?;
 
         tracing::info!(
@@ -117,6 +121,8 @@ impl DxgiCapture {
         );
 
         Ok(Self {
+            left,
+            top,
             _device: device,
             context,
             video_context,
@@ -163,6 +169,8 @@ impl DxgiCapture {
         u32,
         u32,
         u32,
+        i32,
+        i32,
     )> {
         unsafe {
             let factory: IDXGIFactory1 = CreateDXGIFactory1().safe_err()?;
@@ -215,6 +223,11 @@ impl DxgiCapture {
             duplication.GetDesc(&raw mut desc);
             let physical_width = desc.ModeDesc.Width;
             let physical_height = desc.ModeDesc.Height;
+
+            let mut desc_out = DXGI_OUTPUT_DESC::default();
+            let _ = output.GetDesc(&raw mut desc_out);
+            let left = desc_out.DesktopCoordinates.left;
+            let top = desc_out.DesktopCoordinates.top;
 
             let resolved_width = if target_width == 0 { physical_width } else { target_width } & !1;
             let resolved_height = if target_height == 0 { physical_height } else { target_height } & !1;
@@ -357,6 +370,8 @@ impl DxgiCapture {
                 resolved_height,
                 physical_width,
                 physical_height,
+                left,
+                top,
             ))
         }
     }
@@ -385,10 +400,14 @@ impl DxgiCapture {
             height,
             physical_width,
             physical_height,
+            left,
+            top,
         ) = Self::init_dxgi(self.monitor_index, self.target_width, self.target_height)?;
         
         // 3. Assign new COM resources, dropping old ones in exact dependency order:
         //    (Views -> Textures -> Processors/Output -> Contexts -> Device)
+        self.left = left;
+        self.top = top;
         self.vp_input_view = vp_input_view;
         self.vp_output_view = vp_output_view;
         self.decoder_tex = decoder_tex;
@@ -416,6 +435,14 @@ impl DxgiCapture {
     #[must_use]
     pub fn height(&self) -> u32 {
         self.height
+    }
+    #[must_use]
+    pub fn physical_width(&self) -> u32 {
+        self.physical_width
+    }
+    #[must_use]
+    pub fn physical_height(&self) -> u32 {
+        self.physical_height
     }
 
     pub fn capture_frame(
@@ -782,6 +809,8 @@ pub fn enumerate_monitors() -> Result<Vec<shared::models::remotedesktop::Monitor
                         monitors.push(shared::models::remotedesktop::MonitorInfo {
                             id: global_idx,
                             name,
+                            left: desc.DesktopCoordinates.left,
+                            top: desc.DesktopCoordinates.top,
                             width,
                             height,
                             is_primary,
