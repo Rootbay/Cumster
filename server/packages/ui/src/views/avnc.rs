@@ -62,43 +62,6 @@ pub fn Avnc(hwid: String) -> Element {
                         h = parsed_h;
                     }
                 }
-                
-                // Auto-resume last opened app!
-                is_loading.set(true);
-                error_msg.set(None);
-                let api_url = AuthState::api_url();
-                if let Some(client) = auth.api_client() {
-                    let action = RemoteDesktopAction::StartAvnc {
-                        fps: 60, // Max 60 FPS
-                        quality: quality(),
-                        width: w,
-                        height: h,
-                        app_path: saved_app,
-                        window_title: String::new(), // Filter removed
-                    };
-                    match client
-                        .post(format!("{}/api/clients/{}/avnc", api_url, hwid))
-                        .json(&action)
-                        .send()
-                        .await
-                    {
-                        Ok(resp) if resp.status().is_success() => {
-                            crate::sleep(std::time::Duration::from_millis(500)).await;
-                            is_connected.set(true);
-                            is_loading.set(false);
-                        }
-                        Ok(resp) => {
-                            error_msg.set(Some(format!("Auto-launch failed: HTTP {}", resp.status())));
-                            is_loading.set(false);
-                        }
-                        Err(e) => {
-                            error_msg.set(Some(format!("Auto-launch network error: {}", e)));
-                            is_loading.set(false);
-                        }
-                    }
-                } else {
-                    is_loading.set(false);
-                }
             }
         });
     });

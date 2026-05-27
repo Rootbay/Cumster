@@ -88,6 +88,7 @@ pub fn parse_command_line(cmdline: &str) -> (String, Vec<String>) {
         let argv = CommandLineToArgvW(PCWSTR(cmdline_utf16.as_ptr()), &mut argc);
         if !argv.is_null() && argc > 0 {
             let argv_slice = std::slice::from_raw_parts(argv, argc as usize);
+            let mut raw_args = Vec::new();
             for i in 0..argc {
                 let arg_ptr = argv_slice[i as usize];
                 if !arg_ptr.is_null() {
@@ -95,14 +96,34 @@ pub fn parse_command_line(cmdline: &str) -> (String, Vec<String>) {
                     while *arg_ptr.0.add(len) != 0 { len += 1; }
                     let slice = std::slice::from_raw_parts(arg_ptr.0, len);
                     let arg_str = OsString::from_wide(slice).to_string_lossy().into_owned();
-                    if i == 0 {
-                        program = arg_str;
-                    } else {
-                        args.push(arg_str);
-                    }
+                    raw_args.push(arg_str);
                 }
             }
             let _ = LocalFree(windows::Win32::Foundation::HLOCAL(argv as _));
+
+            if raw_args.is_empty() {
+                program = cmdline.to_string();
+            } else {
+                let mut path_candidate = raw_args[0].clone();
+                let mut found_idx = 0;
+                
+                if !cmdline.starts_with('"') && !std::path::Path::new(&path_candidate).exists() {
+                    let mut current_build = raw_args[0].clone();
+                    for i in 1..raw_args.len() {
+                        current_build = format!("{} {}", current_build, raw_args[i]);
+                        if std::path::Path::new(&current_build).exists() {
+                            path_candidate = current_build.clone();
+                            found_idx = i;
+                            break;
+                        }
+                    }
+                }
+                
+                program = path_candidate;
+                for i in (found_idx + 1)..raw_args.len() {
+                    args.push(raw_args[i].clone());
+                }
+            }
         } else {
             program = cmdline.to_string();
         }

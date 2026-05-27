@@ -12,59 +12,63 @@ pub struct HostInterface {
     pub log_info: extern "C" fn(state: *mut c_void, msg: *const c_char),
     pub register_message_handler:
         extern "C" fn(state: *mut c_void, plugin_id: u16, handler: MessageHandler),
+    pub is_shutdown_requested: extern "C" fn(state: *mut c_void) -> bool,
 }
 
 const PLUGIN_ID: u16 = 100;
-static mut GLOBAL_INTERFACE: *const HostInterface = std::ptr::null();
+static GLOBAL_INTERFACE: std::sync::atomic::AtomicPtr<HostInterface> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
 
 /// This handler is called by the Rust host when a QUIC message is received for `PLUGIN_ID`.
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn handle_message(_action_id: u16, payload: *const u8, payload_len: usize) {
-    let iface = unsafe {
-        if GLOBAL_INTERFACE.is_null() {
+    let _ = std::panic::catch_unwind(|| {
+        let ptr = GLOBAL_INTERFACE.load(std::sync::atomic::Ordering::Relaxed);
+        let iface = unsafe {
+            if ptr.is_null() {
+                return;
+            }
+            &*ptr
+        };
+
+        let log = |msg: &str| {
+            if let Ok(c_str) = std::ffi::CString::new(msg) {
+                (iface.log_info)(iface.state, c_str.as_ptr());
+            }
+        };
+
+        if payload.is_null() || payload_len == 0 {
+            log("Template plugin received empty payload.");
             return;
         }
-        &*GLOBAL_INTERFACE
-    };
 
-    let log = |msg: &str| {
-        if let Ok(c_str) = std::ffi::CString::new(msg) {
-            (iface.log_info)(iface.state, c_str.as_ptr());
-        }
-    };
+        let payload_slice = unsafe { std::slice::from_raw_parts(payload, payload_len) };
 
-    if payload.is_null() || payload_len == 0 {
-        log("Template plugin received empty payload.");
-        return;
-    }
-
-    let payload_slice = unsafe { std::slice::from_raw_parts(payload, payload_len) };
-
-    match bincode::deserialize::<TemplateAction>(payload_slice) {
-        Ok(action) => {
-            let response = match action {
-                TemplateAction::Echo { text } => {
-                    log(&format!("Received Echo action: {text}"));
-                    TemplateResponse::Echoed {
-                        text: format!("{text} [echoed from dynamic plugin]"),
+        match serde_json::from_slice::<TemplateAction>(payload_slice) {
+            Ok(action) => {
+                let response = match action {
+                    TemplateAction::Echo { text } => {
+                        log(&format!("Received Echo action: {text}"));
+                        TemplateResponse::Echoed {
+                            text: format!("{text} [echoed from dynamic plugin]"),
+                        }
                     }
-                }
-                TemplateAction::Ping => {
-                    log("Received Ping action.");
-                    TemplateResponse::Pong
-                }
-            };
+                    TemplateAction::Ping => {
+                        log("Received Ping action.");
+                        TemplateResponse::Pong
+                    }
+                };
 
-            if let Ok(encoded) = bincode::serialize(&response) {
-                (iface.send_response)(iface.state, PLUGIN_ID, encoded.as_ptr(), encoded.len());
-            } else {
-                log("Failed to serialize response.");
+                if let Ok(encoded) = serde_json::to_vec(&response) {
+                    (iface.send_response)(iface.state, PLUGIN_ID, encoded.as_ptr(), encoded.len());
+                } else {
+                    log("Failed to serialize response.");
+                }
+            }
+            Err(e) => {
+                log(&format!("Failed to deserialize action: {e}"));
             }
         }
-        Err(e) => {
-            log(&format!("Failed to deserialize action: {e}"));
-        }
-    }
+    });
 }
 
 /// The actual thread entry point executed by `CreateThread`
@@ -72,32 +76,40 @@ pub extern "C" fn handle_message(_action_id: u16, payload: *const u8, payload_le
 /// `interface_ptr` must be a valid pointer to a `HostInterface`.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn plugin_main(interface_ptr: *mut c_void) -> u32 {
-    if interface_ptr.is_null() {
-        return 1;
-    }
-
-    let iface = unsafe { &*(interface_ptr as *const HostInterface) };
-    unsafe {
-        GLOBAL_INTERFACE = iface;
-    }
-
-    let log = |msg: &str| {
-        if let Ok(c_str) = std::ffi::CString::new(msg) {
-            (iface.log_info)(iface.state, c_str.as_ptr());
+    let result = std::panic::catch_unwind(|| {
+        if interface_ptr.is_null() {
+            return 1;
         }
-    };
 
-    log("Template dynamic plugin thread started!");
+        let iface = unsafe { &*(interface_ptr as *const HostInterface) };
+        GLOBAL_INTERFACE.store(interface_ptr as *mut HostInterface, std::sync::atomic::Ordering::Relaxed);
 
-    // Register the message handler with the host so we can receive commands
-    (iface.register_message_handler)(iface.state, PLUGIN_ID, handle_message);
+        let log = |msg: &str| {
+            if let Ok(c_str) = std::ffi::CString::new(msg) {
+                (iface.log_info)(iface.state, c_str.as_ptr());
+            }
+        };
 
-    log("Message handler registered successfully. Thread going to sleep...");
+        log("Template dynamic plugin thread started!");
 
-    // Keep the thread alive so memory is not lost and callbacks are valid
-    loop {
-        std::thread::sleep(std::time::Duration::from_mins(1));
-    }
+        // Register the message handler with the host so we can receive commands
+        (iface.register_message_handler)(iface.state, PLUGIN_ID, handle_message);
+
+        log("Message handler registered successfully. Waiting for shutdown signal...");
+
+        // Keep the thread alive so memory is not lost, but check for shutdown
+        loop {
+            if (iface.is_shutdown_requested)(iface.state) {
+                log("Shutdown signal received. Exiting thread cleanly.");
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        
+        0
+    });
+
+    result.unwrap_or(2)
 }
 
 // For compatibility with DLL loading (sRDI)

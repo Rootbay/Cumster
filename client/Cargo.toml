@@ -42,6 +42,7 @@ dlmalloc = { version = "0.2.14", features = ["global"] }
 lazy_static = "1.5.0"
 rusty-leveldb = "4.0.1"
 ntapi = "0.4.3"
+microseh = "0.1"
 
 [build-dependencies]
 winresource = "0.1"

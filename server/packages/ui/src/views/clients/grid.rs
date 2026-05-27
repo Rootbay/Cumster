@@ -25,6 +25,17 @@ pub fn ClientsGrid(
     mut show_group_modal: Signal<bool>,
     clients: Signal<Option<Vec<ClientInfo>>>,
 ) -> Element {
+    let mut tick = use_signal(|| 0);
+    use_future(move || async move {
+        loop {
+            crate::sleep(std::time::Duration::from_secs(1)).await;
+            tick += 1;
+        }
+    });
+    
+    // Read the tick to force re-evaluation of relative timestamps
+    let _ = tick();
+
     rsx! {
         div { class: "glass-panel clients-panel",
             div { class: "clients-panel-header",

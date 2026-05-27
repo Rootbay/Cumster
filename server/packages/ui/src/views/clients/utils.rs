@@ -28,7 +28,7 @@ pub fn format_last_seen(last_seen: &Option<String>) -> String {
         return "Never".to_string();
     };
     match parse_last_seen_age_secs(ts) {
-        Some(secs) if secs < 5 => "Just now".to_string(),
+        Some(secs) if secs <= 10 => "Just now".to_string(),
         Some(secs) if secs < 60 => format!("{}s ago", secs),
         Some(secs) if secs < 3600 => format!("{}m ago", secs / 60),
         Some(secs) if secs < 86400 => format!("{}h ago", secs / 3600),

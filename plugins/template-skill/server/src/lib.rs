@@ -32,7 +32,7 @@ impl ServerPlugin for TemplateServerPlugin {
         // Here we could deserialize if it's a specific message from the client.
         // For the template, we'll assume the payload is a TemplateResponse.
         
-        match bincode::deserialize::<TemplateResponse>(payload) {
+        match serde_json::from_slice::<TemplateResponse>(payload) {
             Ok(response) => {
                 tracing::info!("[Client {}] Template Response: {:?}", client_id, response);
                 // In a real application, you'd route this back to the UI or database.

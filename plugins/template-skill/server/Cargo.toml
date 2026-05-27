@@ -8,5 +8,5 @@ template-skill-shared = { path = "../shared" }
 shared = { path = "../../../shared" }
 async-trait = "0.1"
 anyhow = "1.0"
-bincode = "1.3"
+serde_json = "1.0"
 tracing = "0.1"
