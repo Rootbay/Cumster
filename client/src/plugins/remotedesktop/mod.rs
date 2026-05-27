@@ -33,6 +33,10 @@ pub struct RemoteDesktopState {
     pub cursor_x: std::sync::atomic::AtomicU32,
     pub cursor_y: std::sync::atomic::AtomicU32,
     pub cursor_visible: AtomicBool,
+    pub monitor_left: std::sync::atomic::AtomicI32,
+    pub monitor_top: std::sync::atomic::AtomicI32,
+    pub monitor_width: std::sync::atomic::AtomicI32,
+    pub monitor_height: std::sync::atomic::AtomicI32,
 }
 
 pub struct RemoteDesktopPlugin {
@@ -59,6 +63,10 @@ impl RemoteDesktopPlugin {
                 cursor_x: std::sync::atomic::AtomicU32::new(0),
                 cursor_y: std::sync::atomic::AtomicU32::new(0),
                 cursor_visible: AtomicBool::new(false),
+                monitor_left: std::sync::atomic::AtomicI32::new(0),
+                monitor_top: std::sync::atomic::AtomicI32::new(0),
+                monitor_width: std::sync::atomic::AtomicI32::new(0),
+                monitor_height: std::sync::atomic::AtomicI32::new(0),
             }),
             response_tx,
             streaming_active,
@@ -206,7 +214,11 @@ impl Plugin for RemoteDesktopPlugin {
                         self.state.cursor_y.store((y * 65536.0) as u32, Ordering::Release);
                         self.state.cursor_visible.store(true, Ordering::Release);
                     }
-                    inject_mouse_input(x, y, button, action, hwnd);
+                    let m_left = self.state.monitor_left.load(Ordering::Relaxed);
+                    let m_top = self.state.monitor_top.load(Ordering::Relaxed);
+                    let m_width = self.state.monitor_width.load(Ordering::Relaxed);
+                    let m_height = self.state.monitor_height.load(Ordering::Relaxed);
+                    inject_mouse_input(x, y, button, action, hwnd, m_left, m_top, m_width, m_height);
                 }
                 Ok(None)
             }

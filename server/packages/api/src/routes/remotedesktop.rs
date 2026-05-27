@@ -150,7 +150,7 @@ async fn rd_ws_handler(
                 match msg_res {
                     Some(Ok(Message::Text(t))) => {
                         if let Ok(action) = serde_json::from_str::<shared::models::remotedesktop::RemoteDesktopAction>(&t) {
-                            if let Some(ref tx) = input_tx {
+                            if let Some(tx) = input_relays.get(&hwid).map(|r| r.clone()) {
                                 if let Ok(payload) = bincode::serialize(&action) {
                                     let msg = shared::protocol::command::PluginMessage {
                                         plugin_id: shared::protocol::command::PLUGIN_REMOTE_DESKTOP,
@@ -162,6 +162,8 @@ async fn rd_ws_handler(
                                     }
                                 }
                             }
+                        } else {
+                            tracing::warn!("Server received RD action but failed to parse: {}", t);
                         }
                     }
                     Some(Err(_)) | None => break,

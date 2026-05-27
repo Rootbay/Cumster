@@ -120,8 +120,9 @@ pub fn capture_loop(
     let mut physical_w_i32 = 0;
     let mut physical_h_i32 = 0;
 
-    if !is_avnc
-        && let Ok(monitors) = crate::plugins::dxgi_capture::enumerate_monitors() {
+    if !is_avnc {
+        let mut populated_state = false;
+        if let Ok(monitors) = crate::plugins::dxgi_capture::enumerate_monitors() {
             let selected_monitor = monitors.iter().find(|m| m.id == monitor_index);
             if selected_monitor.is_none() && !monitors.is_empty() {
                 tracing::warn!("Selected monitor #{} not found, defaulting to monitor #0", monitor_index);
@@ -130,8 +131,26 @@ pub fn capture_loop(
             if let Some(m) = monitors.iter().find(|m| m.id == selected_idx) {
                 physical_w_i32 = i32::from(m.width);
                 physical_h_i32 = i32::from(m.height);
+                state.monitor_left.store(m.left, Ordering::Relaxed);
+                state.monitor_top.store(m.top, Ordering::Relaxed);
+                state.monitor_width.store(i32::from(m.width), Ordering::Relaxed);
+                state.monitor_height.store(i32::from(m.height), Ordering::Relaxed);
+                populated_state = true;
             }
         }
+        if !populated_state {
+            let rects = get_gdi_monitor_rects();
+            let safe_idx = if (selected_idx as usize) < rects.len() { selected_idx as usize } else { 0 };
+            if let Some(rect) = rects.get(safe_idx) {
+                physical_w_i32 = rect.width;
+                physical_h_i32 = rect.height;
+                state.monitor_left.store(rect.left, Ordering::Relaxed);
+                state.monitor_top.store(rect.top, Ordering::Relaxed);
+                state.monitor_width.store(rect.width, Ordering::Relaxed);
+                state.monitor_height.store(rect.height, Ordering::Relaxed);
+            }
+        }
+    }
 
     if physical_w_i32 == 0 || physical_h_i32 == 0 {
         let (vw, vh) = get_screen_dimensions();
@@ -177,6 +196,10 @@ pub fn capture_loop(
             physical_h = dxgi.height() & !1;
             screen_w = dxgi.width() as i32;
             screen_h = dxgi.height() as i32;
+            state.monitor_left.store(dxgi.left, Ordering::Relaxed);
+            state.monitor_top.store(dxgi.top, Ordering::Relaxed);
+            state.monitor_width.store(dxgi.physical_width() as i32, Ordering::Relaxed);
+            state.monitor_height.store(dxgi.physical_height() as i32, Ordering::Relaxed);
             tracing::info!(
                 "Using DXGI Desktop Duplication capture (GPU-accelerated), target dimensions: {}x{}",
                 screen_w,

@@ -445,7 +445,8 @@ pub fn Toolbar(
                                                             .send()
                                                             .await;
                                                     }
-                                                    let _ = document::eval("if (window.__rdCleanup) window.__rdCleanup();").await;
+                                                    let ns = "rd";
+                                                    let _ = document::eval(&format!("if (window['__{}Cleanup']) window['__{}Cleanup']();", ns, ns)).await;
                                                 });
                                             } else {
                                                 spawn(async move {
@@ -457,7 +458,8 @@ pub fn Toolbar(
                                                             .send()
                                                             .await;
                                                     }
-                                                    let _ = document::eval("if (window.__rdCleanup) window.__rdCleanup();").await;
+                                                    let ns = "rd";
+                                                    let _ = document::eval(&format!("if (window['__{}Cleanup']) window['__{}Cleanup']();", ns, ns)).await;
                                                     crate::sleep(std::time::Duration::from_millis(500)).await;
                                                     let api_url = AuthState::api_url();
                                                     if let Some(client) = auth.api_client() {
@@ -514,7 +516,8 @@ pub fn Toolbar(
                                                                 .send()
                                                                 .await;
                                                         }
-                                                        let _ = document::eval("if (window.__rdCleanup) window.__rdCleanup();").await;
+                                                        let ns = "rd";
+                                                    let _ = document::eval(&format!("if (window['__{}Cleanup']) window['__{}Cleanup']();", ns, ns)).await;
                                                     });
                                                 } else {
                                                     spawn(async move {
@@ -526,7 +529,8 @@ pub fn Toolbar(
                                                                 .send()
                                                                 .await;
                                                         }
-                                                        let _ = document::eval("if (window.__rdCleanup) window.__rdCleanup();").await;
+                                                        let ns = "rd";
+                                                    let _ = document::eval(&format!("if (window['__{}Cleanup']) window['__{}Cleanup']();", ns, ns)).await;
                                                         crate::sleep(std::time::Duration::from_millis(500)).await;
                                                         let api_url = AuthState::api_url();
                                                         if let Some(client) = auth.api_client() {

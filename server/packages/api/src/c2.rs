@@ -227,6 +227,12 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
 
             state.active_clients.insert(hwid.clone(), std::time::Instant::now());
 
+            // Update the database last_seen timestamp so the UI knows the client is online
+            let _ = sqlx::query("UPDATE clients SET last_seen = CURRENT_TIMESTAMP WHERE hwid = ?")
+                .bind(&hwid)
+                .execute(&state.db)
+                .await;
+
             // Only check newly observed windows during heartbeats to avoid spamming the database
             let mut titles_to_check = Vec::new();
             if let Some(ref recents) = hb.recent_windows {

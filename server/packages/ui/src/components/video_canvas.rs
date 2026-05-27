@@ -149,8 +149,7 @@ pub fn VideoCanvas(
                                     return map[key] || 0;
                                 }};
 
-                                window['__'+ns+'MouseInputEnabled'] = true;
-                                window['__'+ns+'KeyboardInputEnabled'] = true;
+
 
                                 const sendInput = (actionObj) => {{
                                     const ws = window['__'+ns+'EventSource'];
@@ -172,8 +171,8 @@ pub fn VideoCanvas(
                                     const offset_x = (rect_w - actual_w) / 2.0;
                                     const offset_y = (rect_h - actual_h) / 2.0;
 
-                                    let rel_x = (e.pageX - (rect.x + window.scrollX) - offset_x) / actual_w;
-                                    let rel_y = (e.pageY - (rect.y + window.scrollY) - offset_y) / actual_h;
+                                    let rel_x = (e.clientX - rect.left - offset_x) / actual_w;
+                                    let rel_y = (e.clientY - rect.top - offset_y) / actual_h;
 
                                     rel_x = Math.max(0.0, Math.min(1.0, rel_x));
                                     rel_y = Math.max(0.0, Math.min(1.0, rel_y));
@@ -284,14 +283,29 @@ pub fn VideoCanvas(
                                     }}
                                 }};
 
-                                canvas.addEventListener('mousedown', onMouseDown);
-                                canvas.addEventListener('mouseup', onMouseUp);
-                                canvas.addEventListener('mousemove', onMouseMove);
-                                canvas.addEventListener('contextmenu', onContextMenu);
-                                canvas.addEventListener('wheel', onWheel);
-                                canvas.addEventListener('keydown', onKeyDown);
-                                canvas.addEventListener('keyup', onKeyUp);
-                            }}
+                            // Cleanup previous listeners if they exist
+                            if (window['__'+ns+'onMouseUp']) document.removeEventListener('mouseup', window['__'+ns+'onMouseUp']);
+                            if (window['__'+ns+'onMouseMove']) document.removeEventListener('mousemove', window['__'+ns+'onMouseMove']);
+                            if (window['__'+ns+'onKeyDown']) document.removeEventListener('keydown', window['__'+ns+'onKeyDown']);
+                            if (window['__'+ns+'onKeyUp']) document.removeEventListener('keyup', window['__'+ns+'onKeyUp']);
+                            if (window['__'+ns+'onPointerLockMove']) document.removeEventListener('mousemove', window['__'+ns+'onPointerLockMove']);
+
+                            window['__'+ns+'onMouseUp'] = onMouseUp;
+                            window['__'+ns+'onMouseMove'] = onMouseMove;
+                            window['__'+ns+'onKeyDown'] = onKeyDown;
+                            window['__'+ns+'onKeyUp'] = onKeyUp;
+                            window['__'+ns+'onPointerLockMove'] = onPointerLockMove;
+
+                            // For canvas events, we can safely use properties to prevent duplicates
+                            canvas.onmousedown = onMouseDown;
+                            canvas.oncontextmenu = onContextMenu;
+                            canvas.onwheel = onWheel;
+
+                            document.addEventListener('mouseup', onMouseUp);
+                            document.addEventListener('mousemove', onMouseMove);
+                            document.addEventListener('keydown', onKeyDown);
+                            document.addEventListener('keyup', onKeyUp);
+                            document.addEventListener('mousemove', onPointerLockMove);}}
 
                             // Cleanup function
                             window['__'+ns+'Cleanup'] = function() {{

@@ -42,6 +42,26 @@ pub fn RemoteDesktop(
                     .send()
                     .await;
                 
+                // Automatically start streaming the primary display on mount with a safe scaled resolution
+                // to prevent massive native 4K streams from congesting the WebSocket on first load.
+                let mut is_conn = is_connected;
+                
+                // Give EnumerateMonitors time to finish its DXGI initialization to prevent DXGI_ERROR_ACCESS_DENIED race condition
+                crate::sleep(std::time::Duration::from_millis(500)).await;
+                
+                let start_action = RemoteDesktopAction::StartCapture {
+                    fps: 30,
+                    quality: 23,
+                    width: 0, // Match the dropdown behavior
+                    height: 0, // Match the dropdown behavior
+                    monitor_index: 0,
+                };
+                if let Ok(resp) = client.post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid)).json(&start_action).send().await {
+                    if resp.status().is_success() {
+                        is_conn.set(true);
+                    }
+                }
+                
                 // Poll for results
                 for _ in 0..15 {
                     crate::sleep(std::time::Duration::from_secs(1)).await;

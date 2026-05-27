@@ -1,7 +1,7 @@
 use shared::models::remotedesktop::{KeyAction, MouseAction, MouseButton};
 
 #[cfg(windows)]
-pub fn inject_mouse_input(x: f32, y: f32, _button: MouseButton, action: MouseAction, target_hwnd_val: usize) {
+pub fn inject_mouse_input(x: f32, y: f32, _button: MouseButton, action: MouseAction, target_hwnd_val: usize, monitor_left: i32, monitor_top: i32, monitor_width: i32, monitor_height: i32) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
         MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
@@ -107,8 +107,27 @@ pub fn inject_mouse_input(x: f32, y: f32, _button: MouseButton, action: MouseAct
             return;
         } else {
             // Full desktop mapping
-            out_dx = (x.clamp(0.0, 1.0) * 65535.0) as i32;
-            out_dy = (y.clamp(0.0, 1.0) * 65535.0) as i32;
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetSystemMetrics, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN
+            };
+            let v_left = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+            let v_top = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
+            let v_width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
+            let v_height = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
+
+            let mut abs_x = monitor_left + (x * monitor_width as f32) as i32;
+            let mut abs_y = monitor_top + (y * monitor_height as f32) as i32;
+            if monitor_width == 0 || monitor_height == 0 {
+                // Fallback if dimensions aren't loaded yet
+                abs_x = (x * v_width as f32) as i32;
+                abs_y = (y * v_height as f32) as i32;
+            }
+
+            let norm_x = (abs_x - v_left) as f32 / v_width as f32;
+            let norm_y = (abs_y - v_top) as f32 / v_height as f32;
+
+            out_dx = (norm_x.clamp(0.0, 1.0) * 65535.0) as i32;
+            out_dy = (norm_y.clamp(0.0, 1.0) * 65535.0) as i32;
             flags |= MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE | MOUSEEVENTF_VIRTUALDESK;
         }
     }
