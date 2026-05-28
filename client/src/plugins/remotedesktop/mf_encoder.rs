@@ -70,7 +70,7 @@ pub enum MfEncoder {
         frame_count: u64,
     },
     OpenH264 {
-        encoder: openh264::encoder::Encoder,
+        encoder: Box<openh264::encoder::Encoder>,
         width: u32,
         height: u32,
         fps: u32,
@@ -323,7 +323,7 @@ impl MfEncoder {
             
             tracing::info!("Successfully initialized software OpenH264 CPU encoder fallback.");
             Ok(Self::OpenH264 {
-                encoder,
+                encoder: Box::new(encoder),
                 width,
                 height,
                 fps,

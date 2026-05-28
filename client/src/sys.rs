@@ -165,7 +165,7 @@ pub fn gather_info() -> ClientInfo {
         .map_or(0, |d| d.as_secs())
         .saturating_sub(uptime);
 
-    let is_admin = is_elevated::is_elevated();
+    let is_admin = is_elevated();
     let active_window = get_active_window_title();
     let domain = std::env::var("USERDOMAIN").unwrap_or_else(|_| "Unknown".to_string());
     let arch = std::env::consts::ARCH.to_string();
@@ -343,4 +343,30 @@ fn get_active_window_title() -> Option<String> {
             None
         }
     }
+}
+
+fn is_elevated() -> bool {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+
+    unsafe {
+        let mut token: HANDLE = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_ok() {
+            let mut elevation = TOKEN_ELEVATION::default();
+            let mut size = 0u32;
+            let res = GetTokenInformation(
+                token,
+                TokenElevation,
+                Some(&mut elevation as *mut _ as *mut _),
+                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                &mut size,
+            );
+            let _ = CloseHandle(token);
+            if res.is_ok() {
+                return elevation.TokenIsElevated != 0;
+            }
+        }
+    }
+    false
 }

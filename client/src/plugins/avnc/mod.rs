@@ -79,7 +79,7 @@ pub fn parse_command_line(cmdline: &str) -> (String, Vec<String>) {
 
     let mut argc = 0;
     let mut args = Vec::new();
-    let mut program = String::new();
+    let program;
 
     let mut cmdline_utf16: Vec<u16> = cmdline.encode_utf16().collect();
     cmdline_utf16.push(0);
@@ -365,6 +365,7 @@ pub mod syscalls {
 
     pub unsafe fn get_ssn_by_name(name: &str) -> u32 { unsafe {
         use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+        use windows::Win32::System::Memory::IsBadReadPtr;
         use windows::core::{PCWSTR, PCSTR};
         let ntdll_name: Vec<u16> = obf_macro::obf!("ntdll.dll").as_str().encode_utf16().chain(std::iter::once(0)).collect();
         let h_ntdll = GetModuleHandleW(PCWSTR(ntdll_name.as_ptr())).unwrap_or_default();
@@ -373,18 +374,21 @@ pub mod syscalls {
         let addr = GetProcAddress(h_ntdll, PCSTR(c_name.as_ptr() as *const u8));
         if let Some(func) = addr {
             let ptr = func as *const u8;
-            if *ptr == 0x4C && *ptr.add(1) == 0x8B && *ptr.add(2) == 0xD1 && *ptr.add(3) == 0xB8 {
-                return *(ptr.add(4) as *const u32);
-            }
+            if IsBadReadPtr(Some(ptr as _), 8).0 == 0
+                && *ptr == 0x4C && *ptr.add(1) == 0x8B && *ptr.add(2) == 0xD1 && *ptr.add(3) == 0xB8 {
+                    return *(ptr.add(4) as *const u32);
+                }
             for i in 1..=500 {
                 let down = ptr.add(i * 32);
-                if *down == 0x4C && *down.add(1) == 0x8B && *down.add(2) == 0xD1 && *down.add(3) == 0xB8 {
-                    return (*(down.add(4) as *const u32)) - i as u32;
-                }
+                if IsBadReadPtr(Some(down as _), 8).0 == 0
+                    && *down == 0x4C && *down.add(1) == 0x8B && *down.add(2) == 0xD1 && *down.add(3) == 0xB8 {
+                        return (*(down.add(4) as *const u32)) - i as u32;
+                    }
                 let up = ptr.sub(i * 32);
-                if *up == 0x4C && *up.add(1) == 0x8B && *up.add(2) == 0xD1 && *up.add(3) == 0xB8 {
-                    return (*(up.add(4) as *const u32)) + i as u32;
-                }
+                if IsBadReadPtr(Some(up as _), 8).0 == 0
+                    && *up == 0x4C && *up.add(1) == 0x8B && *up.add(2) == 0xD1 && *up.add(3) == 0xB8 {
+                        return (*(up.add(4) as *const u32)) + i as u32;
+                    }
             }
         }
         0
@@ -926,14 +930,5 @@ mod tests {
         assert_eq!(args, vec![r#"--my-arg=some spaced arg"#.to_string()]);
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn test_windows_imports() {
-        use windows::Win32::System::StationsAndDesktops::{HDESK, CreateDesktopW, SetThreadDesktop, CloseDesktop, DESKTOP_ALL_ACCESS};
-        use windows::Win32::System::Threading::{CreateProcessW, STARTUPINFOW, PROCESS_INFORMATION, NORMAL_PRIORITY_CLASS};
-        use windows::core::{PCWSTR, HSTRING};
-        let _hdesk = HDESK(0);
-        let _si = STARTUPINFOW::default();
-        let _pi = PROCESS_INFORMATION::default();
-    }
+    // Removed unused test_windows_imports
 }

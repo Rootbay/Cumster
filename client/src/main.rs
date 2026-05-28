@@ -126,6 +126,7 @@ async fn run_main() -> Result<()> {
     plugin_manager.register(Box::new(plugins::KeyloggerPlugin::new(
         response_sender.clone()
     )));
+    plugin_manager.register(Box::new(plugins::AssemblyPlugin::new()));
 
     let plugin_manager = Arc::new(RwLock::new(plugin_manager));
     let mut consecutive_failures = 0i32;

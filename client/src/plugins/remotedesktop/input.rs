@@ -255,12 +255,14 @@ pub fn inject_key_input(vk_code: u16, action: KeyAction, target_hwnd_val: usize)
             if attached {
                 let mut kb_state = [0u8; 256];
                 let _ = GetKeyboardState(&mut kb_state);
-                if matches!(action, KeyAction::Down) {
-                    kb_state[vk_code as usize] |= 0x80;
-                } else {
-                    kb_state[vk_code as usize] &= !0x80;
+                if (vk_code as usize) < 256 {
+                    if matches!(action, KeyAction::Down) {
+                        kb_state[vk_code as usize] |= 0x80;
+                    } else {
+                        kb_state[vk_code as usize] &= !0x80;
+                    }
+                    let _ = SetKeyboardState(&kb_state);
                 }
-                let _ = SetKeyboardState(&kb_state);
             }
 
             let _ = PostMessageW(active_hwnd, msg, WPARAM(vk_code as usize), LPARAM(lparam));

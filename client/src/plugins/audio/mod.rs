@@ -145,10 +145,14 @@ impl AudioPlugin {
             }
         };
 
-        let config = device
-            .default_input_config()
-            .or_else(|_| device.default_output_config())
-            .unwrap();
+        let config = match device.default_input_config().or_else(|_| device.default_output_config()) {
+            Ok(c) => c,
+            Err(e) => {
+                return Ok(bincode::serialize(&AudioResponse::Error {
+                    message: format!("Failed to get default config: {}", e),
+                })?);
+            }
+        };
 
         let sample_rate = config.sample_rate().0;
         let channels = config.channels();

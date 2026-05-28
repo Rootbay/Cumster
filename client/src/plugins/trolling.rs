@@ -152,6 +152,32 @@ impl Plugin for TrollPlugin {
                 }
                 Ok(None)
             }
+            ACTION_SET_MIC => {
+                let req: MicRequest = deserialize(payload)?;
+                #[cfg(windows)]
+                {
+                    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+                    use windows::Win32::Media::Audio::{eCapture, eConsole};
+                    use windows::Win32::System::Com::{CoInitializeEx, CoCreateInstance, COINIT_APARTMENTTHREADED, CLSCTX_ALL};
+                    use windows::Win32::Media::Audio::IMMDeviceEnumerator;
+                    use windows::Win32::Media::Audio::MMDeviceEnumerator;
+                    unsafe {
+                        let init_res = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+                        if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                            && let Ok(device) = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole)
+                                && let Ok(volume) = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+                                    let level_f32 = (req.level as f32) / 100.0;
+                                    let _ = volume.SetMasterVolumeLevelScalar(level_f32, std::ptr::null());
+                                    let _ = volume.SetMute(req.mute, std::ptr::null());
+                                }
+                        if init_res.is_ok() {
+                            use windows::Win32::System::Com::CoUninitialize;
+                            CoUninitialize();
+                        }
+                    }
+                }
+                Ok(None)
+            }
             ACTION_SET_WALLPAPER => {
                 let req: WallpaperRequest = deserialize(payload)?;
                 #[cfg(windows)]
