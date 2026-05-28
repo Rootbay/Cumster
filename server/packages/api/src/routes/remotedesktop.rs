@@ -124,7 +124,7 @@ async fn rd_ws_handler(
     >,
 ) {
     tracing::info!("WebSocket frame stream connected for {}", hwid);
-    let input_tx = input_relays.get(&hwid).map(|r| r.clone());
+    let _input_tx = input_relays.get(&hwid).map(|r| r.clone());
 
     loop {
         tokio::select! {

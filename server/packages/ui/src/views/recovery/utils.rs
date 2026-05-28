@@ -1,7 +1,5 @@
 use dioxus::prelude::*;
 
-use dioxus::prelude::*;
-
 #[derive(Clone, Copy)]
 pub struct ClipboardCopier {
     pub copied_field: Signal<Option<(usize, &'static str)>>,

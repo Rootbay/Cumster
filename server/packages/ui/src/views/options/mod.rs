@@ -46,15 +46,19 @@ pub fn Options(hwid: String) -> Element {
     let input_locked = use_signal(|| false);
 
     // 3. Audio & Media State
-    let mut volume_pct = use_signal(|| 70);
-    let mut is_muted = use_signal(|| false);
-    let mut mic_volume_pct = use_signal(|| 50);
-    let mut mic_is_muted = use_signal(|| false);
-    let audio_url = use_signal(|| "https://assets.mixkit.co/active_storage/sfx/2568/2568-84.wav".to_string());
+    let mut volume_pct = use_signal(|| None::<i32>);
+    let mut is_muted = use_signal(|| None::<bool>);
+    let mut mic_volume_pct = use_signal(|| None::<i32>);
+    let mut mic_is_muted = use_signal(|| None::<bool>);
+    let audio_url = use_signal(|| "https://www.learningcontainer.com/wp-content/uploads/2020/02/Kalimba-online-audio-converter.com_-1.wav".to_string());
     let audio_repeat = use_signal(|| false);
-    let audio_playing = use_signal(|| false);
+    let mut audio_playing = use_signal(|| false);
+    let mut audio_status = use_signal(|| "Stopped".to_string());
     let background_url = use_signal(|| "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe".to_string());
     let mut background_status = use_signal(|| "Default Windows Background".to_string());
+    
+    let last_vol_interaction = use_signal(|| 0u64);
+    let last_mic_interaction = use_signal(|| 0u64);
 
     // 4. Advanced Controls State
     let script_lang = use_signal(|| "powershell".to_string());
@@ -157,8 +161,8 @@ pub fn Options(hwid: String) -> Element {
                                                           struct DiscoveryResult {
                                                               updates: bool,
                                                               capslock: bool,
-                                                              volume: i32,
-                                                              mute: bool,
+                                                              volume: Option<i32>,
+                                                              mute: Option<bool>,
                                                               mic_volume: Option<i32>,
                                                               mic_mute: Option<bool>,
                                                               wallpaper: String,
@@ -167,13 +171,26 @@ pub fn Options(hwid: String) -> Element {
                                                           if let Ok(disc) = serde_json::from_str::<DiscoveryResult>(json_str) {
                                                               updates_enabled.set(disc.updates);
                                                               caps_lock_on.set(disc.capslock);
-                                                              volume_pct.set(disc.volume);
-                                                              is_muted.set(disc.mute);
+                                                              let now = chrono::Utc::now().timestamp_millis() as u64;
+                                                              if let Some(v) = disc.volume {
+                                                                  if now.saturating_sub(*last_vol_interaction.peek()) > 8000 {
+                                                                      volume_pct.set(Some(v));
+                                                                  }
+                                                              }
+                                                              if let Some(m) = disc.mute {
+                                                                  if now.saturating_sub(*last_vol_interaction.peek()) > 8000 {
+                                                                      is_muted.set(Some(m));
+                                                                  }
+                                                              }
                                                               if let Some(mv) = disc.mic_volume {
-                                                                  mic_volume_pct.set(mv);
+                                                                  if now.saturating_sub(*last_mic_interaction.peek()) > 8000 {
+                                                                      mic_volume_pct.set(Some(mv));
+                                                                  }
                                                               }
                                                               if let Some(mm) = disc.mic_mute {
-                                                                  mic_is_muted.set(mm);
+                                                                  if now.saturating_sub(*last_mic_interaction.peek()) > 8000 {
+                                                                      mic_is_muted.set(Some(mm));
+                                                                  }
                                                               }
                                                               if disc.wallpaper.is_empty() {
                                                                   background_status.set("Default Background".to_string());
@@ -185,6 +202,29 @@ pub fn Options(hwid: String) -> Element {
                                                       }
                                                       processed_discovery = true;
                                                     continue;
+                                                }
+                                                if line.starts_with("CUMSTER_AUDIO_STATUS:") {
+                                                     if let Some(status) = line.strip_prefix("CUMSTER_AUDIO_STATUS:") {
+                                                          match status {
+                                                              "Downloading" => {
+                                                                   audio_status.set("Downloading...".to_string());
+                                                              },
+                                                              "Playing" => {
+                                                                   audio_status.set("Playing".to_string());
+                                                                   audio_playing.set(true);
+                                                              },
+                                                              "Stopped" => {
+                                                                   audio_status.set("Stopped".to_string());
+                                                                   audio_playing.set(false);
+                                                              },
+                                                              "Error" => {
+                                                                   audio_status.set("Failed to Play".to_string());
+                                                                   audio_playing.set(false);
+                                                              },
+                                                              _ => {}
+                                                          }
+                                                     }
+                                                     continue;
                                                 }
                                                 
                                                 out.push(line.to_string());
@@ -449,8 +489,11 @@ pub fn Options(hwid: String) -> Element {
                             audio_url,
                             audio_repeat,
                             audio_playing,
+                            audio_status,
                             background_url,
                             background_status,
+                            last_vol_interaction,
+                            last_mic_interaction,
                             on_dispatch_cmd: move |(shell, cmd)| dispatch_shell_cmd(shell, cmd),
                         }
                     },

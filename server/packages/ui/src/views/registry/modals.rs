@@ -166,8 +166,10 @@ pub fn NewValueDialog(
 #[component]
 pub fn EditValueDialog(
     mut editing_value: Signal<Option<RegistryValue>>,
+    mut edit_value_name: Signal<String>,
+    mut edit_value_type: Signal<String>,
     mut edit_value_data: Signal<String>,
-    on_save: EventHandler<(String, RegistryValueData)>,
+    on_save: EventHandler<(String, String, RegistryValueData)>,
 ) -> Element {
     let mut error_msg = use_signal(String::new);
 
@@ -176,41 +178,39 @@ pub fn EditValueDialog(
         None => return rsx! {},
     };
 
-    let display_name = if val.name.is_empty() {
-        "(Default)".to_string()
-    } else {
-        val.name.clone()
-    };
-    let v_type = match &val.data {
-        RegistryValueData::String(_) => "REG_SZ",
-        RegistryValueData::ExpandString(_) => "REG_EXPAND_SZ",
-        RegistryValueData::MultiString(_) => "REG_MULTI_SZ",
-        RegistryValueData::Dword(_) => "REG_DWORD",
-        RegistryValueData::Qword(_) => "REG_QWORD",
-        RegistryValueData::Binary(_) => "REG_BINARY",
-        RegistryValueData::None => "REG_NONE",
-    };
+    let original_name = val.name.clone();
 
     rsx! {
         div { style: "position: absolute; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 100;",
             div { style: "background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 20px; width: 440px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);",
                 div { style: "font-size: 15px; font-weight: 600; color: #fff;", "Edit Registry Value" }
 
-                div { style: "display: flex; flex-direction: column; gap: 2px;",
-                    span { style: "font-size: 11px; color: #94a3b8; font-weight: 600;",
-                        "VALUE NAME"
-                    }
-                    span { style: "font-size: 13px; font-weight: 500; color: #e2e8f0; font-family: monospace;",
-                        "{display_name}"
+                div { style: "display: flex; flex-direction: column; gap: 4px;",
+                    label { style: "font-size: 11px; color: #94a3b8; font-weight: 600;", "VALUE NAME" }
+                    input {
+                        class: "premium-input",
+                        style: "padding: 8px 12px; font-size: 13px; border-radius: 6px; box-sizing: border-box;",
+                        value: "{edit_value_name}",
+                        oninput: move |e| edit_value_name.set(e.value()),
                     }
                 }
 
-                div { style: "display: flex; flex-direction: column; gap: 2px;",
-                    span { style: "font-size: 11px; color: #94a3b8; font-weight: 600;",
-                        "VALUE TYPE"
-                    }
-                    span { style: "font-size: 12px; font-family: monospace; color: #cbd5e1;",
-                        "{v_type}"
+                div { style: "display: flex; flex-direction: column; gap: 4px;",
+                    label { style: "font-size: 11px; color: #94a3b8; font-weight: 600;", "VALUE TYPE" }
+                    select {
+                        class: "premium-select",
+                        value: "{edit_value_type}",
+                        onchange: move |e| {
+                            edit_value_type.set(e.value());
+                            error_msg.set(String::new());
+                        },
+                        option { value: "SZ", "REG_SZ (String)" }
+                        option { value: "EXPAND_SZ", "REG_EXPAND_SZ (Expandable String)" }
+                        option { value: "MULTI_SZ", "REG_MULTI_SZ (Multi String)" }
+                        option { value: "DWORD", "REG_DWORD (32-bit Integer)" }
+                        option { value: "QWORD", "REG_QWORD (64-bit Integer)" }
+                        option { value: "BINARY", "REG_BINARY (Binary Bytes)" }
+                        option { value: "NONE", "REG_NONE (None)" }
                     }
                 }
 
@@ -244,26 +244,21 @@ pub fn EditValueDialog(
                     button {
                         style: "padding: 6px 14px; background: #d97706; border: none; border-radius: 6px; color: #0b0f19; font-weight: 600; cursor: pointer; hover:background: #f59e0b;",
                         onclick: move |_| {
-                            let parse_res = match &val.data {
-
-                                RegistryValueData::String(_) => {
-                                    Ok(RegistryValueData::String(edit_value_data()))
-                                }
-                                RegistryValueData::ExpandString(_) => {
-                                    Ok(RegistryValueData::ExpandString(edit_value_data()))
-                                }
-                                RegistryValueData::MultiString(_) => {
+                            let parse_res = match edit_value_type().as_str() {
+                                "SZ" => Ok(RegistryValueData::String(edit_value_data())),
+                                "EXPAND_SZ" => Ok(RegistryValueData::ExpandString(edit_value_data())),
+                                "MULTI_SZ" => {
                                     let list = edit_value_data().lines().map(|s| s.to_string()).collect();
                                     Ok(RegistryValueData::MultiString(list))
                                 }
-                                RegistryValueData::Dword(_) => parse_dword(&edit_value_data()),
-                                RegistryValueData::Qword(_) => parse_qword(&edit_value_data()),
-                                RegistryValueData::Binary(_) => parse_binary(&edit_value_data()),
-                                RegistryValueData::None => Ok(RegistryValueData::None),
+                                "DWORD" => parse_dword(&edit_value_data()),
+                                "QWORD" => parse_qword(&edit_value_data()),
+                                "BINARY" => parse_binary(&edit_value_data()),
+                                _ => Ok(RegistryValueData::None),
                             };
                             match parse_res {
                                 Ok(parsed_data) => {
-                                    on_save.call((val.name.clone(), parsed_data));
+                                    on_save.call((original_name.clone(), edit_value_name(), parsed_data));
                                     editing_value.set(None);
                                 }
                                 Err(err) => {

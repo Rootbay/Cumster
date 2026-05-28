@@ -253,6 +253,9 @@ pub fn ViewModal(
     view_modal_hwid: Signal<String>,
     view_modal_type: Signal<String>,
 ) -> Element {
+    let modal_width = if view_modal_type() == "audio" { "650px" } else { "1050px" };
+    let modal_height = if view_modal_type() == "audio" { "450px" } else { "750px" };
+
     rsx! {
         div {
             style: "position: fixed; inset: 0; background: rgba(2, 6, 23, 0.7); backdrop-filter: blur(10px); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 2rem; box-sizing: border-box;",
@@ -260,7 +263,7 @@ pub fn ViewModal(
                 show_view_modal.set(false);
             },
             div {
-                style: "width: 1050px; max-width: 95%; height: 750px; max-height: 95%; background: #0b0f19; border: 1px solid rgba(255,255,255,0.06); border-radius: 16px; display: flex; flex-direction: column; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5); position: relative; overflow: hidden;",
+                style: "width: {modal_width}; max-width: 95%; height: {modal_height}; max-height: 95%; background: #0b0f19; border: 1px solid rgba(255,255,255,0.06); border-radius: 16px; display: flex; flex-direction: column; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5); position: relative; overflow: hidden;",
                 onclick: move |e| {
                     e.stop_propagation();
                 },

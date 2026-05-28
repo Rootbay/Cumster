@@ -52,7 +52,7 @@ pub fn SubWindowApp(props: SubWindowProps) -> Element {
     });
 
     let padding = match props.view_type.as_str() {
-        "remotedesktop" | "webcam" | "clipboard" | "shell" | "openurl" | "chat" | "avnc" | "keylogger" => "0",
+        "remotedesktop" | "webcam" | "clipboard" | "shell" | "openurl" | "chat" | "avnc" | "keylogger" | "filemanager" | "registry" => "0",
         _ => "1.5rem",
     };
 

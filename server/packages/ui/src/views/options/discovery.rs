@@ -29,34 +29,37 @@ try {
     $code = @"
     using System;
     using System.Runtime.InteropServices;
-    [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IAudioEndpointVolume {
-        int RegisterControlChangeNotify(IntPtr pNotify); int UnregisterControlChangeNotify(IntPtr pNotify);
-        int GetChannelCount(out uint pnChannelCount);
-        int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
-        int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
-        int GetMasterVolumeLevel(out float pfLevelDB);
-        int GetMasterVolumeLevelScalar(out float pfLevel);
-        int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
-        int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
-        int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
-        int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAudioEndpointVolume {
+        [PreserveSig] int RegisterControlChangeNotify(IntPtr pNotify); 
+        [PreserveSig] int UnregisterControlChangeNotify(IntPtr pNotify);
+        [PreserveSig] int GetChannelCount(out uint pnChannelCount);
+        [PreserveSig] int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
+        [PreserveSig] int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+        [PreserveSig] int GetMasterVolumeLevel(out float pfLevelDB);
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float pfLevel);
+        [PreserveSig] int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
+        [PreserveSig] int SetChannelVolumeLevelScalar(uint nChannel, float fLevel, ref Guid pguidEventContext);
+        [PreserveSig] int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
+        [PreserveSig] int GetChannelVolumeLevelScalar(uint nChannel, out float pfLevel);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
     }
-    [Guid("D66606E7-27D4-4E3F-86D0-AF487C9164D7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDevice {
-        int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IMMDevice {
+        [PreserveSig] int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.Interface)] out object ppInterface);
     }
-    [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDeviceEnumerator {
-        int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
-        int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IMMDeviceEnumerator {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int dwStateMask, [MarshalAs(UnmanagedType.Interface)] out object ppDevices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
     }
-    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCom { }
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] public class MMDeviceEnumeratorCom { }
     public class AudioCtrl {
         public static string GetAudioState() {
-            int renderVol = 70;
+            int renderVol = -1;
             bool renderMute = false;
-            int captureVol = 50;
+            int captureVol = -1;
             bool captureMute = false;
             IMMDeviceEnumerator enumerator = null;
             IMMDevice renderDev = null;
@@ -67,21 +70,23 @@ try {
                 enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
                 Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
                 try {
+                    // Use role 0 (eConsole) to be consistent with setting volume in trolling.rs
                     enumerator.GetDefaultAudioEndpoint(0, 0, out renderDev);
                     renderDev.Activate(ref iid, 23, IntPtr.Zero, out renderEpv);
                     IAudioEndpointVolume epv = (IAudioEndpointVolume)renderEpv;
                     float vol = 0f;
                     epv.GetMasterVolumeLevelScalar(out vol);
-                    renderVol = (int)(vol * 100);
+                    renderVol = (int)Math.Round(vol * 100);
                     epv.GetMute(out renderMute);
                 } catch {}
                 try {
+                    // Use role 0 (eConsole) for capturing
                     enumerator.GetDefaultAudioEndpoint(1, 0, out captureDev);
                     captureDev.Activate(ref iid, 23, IntPtr.Zero, out captureEpv);
                     IAudioEndpointVolume epv = (IAudioEndpointVolume)captureEpv;
                     float vol = 0f;
                     epv.GetMasterVolumeLevelScalar(out vol);
-                    captureVol = (int)(vol * 100);
+                    captureVol = (int)Math.Round(vol * 100);
                     epv.GetMute(out captureMute);
                 } catch {}
             } catch {}
@@ -138,15 +143,17 @@ try {
 "@
     Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
     $volState = [AudioCtrl]::GetAudioState()
-    $out["volume"] = [int]($volState.Split(';')[0])
-    $out["mute"] = [System.Convert]::ToBoolean($volState.Split(';')[1])
-    $out["mic_volume"] = [int]($volState.Split(';')[2])
-    $out["mic_mute"] = [System.Convert]::ToBoolean($volState.Split(';')[3])
+    $rVol = [int]($volState.Split(';')[0])
+    if ($rVol -ge 0) {
+        $out["volume"] = $rVol
+        $out["mute"] = [System.Convert]::ToBoolean($volState.Split(';')[1])
+    }
+    $cVol = [int]($volState.Split(';')[2])
+    if ($cVol -ge 0) {
+        $out["mic_volume"] = $cVol
+        $out["mic_mute"] = [System.Convert]::ToBoolean($volState.Split(';')[3])
+    }
 } catch {
-    $out["volume"] = 70
-    $out["mute"] = $false
-    $out["mic_volume"] = 50
-    $out["mic_mute"] = $false
 }
 
 try {

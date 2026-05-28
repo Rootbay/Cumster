@@ -13,7 +13,7 @@ use crate::views::recovery::icons::BrowserIcon;
 use crate::views::recovery::utils::use_clipboard;
 
 #[component]
-pub fn LoginsTable(data: ReadOnlySignal<Vec<Credential>>, search_query: ReadOnlySignal<String>, is_loading: ReadOnlySignal<bool>) -> Element {
+pub fn LoginsTable(data: ReadSignal<Vec<Credential>>, search_query: ReadSignal<String>, is_loading: ReadSignal<bool>) -> Element {
     let mut copier = use_clipboard();
     let mut revealed_passwords = use_signal(HashSet::<usize>::new);
     
@@ -160,7 +160,7 @@ pub fn LoginsTable(data: ReadOnlySignal<Vec<Credential>>, search_query: ReadOnly
 }
 
 #[component]
-pub fn CookiesTable(data: ReadOnlySignal<Vec<Cookie>>, search_query: ReadOnlySignal<String>, is_loading: ReadOnlySignal<bool>) -> Element {
+pub fn CookiesTable(data: ReadSignal<Vec<Cookie>>, search_query: ReadSignal<String>, is_loading: ReadSignal<bool>) -> Element {
     let mut copier = use_clipboard();
     let mut revealed_passwords = use_signal(HashSet::<usize>::new);
     
@@ -295,7 +295,7 @@ pub fn CookiesTable(data: ReadOnlySignal<Vec<Cookie>>, search_query: ReadOnlySig
 }
 
 #[component]
-pub fn CardsTable(data: ReadOnlySignal<Vec<CreditCard>>, search_query: ReadOnlySignal<String>, is_loading: ReadOnlySignal<bool>) -> Element {
+pub fn CardsTable(data: ReadSignal<Vec<CreditCard>>, search_query: ReadSignal<String>, is_loading: ReadSignal<bool>) -> Element {
     let mut copier = use_clipboard();
     let mut revealed_passwords = use_signal(HashSet::<usize>::new);
     
@@ -419,7 +419,7 @@ pub fn CardsTable(data: ReadOnlySignal<Vec<CreditCard>>, search_query: ReadOnlyS
 }
 
 #[component]
-pub fn AutofillTable(data: ReadOnlySignal<Vec<Autofill>>, search_query: ReadOnlySignal<String>, is_loading: ReadOnlySignal<bool>) -> Element {
+pub fn AutofillTable(data: ReadSignal<Vec<Autofill>>, search_query: ReadSignal<String>, is_loading: ReadSignal<bool>) -> Element {
     let mut copier = use_clipboard();
     
     let filtered = data().into_iter().enumerate().filter(|(_, c)| {
@@ -508,7 +508,7 @@ pub fn AutofillTable(data: ReadOnlySignal<Vec<Autofill>>, search_query: ReadOnly
 }
 
 #[component]
-pub fn HistoryTable(data: ReadOnlySignal<Vec<BrowserHistory>>, search_query: ReadOnlySignal<String>, is_loading: ReadOnlySignal<bool>) -> Element {
+pub fn HistoryTable(data: ReadSignal<Vec<BrowserHistory>>, search_query: ReadSignal<String>, is_loading: ReadSignal<bool>) -> Element {
     let filtered = data().into_iter().enumerate().filter(|(_, c)| {
         let q = search_query().to_lowercase();
         c.browser.to_lowercase().contains(&q)
@@ -590,7 +590,7 @@ pub fn HistoryTable(data: ReadOnlySignal<Vec<BrowserHistory>>, search_query: Rea
 }
 
 #[component]
-pub fn BookmarksTable(data: ReadOnlySignal<Vec<Bookmark>>, search_query: ReadOnlySignal<String>, is_loading: ReadOnlySignal<bool>) -> Element {
+pub fn BookmarksTable(data: ReadSignal<Vec<Bookmark>>, search_query: ReadSignal<String>, is_loading: ReadSignal<bool>) -> Element {
     let filtered = data().into_iter().enumerate().filter(|(_, c)| {
         let q = search_query().to_lowercase();
         c.browser.to_lowercase().contains(&q)
@@ -666,7 +666,7 @@ pub fn BookmarksTable(data: ReadOnlySignal<Vec<Bookmark>>, search_query: ReadOnl
 }
 
 #[component]
-pub fn DownloadsTable(data: ReadOnlySignal<Vec<Download>>, search_query: ReadOnlySignal<String>, is_loading: ReadOnlySignal<bool>) -> Element {
+pub fn DownloadsTable(data: ReadSignal<Vec<Download>>, search_query: ReadSignal<String>, is_loading: ReadSignal<bool>) -> Element {
     let mut copier = use_clipboard();
     
     let filtered = data().into_iter().enumerate().filter(|(_, c)| {
@@ -765,7 +765,7 @@ pub fn DownloadsTable(data: ReadOnlySignal<Vec<Download>>, search_query: ReadOnl
 }
 
 #[component]
-pub fn ExtensionsTable(data: ReadOnlySignal<Vec<Extension>>, search_query: ReadOnlySignal<String>, is_loading: ReadOnlySignal<bool>) -> Element {
+pub fn ExtensionsTable(data: ReadSignal<Vec<Extension>>, search_query: ReadSignal<String>, is_loading: ReadSignal<bool>) -> Element {
     let filtered = data().into_iter().enumerate().filter(|(_, c)| {
         let q = search_query().to_lowercase();
         c.browser.to_lowercase().contains(&q)
@@ -842,7 +842,7 @@ pub fn ExtensionsTable(data: ReadOnlySignal<Vec<Extension>>, search_query: ReadO
 }
 
 #[component]
-pub fn LocalStorageTable(data: ReadOnlySignal<Vec<LocalStorage>>, search_query: ReadOnlySignal<String>, is_loading: ReadOnlySignal<bool>) -> Element {
+pub fn LocalStorageTable(data: ReadSignal<Vec<LocalStorage>>, search_query: ReadSignal<String>, is_loading: ReadSignal<bool>) -> Element {
     let mut copier = use_clipboard();
     let mut revealed_passwords = use_signal(HashSet::<usize>::new);
     

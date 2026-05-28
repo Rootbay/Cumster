@@ -54,14 +54,7 @@ pub fn Avnc(hwid: String) -> Element {
             if !saved_app.trim().is_empty() {
                 app_path.set(saved_app.clone());
                 
-                let mut w = 1280;
-                let mut h = 720;
-                if let Some((w_s, h_s)) = saved_res.split_once('x') {
-                    if let (Ok(parsed_w), Ok(parsed_h)) = (w_s.parse::<u16>(), h_s.parse::<u16>()) {
-                        w = parsed_w;
-                        h = parsed_h;
-                    }
-                }
+
             }
         });
     });

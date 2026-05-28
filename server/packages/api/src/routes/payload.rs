@@ -29,21 +29,48 @@ pub async fn serve_payload(State(state): State<AppState>) -> axum::response::Res
         key
     };
 
-    let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let release_path =
-        std::path::PathBuf::from(manifest_dir).join("../../../target/release/client.exe");
-    let debug_path =
-        std::path::PathBuf::from(manifest_dir).join("../../../target/debug/client.exe");
+    // 1. Locate dynamic payload directory or fall back to target release/debug
+    let mut serving_path = None;
 
-    let path = if release_path.exists() {
-        release_path
-    } else if debug_path.exists() {
-        debug_path
+    // Check database for the latest successfully completed client build
+    use sqlx::Row;
+    let latest_successful_build: Option<i64> = sqlx::query(
+        "SELECT id FROM builds WHERE status = 'success' ORDER BY id DESC LIMIT 1"
+    )
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten()
+    .map(|row| row.get::<i64, _>("id"));
+
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let payload_dir = std::path::PathBuf::from(manifest_dir).join("payload");
+
+    if let Some(build_id) = latest_successful_build {
+        let dynamic_client_name = format!("client_{}.exe", build_id);
+        let dynamic_path = payload_dir.join(&dynamic_client_name);
+        if dynamic_path.exists() {
+            tracing::info!("Found latest customized client payload: {:?}", dynamic_path);
+            serving_path = Some(dynamic_path);
+        }
+    }
+
+    let path = if let Some(sp) = serving_path {
+        sp
     } else {
-        return axum::response::Response::builder()
-            .status(axum::http::StatusCode::NOT_FOUND)
-            .body(axum::body::Body::from("Payload not found on disk"))
-            .unwrap();
+        let release_path = std::path::PathBuf::from(manifest_dir).join("../../../target/release/client.exe");
+        let debug_path = std::path::PathBuf::from(manifest_dir).join("../../../target/debug/client.exe");
+
+        if release_path.exists() {
+            release_path
+        } else if debug_path.exists() {
+            debug_path
+        } else {
+            return axum::response::Response::builder()
+                .status(axum::http::StatusCode::NOT_FOUND)
+                .body(axum::body::Body::from("Payload template not found on disk"))
+                .unwrap();
+        }
     };
 
     match std::fs::read(&path) {
@@ -85,7 +112,7 @@ pub async fn serve_payload(State(state): State<AppState>) -> axum::response::Res
                 .unwrap()
         }
         Err(e) => {
-            tracing::error!("Failed to read payload from disk: {}", e);
+            tracing::error!("Failed to read payload from disk at {:?}: {}", path, e);
             axum::response::Response::builder()
                 .status(axum::http::StatusCode::INTERNAL_SERVER_ERROR)
                 .body(axum::body::Body::from("Failed to read payload from disk"))
@@ -93,3 +120,5 @@ pub async fn serve_payload(State(state): State<AppState>) -> axum::response::Res
         }
     }
 }
+
+

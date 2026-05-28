@@ -92,6 +92,8 @@ pub fn RegistryManager(hwid: String) -> Element {
     let mut show_new_key = use_signal(|| false);
     let mut show_new_value = use_signal(|| false);
     let mut editing_value = use_signal(|| None::<RegistryValue>);
+    let mut edit_value_name = use_signal(String::new);
+    let mut edit_value_type = use_signal(String::new);
     let mut edit_value_data = use_signal(String::new);
 
     let hwid_clone = hwid.clone();
@@ -286,7 +288,18 @@ pub fn RegistryManager(hwid: String) -> Element {
                             }
                             RegistryValueData::None => String::new(),
                         };
+                        let v_type = match &val.data {
+                            RegistryValueData::String(_) => "SZ",
+                            RegistryValueData::ExpandString(_) => "EXPAND_SZ",
+                            RegistryValueData::MultiString(_) => "MULTI_SZ",
+                            RegistryValueData::Dword(_) => "DWORD",
+                            RegistryValueData::Qword(_) => "QWORD",
+                            RegistryValueData::Binary(_) => "BINARY",
+                            RegistryValueData::None => "NONE",
+                        };
                         edit_value_data.set(content);
+                        edit_value_name.set(val.name.clone());
+                        edit_value_type.set(v_type.to_string());
                         editing_value.set(Some(val));
                     },
                     on_delete: move |name: String| {
@@ -345,20 +358,43 @@ pub fn RegistryManager(hwid: String) -> Element {
             // Edit Value Dialog
             EditValueDialog {
                 editing_value,
+                edit_value_name,
+                edit_value_type,
                 edit_value_data,
-                on_save: move |(name, data): (String, RegistryValueData)| {
-                    do_dispatch(
-                        auth,
-                        h(),
-                        RegistryRequest::SetValue {
-                            hive: selected_hive(),
-                            path: current_path(),
-                            name,
-                            data,
-                        },
-                        is_loading,
-                        status_msg,
-                    );
+                on_save: move |(old_name, new_name, data): (String, String, RegistryValueData)| {
+                    let auth = auth.clone();
+                    let h_clone = h();
+                    let hive = selected_hive();
+                    let path = current_path();
+                    
+                    spawn(async move {
+                        if old_name != new_name {
+                            if let Some(client) = auth.api_client() {
+                                let _ = client
+                                    .post(format!("{}/api/clients/{}/registry", AuthState::api_url(), h_clone))
+                                    .json(&RegistryRequest::DeleteValue {
+                                        hive: hive.clone(),
+                                        path: path.clone(),
+                                        name: old_name,
+                                    })
+                                    .send()
+                                    .await;
+                            }
+                        }
+                        
+                        do_dispatch(
+                            auth,
+                            h_clone,
+                            RegistryRequest::SetValue {
+                                hive,
+                                path,
+                                name: new_name,
+                                data,
+                            },
+                            is_loading,
+                            status_msg,
+                        );
+                    });
                 }
             }
 

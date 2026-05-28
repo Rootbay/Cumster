@@ -3,11 +3,7 @@ use dioxus::prelude::*;
 use lucide_dioxus::Mic;
 use shared::models::audio::{AudioAction, AudioDevice, AudioResponse};
 
-mod settings;
-mod visualizer;
 
-pub use settings::CaptureSettings;
-pub use visualizer::AudioVisualizer;
 
 #[component]
 pub fn AudioManager(hwid: String) -> Element {
@@ -15,7 +11,9 @@ pub fn AudioManager(hwid: String) -> Element {
 
     let mut audio_devices = use_signal(Vec::<AudioDevice>::new);
     let mut is_listening = use_signal(|| false);
-    let mut selected_device = use_signal(|| None::<String>);
+    let mut selected_input = use_signal(|| None::<String>);
+    let mut selected_output = use_signal(|| None::<String>);
+    let mut stream_input_selected = use_signal(|| true);
     let mut loading_devices = use_signal(|| false);
     let mut status_msg = use_signal(|| None::<String>);
     let mut is_error = use_signal(|| false);
@@ -65,12 +63,14 @@ pub fn AudioManager(hwid: String) -> Element {
                                                             tracing::info!("[UI Audio] Successfully parsed devices: {:?}", devices);
                                                             audio_devices.set(devices.clone());
                                                             
-                                                            // Auto-select first input device if none is selected
-                                                            if selected_device().is_none() {
+                                                            if selected_input().is_none() {
                                                                 if let Some(first_in) = devices.iter().find(|d| d.is_input) {
-                                                                    selected_device.set(Some(format!("{}:{}", first_in.is_input, first_in.name)));
-                                                                } else if let Some(first_dev) = devices.first() {
-                                                                    selected_device.set(Some(format!("{}:{}", first_dev.is_input, first_dev.name)));
+                                                                    selected_input.set(Some(first_in.name.clone()));
+                                                                }
+                                                            }
+                                                            if selected_output().is_none() {
+                                                                if let Some(first_out) = devices.iter().find(|d| !d.is_input) {
+                                                                    selected_output.set(Some(first_out.name.clone()));
                                                                 }
                                                             }
                                                             found = true;
@@ -99,7 +99,7 @@ pub fn AudioManager(hwid: String) -> Element {
                     }
                     
                     if found {
-                        status_msg.set(Some("Hardware inventory complete".to_string()));
+                        status_msg.set(None);
                     } else {
                         is_error.set(true);
                         status_msg.set(Some("Device enumeration timed out. Is the client running?".to_string()));
@@ -117,25 +117,10 @@ pub fn AudioManager(hwid: String) -> Element {
     });
 
     // Start streaming audio
-    let mut start_audio = {
+    let start_audio = {
         let hwid = hwid.clone();
-        move || {
+        move |dev_name: String, is_input: bool| {
             let hwid = hwid.clone();
-            
-            let Some(combined) = selected_device() else {
-                is_error.set(true);
-                status_msg.set(Some("Please select an audio device first!".to_string()));
-                return;
-            };
-
-            let parts = combined.splitn(2, ':').collect::<Vec<_>>();
-            if parts.len() < 2 {
-                is_error.set(true);
-                status_msg.set(Some("Invalid selected device configuration".to_string()));
-                return;
-            }
-            let is_input = parts[0] == "true";
-            let dev_name = parts[1].to_string();
 
             spawn(async move {
                 status_msg.set(Some("Initializing audio stream channel...".to_string()));
@@ -386,6 +371,8 @@ pub fn AudioManager(hwid: String) -> Element {
         let _ = dioxus::prelude::document::eval(js);
     });
 
+    let start_audio_btn = start_audio.clone();
+
     rsx! {
         div {
             style: "display: flex; flex-direction: column; width: 100%; height: 100%; padding: 0; background: transparent; color: #f1f5f9; font-family: 'Inter', sans-serif; gap: 1.5rem; overflow-y: auto; box-sizing: border-box;",
@@ -433,23 +420,102 @@ pub fn AudioManager(hwid: String) -> Element {
                 }
             }
 
-            // Grid Dashboard
             div {
-                style: "display: grid; grid-template-columns: 1fr; gap: 1.5rem; flex: 1; min-height: 0;",
+                style: "background: rgba(15, 23, 42, 0.35); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 12px; padding: 1.5rem; display: flex; flex-direction: column; gap: 1.5rem;",
                 
-                CaptureSettings {
-                    audio_devices,
-                    selected_device,
-                    loading_devices,
-                    is_listening,
-                    on_fetch_devices: move |_| fetch_devices(),
+                div {
+                    style: "display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;",
+                    // Input Dropdown
+                    div {
+                        style: "display: flex; flex-direction: column; gap: 8px;",
+                        label { 
+                            style: "font-size: 0.85rem; font-weight: 600; color: #cbd5e1; display: flex; align-items: center; gap: 8px; cursor: pointer;",
+                            input {
+                                type: "radio",
+                                name: "stream_target",
+                                checked: stream_input_selected(),
+                                onchange: move |_| stream_input_selected.set(true),
+                            }
+                            "Microphone (Input)" 
+                        }
+                        select {
+                            class: "premium-select",
+                            disabled: is_listening(),
+                            onchange: move |evt| { selected_input.set(Some(evt.value())); },
+                            if audio_devices.read().is_empty() {
+                                option { value: "", "Loading devices..." }
+                            } else {
+                                for dev in audio_devices.read().iter().filter(|d| d.is_input) {
+                                    option {
+                                        value: "{dev.name}",
+                                        selected: selected_input.read().as_deref() == Some(dev.name.as_str()),
+                                        "{dev.name}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    
+                    // Output Dropdown
+                    div {
+                        style: "display: flex; flex-direction: column; gap: 8px;",
+                        label { 
+                            style: "font-size: 0.85rem; font-weight: 600; color: #cbd5e1; display: flex; align-items: center; gap: 8px; cursor: pointer;",
+                            input {
+                                type: "radio",
+                                name: "stream_target",
+                                checked: !stream_input_selected(),
+                                onchange: move |_| stream_input_selected.set(false),
+                            }
+                            "System Audio (Output)" 
+                        }
+                        select {
+                            class: "premium-select",
+                            disabled: is_listening(),
+                            onchange: move |evt| { selected_output.set(Some(evt.value())); },
+                            if audio_devices.read().is_empty() {
+                                option { value: "", "Loading devices..." }
+                            } else {
+                                for dev in audio_devices.read().iter().filter(|d| !d.is_input) {
+                                    option {
+                                        value: "{dev.name}",
+                                        selected: selected_output.read().as_deref() == Some(dev.name.as_str()),
+                                        "{dev.name}"
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
-                AudioVisualizer {
-                    is_listening,
-                    audio_devices_empty: audio_devices().is_empty(),
-                    on_start_audio: move |_| start_audio(),
-                    on_stop_audio: move |_| stop_audio(),
+                // Listen Actions
+                div {
+                    style: "display: flex; justify-content: center; gap: 1rem; margin-top: 1rem;",
+                    if !is_listening() {
+                        button {
+                            style: "padding: 0.7rem 3rem; border-radius: 8px; background: #d97706; border: none; color: white; font-size: 0.95rem; font-weight: 600; cursor: pointer; transition: all 0.2s;",
+                            disabled: audio_devices.read().is_empty(),
+                            opacity: if audio_devices.read().is_empty() { "0.5" } else { "1" },
+                            onclick: move |_| {
+                                if stream_input_selected() {
+                                    if let Some(name) = selected_input.read().clone() {
+                                        start_audio_btn(name, true);
+                                    }
+                                } else {
+                                    if let Some(name) = selected_output.read().clone() {
+                                        start_audio_btn(name, false);
+                                    }
+                                }
+                            },
+                            "Listen"
+                        }
+                    } else {
+                        button {
+                            style: "padding: 0.7rem 3rem; border-radius: 8px; background: #ef4444; border: none; color: white; font-size: 0.95rem; font-weight: 600; cursor: pointer; transition: all 0.2s;",
+                            onclick: move |_| stop_audio(),
+                            "Stop Stream"
+                        }
+                    }
                 }
             }
         }

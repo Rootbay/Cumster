@@ -7,16 +7,19 @@ use crate::auth_state::AuthState;
 #[component]
 pub fn MediaTab(
     hwid: String,
-    volume_pct: Signal<i32>,
-    is_muted: Signal<bool>,
-    mic_volume_pct: Signal<i32>,
-    mic_is_muted: Signal<bool>,
+    volume_pct: Signal<Option<i32>>,
+    is_muted: Signal<Option<bool>>,
+    mic_volume_pct: Signal<Option<i32>>,
+    mic_is_muted: Signal<Option<bool>>,
     audio_url: Signal<String>,
     audio_repeat: Signal<bool>,
     audio_playing: Signal<bool>,
+    audio_status: Signal<String>,
     background_url: Signal<String>,
     background_status: Signal<String>,
     on_dispatch_cmd: EventHandler<(ShellType, String)>,
+    last_vol_interaction: Signal<u64>,
+    last_mic_interaction: Signal<u64>,
 ) -> Element {
     let auth = use_context::<AuthState>();
     let mut tts_text = use_signal(|| "Hello from Operator".to_string());
@@ -61,25 +64,31 @@ pub fn MediaTab(
                         Info { size: 14 }
                     }
                     span { style: "font-size: 0.75rem; color: #64748b; margin-left: 8px; min-width: 35px;",
-                        "{volume_pct}%"
+                        if let Some(vol) = volume_pct() {
+                            "{vol}%"
+                        } else {
+                            "Syncing..."
+                        }
                     }
                     input {
                         r#type: "range",
                         min: "0",
                         max: "100",
-                        value: "{volume_pct}",
-                        style: "width: 140px; height: 4px; cursor: pointer;",
+                        value: "{volume_pct().unwrap_or(0)}",
+                        disabled: "{volume_pct().is_none()}",
+                        style: format!("width: 140px; height: 4px; {}", if volume_pct().is_none() { "cursor: not-allowed; opacity: 0.5;" } else { "cursor: pointer;" }),
                         oninput: move |e| {
                             if let Ok(val) = e.value().parse::<i32>() {
-                                volume_pct.set(val);
-                                is_muted.set(false);
+                                volume_pct.set(Some(val));
+                                is_muted.set(Some(false));
+                                last_vol_interaction.set(chrono::Utc::now().timestamp_millis() as u64);
                             }
                         },
                         onchange: {
                             let dt = dispatch_trolling.clone();
                             move |e| {
                                 if let Ok(val) = e.value().parse::<i32>() {
-                                    let req = VolumeRequest { level: val, mute: is_muted() };
+                                    let req = VolumeRequest { level: val, mute: is_muted().unwrap_or(false) };
                                     dt("volume", serde_json::to_value(req).unwrap());
                                 }
                             }
@@ -87,25 +96,30 @@ pub fn MediaTab(
                     }
                 }
                 button {
+                    disabled: "{is_muted().is_none()}",
                     style: format!(
-                        "padding: 0.35rem 0.8rem; border-radius: 6px; border: none; font-size: 0.78rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px; transition: background 0.15s; {}",
-                        if is_muted() {
-                            "background: #dc2626; color: white;"
+                        "padding: 0.35rem 0.8rem; border-radius: 6px; border: none; font-size: 0.78rem; font-weight: 600; display: flex; align-items: center; gap: 4px; transition: background 0.15s; {}",
+                        if is_muted().is_none() {
+                            "background: rgba(255,255,255,0.02); color: #475569; cursor: not-allowed; border: 1px solid rgba(255,255,255,0.02);".to_string()
+                        } else if is_muted().unwrap_or(false) {
+                            "background: #dc2626; color: white; cursor: pointer;".to_string()
                         } else {
-                            "background: rgba(255,255,255,0.04); color: #94a3b8; border: 1px solid rgba(255,255,255,0.05);"
+                            "background: rgba(255,255,255,0.04); color: #94a3b8; border: 1px solid rgba(255,255,255,0.05); cursor: pointer;".to_string()
                         },
                     ),
                     onclick: {
                         let dt = dispatch_trolling.clone();
                         move |_| {
-                            let next_val = !is_muted();
-                            is_muted.set(next_val);
-                            let req = VolumeRequest { level: volume_pct(), mute: next_val };
-                            dt("volume", serde_json::to_value(req).unwrap());
+                            if let Some(muted) = is_muted() {
+                                let next_val = !muted;
+                                is_muted.set(Some(next_val));
+                                let req = VolumeRequest { level: volume_pct().unwrap_or(0), mute: next_val };
+                                dt("volume", serde_json::to_value(req).unwrap());
+                            }
                         }
                     },
                     VolumeX { size: 12 }
-                    if is_muted() {
+                    if is_muted().unwrap_or(false) {
                         "MUTED"
                     } else {
                         "MUTE"
@@ -128,25 +142,31 @@ pub fn MediaTab(
                         Info { size: 14 }
                     }
                     span { style: "font-size: 0.75rem; color: #64748b; margin-left: 8px; min-width: 35px;",
-                        "{mic_volume_pct}%"
+                        if let Some(vol) = mic_volume_pct() {
+                            "{vol}%"
+                        } else {
+                            "Syncing..."
+                        }
                     }
                     input {
                         r#type: "range",
                         min: "0",
                         max: "100",
-                        value: "{mic_volume_pct}",
-                        style: "width: 140px; height: 4px; cursor: pointer;",
+                        value: "{mic_volume_pct().unwrap_or(0)}",
+                        disabled: "{mic_volume_pct().is_none()}",
+                        style: format!("width: 140px; height: 4px; {}", if mic_volume_pct().is_none() { "cursor: not-allowed; opacity: 0.5;" } else { "cursor: pointer;" }),
                         oninput: move |e| {
                             if let Ok(val) = e.value().parse::<i32>() {
-                                mic_volume_pct.set(val);
-                                mic_is_muted.set(false);
+                                mic_volume_pct.set(Some(val));
+                                mic_is_muted.set(Some(false));
+                                last_mic_interaction.set(chrono::Utc::now().timestamp_millis() as u64);
                             }
                         },
                         onchange: {
                             let dt = dispatch_trolling.clone();
                             move |e| {
                                 if let Ok(val) = e.value().parse::<i32>() {
-                                    let req = MicRequest { level: val, mute: mic_is_muted() };
+                                    let req = MicRequest { level: val, mute: mic_is_muted().unwrap_or(false) };
                                     dt("mic", serde_json::to_value(req).unwrap());
                                 }
                             }
@@ -154,29 +174,34 @@ pub fn MediaTab(
                     }
                 }
                 button {
+                    disabled: "{mic_is_muted().is_none()}",
                     style: format!(
-                        "padding: 0.35rem 0.8rem; border-radius: 6px; border: none; font-size: 0.78rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px; transition: background 0.15s; {}",
-                        if mic_is_muted() {
-                            "background: #dc2626; color: white;"
+                        "padding: 0.35rem 0.8rem; border-radius: 6px; border: none; font-size: 0.78rem; font-weight: 600; display: flex; align-items: center; gap: 4px; transition: background 0.15s; {}",
+                        if mic_is_muted().is_none() {
+                            "background: rgba(255,255,255,0.02); color: #475569; cursor: not-allowed; border: 1px solid rgba(255,255,255,0.02);".to_string()
+                        } else if mic_is_muted().unwrap_or(false) {
+                            "background: #dc2626; color: white; cursor: pointer;".to_string()
                         } else {
-                            "background: rgba(255,255,255,0.04); color: #94a3b8; border: 1px solid rgba(255,255,255,0.05);"
+                            "background: rgba(255,255,255,0.04); color: #94a3b8; border: 1px solid rgba(255,255,255,0.05); cursor: pointer;".to_string()
                         },
                     ),
                     onclick: {
                         let dt = dispatch_trolling.clone();
                         move |_| {
-                            let next_val = !mic_is_muted();
-                            mic_is_muted.set(next_val);
-                            let req = MicRequest { level: mic_volume_pct(), mute: next_val };
-                            dt("mic", serde_json::to_value(req).unwrap());
+                            if let Some(muted) = mic_is_muted() {
+                                let next_val = !muted;
+                                mic_is_muted.set(Some(next_val));
+                                let req = MicRequest { level: mic_volume_pct().unwrap_or(0), mute: next_val };
+                                dt("mic", serde_json::to_value(req).unwrap());
+                            }
                         }
                     },
-                    if mic_is_muted() {
+                    if mic_is_muted().unwrap_or(false) {
                         MicOff { size: 12 }
                     } else {
                         Mic { size: 12 }
                     }
-                    if mic_is_muted() { "MUTED" } else { "MUTE" }
+                    if mic_is_muted().unwrap_or(false) { "MUTED" } else { "MUTE" }
                 }
             }
 
@@ -216,6 +241,11 @@ pub fn MediaTab(
                                 "Repeat"
                             }
                         }
+                        if audio_status() != "Stopped" {
+                            span { style: "font-size: 0.76rem; color: #d97706; font-weight: 600; margin-right: 4px; padding: 0.2rem 0.5rem; background: rgba(217, 119, 6, 0.08); border-radius: 4px; border: 1px solid rgba(217, 119, 6, 0.15); animation: pulse 2s infinite;",
+                                "{audio_status}"
+                            }
+                        }
                         button {
                             style: format!(
                                 "display: inline-flex; align-items: center; gap: 4px; padding: 0.35rem 1rem; border-radius: 6px; border: none; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: all 0.15s; {}",
@@ -229,15 +259,21 @@ pub fn MediaTab(
                                 let next_val = !audio_playing();
                                 audio_playing.set(next_val);
                                 if next_val {
+                                    audio_status.set("Downloading...".to_string());
                                     let url = audio_url();
                                     let repeat = if audio_repeat() { "true" } else { "false" };
+                                    
+                                    // Use System.Media.SoundPlayer for reliable headless execution without window flashing.
+                                    // Download file locally to a temp path so we can cleanly report "Downloading" and "Playing" states,
+                                    // then launch the process completely hidden via WScript.Shell (Window Style 0).
                                     let cmd = format!(
-                                        "Start-Process powershell -ArgumentList \"-STA -WindowStyle Hidden -Command \\\"#CumsterSound; Add-Type -AssemblyName PresentationCore; $p = New-Object System.Windows.Media.MediaPlayer; $p.Open((New-Object System.Uri('{}'))); $p.Play(); if ('{}' -eq 'true') {{ $p.MediaEnded += {{ $p.Position = [System.TimeSpan]::Zero; $p.Play() }} }}; while ($true) {{ Start-Sleep -Seconds 1 }}\\\"\"",
+                                        r#"Write-Output 'CUMSTER_AUDIO_STATUS:Downloading'; $url = '{}'; $temp = Join-Path $env:TEMP 'cumster_sound.wav'; try {{ [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri $url -OutFile $temp -ErrorAction Stop; Write-Output 'CUMSTER_AUDIO_STATUS:Playing'; $innerCmd = '[void](\"CumsterSound\"); $p = New-Object System.Media.SoundPlayer; $p.SoundLocation = \"' + $temp + '\"'; if ('{}' -eq 'true') {{ $innerCmd += '; $p.PlayLooping(); while ($true) {{ Start-Sleep -Seconds 1 }}' }} else {{ $innerCmd += '; $p.PlaySync()' }}; $arguments = '-STA -NoProfile -NonInteractive -WindowStyle Hidden -Command \"' + $innerCmd + '\"'; $w = New-Object -ComObject WScript.Shell; $w.Run('powershell.exe ' + $arguments, 0, $false); }} catch {{ Write-Output 'CUMSTER_AUDIO_STATUS:Error'; }}"#,
                                         url,
-                                        repeat,
+                                        repeat
                                     );
                                     on_dispatch_cmd.call((ShellType::Powershell, cmd));
                                 } else {
+                                    audio_status.set("Stopped".to_string());
                                     let cmd = "(Get-CimInstance Win32_Process -Filter \"Name = 'powershell.exe'\" -ErrorAction SilentlyContinue) | Where-Object { $_.CommandLine -like '*CumsterSound*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
                                     on_dispatch_cmd.call((ShellType::Powershell, cmd.to_string()));
                                 }
