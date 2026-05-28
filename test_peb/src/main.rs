@@ -1,4 +1,4 @@
-use std::mem;
+#![allow(non_snake_case)]
 
 #[repr(C)]
 struct UNICODE_STRING {
