@@ -474,3 +474,167 @@ pub fn obf_bytes(input: TokenStream) -> TokenStream {
 
     TokenStream::from(expanded)
 }
+
+#[proc_macro]
+pub fn obf_include_bytes(input: TokenStream) -> TokenStream {
+    let input_lit = parse_macro_input!(input as LitStr);
+    let relative_path = input_lit.value();
+    
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
+    let path = std::path::Path::new(&manifest_dir).join(relative_path);
+    
+    let value_bytes = std::fs::read(&path).expect(&format!("obf_include_bytes! could not read file: {:?}", path));
+    let params = generate_obf_params(&value_bytes);
+    
+    let len = params.len;
+    let seed = params.seed;
+    let inc = params.inc;
+    let shift1 = params.shift1;
+    let shift2 = params.shift2;
+    let shift3 = params.shift3;
+    let encrypted = params.encrypted;
+    
+    let stack_limit = if let Ok(val) = std::env::var("OBF_STACK_LIMIT") {
+        val.parse::<usize>().unwrap_or(1024)
+    } else {
+        1024
+    };
+    
+    let is_std = cfg!(feature = "std");
+    let is_alloc = cfg!(feature = "alloc") || is_std;
+    
+    if len > stack_limit && !is_alloc {
+        return syn::Error::new(
+            input_lit.span(),
+            format!("Byte string length ({}) exceeds stack allocation limit ({}) and 'alloc' feature is disabled!", len, stack_limit)
+        ).to_compile_error().into();
+    }
+    
+    let decrypt_step = quote! {
+        s = s.wrapping_add(#inc);
+        let mut z = s;
+        z ^= z >> #shift1;
+        z = z.wrapping_mul(0xBF58476D1CE4E5B9);
+        z ^= z >> #shift2;
+        z = z.wrapping_mul(0x94D049BB133111EB);
+        z ^= z >> #shift3;
+    };
+
+    let (data_field, new_impl, drop_impl) = if len <= stack_limit {
+        (
+            quote! { data: [u8; L] },
+            quote! {
+                let mut data = [0u8; L];
+                let mut s: u64 = ::core::hint::black_box(#seed);
+                let mut i = 0;
+                while i < L {
+                    #decrypt_step
+                    data[i] = E[i] ^ (z as u8);
+                    i += 1;
+                }
+                Self { data }
+            },
+            quote! {
+                unsafe {
+                    let ptr = self.data.as_mut_ptr();
+                    let mut i = 0;
+                    while i < L {
+                        ::core::ptr::write_volatile(ptr.add(i), 0);
+                        i += 1;
+                    }
+                }
+            }
+        )
+    } else {
+        let vec_type = if is_std {
+            quote! { ::std::vec::Vec }
+        } else {
+            quote! { ::alloc::vec::Vec }
+        };
+        
+        (
+            quote! { data: #vec_type<u8> },
+            quote! {
+                let mut data = #vec_type::new();
+                data.resize(L, 0u8);
+                let mut s: u64 = ::core::hint::black_box(#seed);
+                let mut i = 0;
+                while i < L {
+                    #decrypt_step
+                    data[i] = E[i] ^ (z as u8);
+                    i += 1;
+                }
+                Self { data }
+            },
+            quote! {
+                unsafe {
+                    let ptr = self.data.as_mut_ptr();
+                    let cap = self.data.capacity();
+                    let mut i = 0;
+                    while i < cap {
+                        ::core::ptr::write_volatile(ptr.add(i), 0);
+                        i += 1;
+                    }
+                }
+            }
+        )
+    };
+
+    let expanded = quote! {
+        {
+            const L: usize = #len;
+            static E: [u8; L] = [#(#encrypted),*];
+            
+            struct DecryptedBytesTemp {
+                #data_field
+            }
+            
+            impl DecryptedBytesTemp {
+                #[inline(always)]
+                fn new() -> Self {
+                    #new_impl
+                }
+            }
+            
+            impl ::core::ops::Deref for DecryptedBytesTemp {
+                type Target = [u8];
+                #[inline(always)]
+                fn deref(&self) -> &Self::Target {
+                    &self.data
+                }
+            }
+            
+            impl ::core::ops::Drop for DecryptedBytesTemp {
+                #[inline(always)]
+                fn drop(&mut self) {
+                    #drop_impl
+                }
+            }
+            
+            impl ::core::cmp::PartialEq<[u8; L]> for DecryptedBytesTemp {
+                #[inline(always)]
+                fn eq(&self, other: &[u8; L]) -> bool {
+                    &self.data[..] == &other[..]
+                }
+            }
+            
+            impl ::core::cmp::PartialEq<&[u8]> for DecryptedBytesTemp {
+                #[inline(always)]
+                fn eq(&self, other: &&[u8]) -> bool {
+                    &self.data[..] == *other
+                }
+            }
+            
+            impl ::core::convert::AsRef<[u8]> for DecryptedBytesTemp {
+                #[inline(always)]
+                fn as_ref(&self) -> &[u8] {
+                    &self.data
+                }
+            }
+            
+            DecryptedBytesTemp::new()
+        }
+    };
+
+    TokenStream::from(expanded)
+}

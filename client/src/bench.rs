@@ -236,11 +236,11 @@ pub async fn handle_benchmark_args(args: &[String]) -> Result<bool> {
 
 pub async fn run_headless_benchmark(ping_count: u32, chunk_count: u32, chunk_size: u32) -> Result<()> {
     let cfg = config::Config::load()?;
-    let ca_cert = include_bytes!("../../certs/ca_cert.der");
-    let client_cert = include_bytes!("../../certs/client_cert.der");
-    let client_key = include_bytes!("../../certs/client_key.der");
+    let ca_cert = obf_macro::obf_include_bytes!("../certs/ca_cert.der");
+    let client_cert = obf_macro::obf_include_bytes!("../certs/client_cert.der");
+    let client_key = obf_macro::obf_include_bytes!("../certs/client_key.der");
 
-    let endpoint = create_client_endpoint(cfg.bind_addr, ca_cert, client_cert, client_key)?;
+    let endpoint = create_client_endpoint(cfg.bind_addr, &ca_cert, &client_cert, &client_key)?;
 
     println!("\x1b[90mConnecting to server at {}...\x1b[0m", cfg.server_addr);
     let connecting = endpoint.connect(cfg.server_addr, &cfg.server_name)?;
