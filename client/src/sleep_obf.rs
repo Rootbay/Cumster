@@ -208,6 +208,10 @@ pub fn obfuscated_sleep(duration: Duration) {
         let _ = windows::Win32::System::Threading::DeleteTimerQueueEx(h_timer_queue, INVALID_HANDLE_VALUE);
         let _ = CloseHandle(h_event);
         
+        // Wait briefly for the Thread Pool worker to finish executing the final trampoline and restore its context
+        // before we free the memory it is actively executing from!
+        std::thread::sleep(Duration::from_millis(100));
+        
         windows::Win32::System::Memory::VirtualFree(shellcode_addr, 0, windows::Win32::System::Memory::MEM_RELEASE).unwrap();
         std::alloc::dealloc(obf_vars_ptr as *mut u8, layout);
     }

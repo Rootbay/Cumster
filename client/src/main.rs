@@ -150,23 +150,24 @@ async fn run_main() -> Result<()> {
         tracing::debug!("Attempting to connect to {}", cfg.server_addr);
         match endpoint.connect(cfg.server_addr, &cfg.server_name) {
             Ok(connecting) => {
-                let connection = match connecting.into_0rtt() {
+                let connection_opt = match connecting.into_0rtt() {
                     Ok((conn, _zero_rtt_accepted)) => {
                         tracing::debug!("Connected to server via 0-RTT!");
-                        conn
+                        Some(conn)
                     }
                     Err(connecting) => match connecting.await {
                         Ok(conn) => {
                             tracing::debug!("Connected to server via 1-RTT!");
-                            conn
+                            Some(conn)
                         }
                         Err(e) => {
                             tracing::error!("Failed to establish connection: {}", e);
-                            continue;
+                            None
                         }
                     }
                 };
                 
+                if let Some(connection) = connection_opt {
                 let handle_res = dispatcher::handle_connection(
                     connection.clone(),
                     plugin_manager.clone(),
@@ -203,6 +204,7 @@ async fn run_main() -> Result<()> {
                     // Gracefully close connection after check-in/streaming is finished
                     connection.close(0u32.into(), b"beacon_complete");
                     let _ = endpoint.wait_idle().await;
+                }
             },
             Err(e) => tracing::error!("Failed to initiate connection: {}", e),
         }
