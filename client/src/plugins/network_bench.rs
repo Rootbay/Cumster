@@ -112,7 +112,7 @@ impl Plugin for NetworkBenchPlugin {
                         tokio::spawn(async move {
                             // Register global download channel
                             {
-                                let mut lock = DOWNLOAD_CHANNEL.lock().unwrap();
+                                let mut lock = DOWNLOAD_CHANNEL.lock().unwrap_or_else(|e| e.into_inner());
                                 *lock = Some(d_tx);
                             }
 
@@ -139,7 +139,7 @@ impl Plugin for NetworkBenchPlugin {
 
                             // Clear global download channel
                             {
-                                let mut lock = DOWNLOAD_CHANNEL.lock().unwrap();
+                                let mut lock = DOWNLOAD_CHANNEL.lock().unwrap_or_else(|e| e.into_inner());
                                 *lock = None;
                             }
 

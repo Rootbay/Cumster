@@ -195,7 +195,7 @@ impl DxgiCapture {
 
             let adapter =
                 target_adapter.ok_or_else(|| anyhow::anyhow!("Monitor index out of bounds"))?;
-            let output = target_output.unwrap();
+            let output = target_output.ok_or_else(|| anyhow::anyhow!("Target output not found"))?;
 
             let mut device = None;
             let mut context = None;
@@ -253,7 +253,7 @@ impl DxgiCapture {
                 None,
                 Some(&raw mut decoder_tex),
             ).safe_err()?;
-            let decoder_tex = decoder_tex.unwrap();
+            let decoder_tex = decoder_tex.ok_or_else(|| anyhow::anyhow!("Failed to create decoder_tex"))?;
 
             let tex_desc_nv12_render = D3D11_TEXTURE2D_DESC {
                 Width: resolved_width,
@@ -276,7 +276,7 @@ impl DxgiCapture {
                 None,
                 Some(&raw mut render_tex),
             ).safe_err()?;
-            let render_tex = render_tex.unwrap();
+            let render_tex = render_tex.ok_or_else(|| anyhow::anyhow!("Failed to create render_tex"))?;
 
             let tex_desc_nv12_staging = D3D11_TEXTURE2D_DESC {
                 Width: resolved_width,
@@ -340,7 +340,7 @@ impl DxgiCapture {
                 &raw const input_view_desc,
                 Some(&raw mut vp_input_view),
             ).safe_err()?;
-            let vp_input_view = vp_input_view.unwrap();
+            let vp_input_view = vp_input_view.ok_or_else(|| anyhow::anyhow!("Failed to create vp_input_view"))?;
 
             let mut output_view_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC::default();
             output_view_desc.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
@@ -353,7 +353,7 @@ impl DxgiCapture {
                 &raw const output_view_desc,
                 Some(&raw mut vp_output_view),
             ).safe_err()?;
-            let vp_output_view = vp_output_view.unwrap();
+            let vp_output_view = vp_output_view.ok_or_else(|| anyhow::anyhow!("Failed to create vp_output_view"))?;
 
             Ok((
                 device,

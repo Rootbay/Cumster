@@ -611,7 +611,7 @@ pub fn extract_chromium_leveldb(
     let temp_dir = std::env::temp_dir().join(format!(
         "{}_leveldb_{}",
         browser_name.replace(" ", "_"),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or(std::time::Duration::from_secs(0)).as_millis()
     ));
     
     // Copy the entire directory

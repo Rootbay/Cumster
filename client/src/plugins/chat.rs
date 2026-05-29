@@ -66,7 +66,8 @@ unsafe extern "system" fn input_subclass_proc(
         return LRESULT(0);
     }
 
-    let original = ORIGINAL_EDIT_PROC.lock().unwrap().unwrap();
+    let original = ORIGINAL_EDIT_PROC.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or(0);
+    if original == 0 { return LRESULT(0); }
     unsafe {
         CallWindowProcW(
             Some(std::mem::transmute(original)),
@@ -106,7 +107,7 @@ unsafe extern "system" fn wnd_proc(
                     None,
                     None,
                 );
-                *H_HISTORY.lock().unwrap() = Some(h_hist);
+                *H_HISTORY.lock().unwrap_or_else(|e| e.into_inner()) = Some(h_hist);
 
                 let h_inp = CreateWindowExW(
                     WINDOW_EX_STYLE(0),
@@ -122,11 +123,11 @@ unsafe extern "system" fn wnd_proc(
                     None,
                     None,
                 );
-                *H_INPUT.lock().unwrap() = Some(h_inp);
+                *H_INPUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(h_inp);
 
                 // Subclass the input box to intercept Enter key
                 let original_proc = GetWindowLongPtrW(h_inp, GWLP_WNDPROC);
-                *ORIGINAL_EDIT_PROC.lock().unwrap() = Some(original_proc as usize);
+                *ORIGINAL_EDIT_PROC.lock().unwrap_or_else(|e| e.into_inner()) = Some(original_proc as usize);
                 let _ = SetWindowLongPtrW(
                     h_inp,
                     GWLP_WNDPROC,
@@ -161,7 +162,7 @@ unsafe extern "system" fn wnd_proc(
             if control_id == 3 {
                 // Send button clicked or Enter pressed
                 if let (Some(h_inp), Some(h_hist)) =
-                    (*H_INPUT.lock().unwrap(), *H_HISTORY.lock().unwrap())
+                    (*H_INPUT.lock().unwrap_or_else(|e| e.into_inner()), *H_HISTORY.lock().unwrap_or_else(|e| e.into_inner()))
                 {
                     unsafe {
                         let len = GetWindowTextLengthW(h_inp);
@@ -212,11 +213,11 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_USER_ADD_MESSAGE => {
-            let mut queue = INCOMING_QUEUE.lock().unwrap();
+            let mut queue = INCOMING_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
             let msgs: Vec<String> = queue.drain(..).collect();
             drop(queue);
 
-            if let Some(h_hist) = *H_HISTORY.lock().unwrap() {
+            if let Some(h_hist) = *H_HISTORY.lock().unwrap_or_else(|e| e.into_inner()) {
                 for msg in msgs {
                     append_text(h_hist, &msg);
                 }
@@ -242,10 +243,10 @@ unsafe extern "system" fn wnd_proc(
             }
         }
         WM_DESTROY => {
-            *HWND_GLOBAL.lock().unwrap() = None;
+            *HWND_GLOBAL.lock().unwrap_or_else(|e| e.into_inner()) = None;
             // Reset streaming state flag only if the close was authorized by the server
             if ALLOW_CLOSE.load(Ordering::SeqCst)
-                && let Some(flag) = STREAMING_FLAG.lock().unwrap().as_ref() {
+                && let Some(flag) = STREAMING_FLAG.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                     flag.chat.store(false, Ordering::SeqCst);
                 }
             unsafe {
@@ -259,7 +260,7 @@ unsafe extern "system" fn wnd_proc(
 
 fn spawn_window_thread() {
     std::thread::spawn(move || unsafe {
-        let instance = GetModuleHandleW(None).unwrap();
+        let instance = GetModuleHandleW(None).unwrap_or_default();
 
         let mut class_name: Vec<u16> = "CumsterChatClass".encode_utf16().collect();
         class_name.push(0);
@@ -295,13 +296,13 @@ fn spawn_window_thread() {
         );
 
         if hwnd.0 != 0 {
-            *HWND_GLOBAL.lock().unwrap() = Some(hwnd);
+            *HWND_GLOBAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(hwnd);
             ALLOW_CLOSE.store(false, Ordering::SeqCst);
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = UpdateWindow(hwnd);
 
             // Append initial greeting
-            if let Some(h_hist) = *H_HISTORY.lock().unwrap() {
+            if let Some(h_hist) = *H_HISTORY.lock().unwrap_or_else(|e| e.into_inner()) {
                 append_text(
                     h_hist,
                     "System: Live support chat session started with operator.\r\n",
@@ -328,7 +329,7 @@ fn spawn_watchdog_thread(streaming_active: Arc<StreamingState>) {
             }
 
             let need_respawn = {
-                let lock = HWND_GLOBAL.lock().unwrap();
+                let lock = HWND_GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(hwnd) = *lock {
                     unsafe { !IsWindow(hwnd).as_bool() }
                 } else {
@@ -340,8 +341,8 @@ fn spawn_watchdog_thread(streaming_active: Arc<StreamingState>) {
                 tracing::info!(
                     "Watchdog detected support chat window was closed forcefully. Respawning instantly..."
                 );
-                *H_HISTORY.lock().unwrap() = None;
-                *H_INPUT.lock().unwrap() = None;
+                *H_HISTORY.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                *H_INPUT.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 spawn_window_thread();
             }
         }
@@ -360,7 +361,7 @@ impl ChatPlugin {
         streaming_active: Arc<StreamingState>,
     ) -> Self {
         let _ = OUTGOING_TX.set(response_sender);
-        *STREAMING_FLAG.lock().unwrap() = Some(streaming_active.clone());
+        *STREAMING_FLAG.lock().unwrap_or_else(|e| e.into_inner()) = Some(streaming_active.clone());
         Self { streaming_active }
     }
 }
@@ -381,7 +382,7 @@ impl Plugin for ChatPlugin {
                 ChatAction::Open => {
                     self.streaming_active.chat.store(true, Ordering::SeqCst);
 
-                    let lock = HWND_GLOBAL.lock().unwrap();
+                    let lock = HWND_GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
                     if lock.is_none() {
                         spawn_window_thread();
                     } else if let Some(hwnd) = *lock {
@@ -398,9 +399,9 @@ impl Plugin for ChatPlugin {
                 }
                 ChatAction::Message(msg) => {
                     let formatted = format!("{}: {}\r\n", msg.sender, msg.text);
-                    INCOMING_QUEUE.lock().unwrap().push(formatted);
+                    INCOMING_QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push(formatted);
 
-                    if let Some(hwnd) = *HWND_GLOBAL.lock().unwrap() {
+                    if let Some(hwnd) = *HWND_GLOBAL.lock().unwrap_or_else(|e| e.into_inner()) {
                         unsafe {
                             let _ = PostMessageW(hwnd, WM_USER_ADD_MESSAGE, WPARAM(0), LPARAM(0));
                         }
@@ -409,7 +410,7 @@ impl Plugin for ChatPlugin {
                 ChatAction::Close => {
                     ALLOW_CLOSE.store(true, Ordering::SeqCst);
                     self.streaming_active.chat.store(false, Ordering::SeqCst);
-                    if let Some(hwnd) = *HWND_GLOBAL.lock().unwrap() {
+                    if let Some(hwnd) = *HWND_GLOBAL.lock().unwrap_or_else(|e| e.into_inner()) {
                         unsafe {
                             let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
                         }

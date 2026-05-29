@@ -326,7 +326,7 @@ impl AudioPlugin {
             drop(stream);
         });
 
-        *self.active_stream_tx.lock().unwrap() = Some(tx);
+        *self.active_stream_tx.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
         self.streaming_flag
             .audio
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -339,7 +339,7 @@ impl AudioPlugin {
     }
 
     fn stop_stream(&self) -> Result<Vec<u8>> {
-        if let Some(tx) = self.active_stream_tx.lock().unwrap().take() {
+        if let Some(tx) = self.active_stream_tx.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = tx.send(());
         }
         self.streaming_flag

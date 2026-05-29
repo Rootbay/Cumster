@@ -186,7 +186,7 @@ pub fn run_benchmark(
                         let original_len = accumulator.len();
                         let compressed_len = compressed.len();
 
-                        let mut lock = metrics_clone.lock().unwrap();
+                        let mut lock = metrics_clone.lock().unwrap_or_else(|e| e.into_inner());
                         lock.push(AudioMetric {
                             _seq: seq,
                             original_size: original_len,
@@ -226,8 +226,8 @@ pub fn run_benchmark(
     let stream = if dummy_type.is_some() {
         None
     } else {
-        let dev = device.as_ref().unwrap();
-        let cfg = stream_config.as_ref().unwrap();
+        let dev = device.as_ref().ok_or_else(|| anyhow::anyhow!("Device not found"))?;
+        let cfg = stream_config.as_ref().ok_or_else(|| anyhow::anyhow!("Stream config not found"))?;
         let stream_res = match sample_format {
             cpal::SampleFormat::F32 => {
                 let ring_buffer_clone = ring_buffer_clone.clone();
@@ -425,7 +425,7 @@ pub fn run_benchmark(
 
     // 5. Compile and Print Performance Report
     let elapsed = benchmark_start.elapsed();
-    let collected_metrics = metrics.lock().unwrap();
+    let collected_metrics = metrics.lock().unwrap_or_else(|e| e.into_inner());
     print_summary_report(&collected_metrics, elapsed, &active_name, sample_rate, target_sample_rate, channels, &sample_format);
 
     Ok(())

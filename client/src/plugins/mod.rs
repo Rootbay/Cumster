@@ -199,7 +199,7 @@ impl PluginManager {
         } else {
             // Check if dynamic plugin registered a handler
             let handler_opt = {
-                let lock = self.host_state.handlers.read().unwrap();
+                let lock = self.host_state.handlers.read().unwrap_or_else(|e| e.into_inner());
                 lock.get(&plugin_id).copied()
             };
 
@@ -296,19 +296,13 @@ impl PluginManager {
                 HANDLE::default()
             );
 
-            if h_file.is_err() {
-                return Err(anyhow::anyhow!("CreateFileA failed on sacrificial DLL"));
-            }
-            let h_file = h_file.unwrap();
+            let h_file = h_file.map_err(|e| anyhow::anyhow!("CreateFileA failed on sacrificial DLL: {:?}", e))?;
 
             let protect = PAGE_PROTECTION_FLAGS(PAGE_EXECUTE_WRITECOPY.0 | SEC_IMAGE);
             let h_map = CreateFileMappingA(h_file, None, protect, 0, 0, None);
             let _ = CloseHandle(h_file);
 
-            if h_map.is_err() {
-                return Err(anyhow::anyhow!("CreateFileMappingA failed"));
-            }
-            let h_map = h_map.unwrap();
+            let h_map = h_map.map_err(|e| anyhow::anyhow!("CreateFileMappingA failed: {:?}", e))?;
 
             let addr = MapViewOfFile(h_map, FILE_MAP_COPY | FILE_MAP_EXECUTE, 0, 0, 0);
             let _ = CloseHandle(h_map);

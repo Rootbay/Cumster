@@ -42,7 +42,7 @@ pub fn expand_env_vars(path: &str) -> String {
                 } else if next_c == '\\' || next_c == '/' {
                     break;
                 } else {
-                    var_name.push(chars.next().unwrap());
+                    var_name.push(chars.next().unwrap_or('?'));
                 }
             }
             if found_closing && !var_name.is_empty() {
@@ -151,7 +151,7 @@ pub fn find_latest_discord_exe() -> Option<String> {
                             .split('.')
                             .map(|s| s.parse::<u32>().unwrap_or(0))
                             .collect();
-                        if latest_ver.is_none() || ver_parts > *latest_ver.as_ref().unwrap() {
+                        if latest_ver.as_ref().map_or(true, |lv| ver_parts > *lv) {
                             let exe_path = path.join(obf_macro::obf!("Discord.exe").as_str());
                             if exe_path.exists() {
                                 latest_ver = Some(ver_parts);
@@ -370,7 +370,7 @@ pub mod syscalls {
         let ntdll_name: Vec<u16> = obf_macro::obf!("ntdll.dll").as_str().encode_utf16().chain(std::iter::once(0)).collect();
         let h_ntdll = GetModuleHandleW(PCWSTR(ntdll_name.as_ptr())).unwrap_or_default();
         if h_ntdll.is_invalid() { return 0; }
-        let c_name = std::ffi::CString::new(name).unwrap();
+        let c_name = std::ffi::CString::new(name).unwrap_or_default();
         let addr = GetProcAddress(h_ntdll, PCSTR(c_name.as_ptr() as *const u8));
         if let Some(func) = addr {
             let ptr = func as *const u8;
@@ -629,7 +629,7 @@ pub fn spawn_isolated_app(
                     lp_attr_list,
                     0,
                     PROC_THREAD_ATTRIBUTE_PARENT_PROCESS as usize,
-                    Some(parent_handle.as_ref().unwrap() as *const _ as *const std::ffi::c_void),
+                    Some(parent_handle.as_ref().unwrap_or(&HANDLE(0)) as *const _ as *const std::ffi::c_void),
                     std::mem::size_of::<HANDLE>(),
                     None,
                     None,

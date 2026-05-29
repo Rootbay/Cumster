@@ -141,7 +141,7 @@ impl TaskManagerPlugin {
 
                     // 1. Lock and refresh System
                     let (raw_processes, perf_info) = {
-                        let mut sys = system_bg.lock().unwrap();
+                        let mut sys = system_bg.lock().unwrap_or_else(|e| e.into_inner());
                         let refresh_kind = ProcessRefreshKind::new()
                             .with_user(sysinfo::UpdateKind::Always)
                             .with_cpu()
@@ -177,8 +177,8 @@ impl TaskManagerPlugin {
                     };
 
                     // 2. Perform user list queries and username lookups outside the system lock
-                    let mut users_list = users_bg.lock().unwrap();
-                    let mut uc = user_cache_bg.lock().unwrap();
+                    let mut users_list = users_bg.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut uc = user_cache_bg.lock().unwrap_or_else(|e| e.into_inner());
 
                     // Pre-scan for missing user IDs
                     let mut missing_uids = std::collections::HashSet::new();
@@ -190,7 +190,7 @@ impl TaskManagerPlugin {
                     }
 
                     if !missing_uids.is_empty() {
-                        let mut last_refresh = last_user_refresh_bg.lock().unwrap();
+                        let mut last_refresh = last_user_refresh_bg.lock().unwrap_or_else(|e| e.into_inner());
                         let should_refresh = last_refresh
                             .map(|inst| inst.elapsed() > Duration::from_secs(30))
                             .unwrap_or(true);
@@ -228,7 +228,7 @@ impl TaskManagerPlugin {
                         });
                     }
 
-                    let mut cache = process_cache_bg.lock().unwrap();
+                    let mut cache = process_cache_bg.lock().unwrap_or_else(|e| e.into_inner());
                     cache.last_refresh = Some(Instant::now());
                     cache.processes = processes;
                     cache.performance = Some(perf_info);
@@ -243,7 +243,7 @@ impl TaskManagerPlugin {
         match req {
             TaskManagerRequest::GetProcesses => {
                 let processes = {
-                    let cache = self.process_cache.lock().unwrap();
+                    let cache = self.process_cache.lock().unwrap_or_else(|e| e.into_inner());
                     cache.processes.clone()
                 };
                 Ok(TaskManagerResponse::ProcessList(processes))
@@ -265,7 +265,7 @@ impl TaskManagerPlugin {
                     #[cfg(target_os = "windows")]
                     let _privilege_enabled = try_enable_debug_privilege();
 
-                    let mut sys = system.lock().unwrap();
+                    let mut sys = system.lock().unwrap_or_else(|e| e.into_inner());
                     let sys_pid = sysinfo::Pid::from_u32(pid);
                     sys.refresh_process(sys_pid);
                     
@@ -305,7 +305,7 @@ impl TaskManagerPlugin {
             }
             TaskManagerRequest::GetPerformance => {
                 let perf_opt = {
-                    let cache = self.process_cache.lock().unwrap();
+                    let cache = self.process_cache.lock().unwrap_or_else(|e| e.into_inner());
                     cache.performance.clone()
                 };
                 
@@ -314,7 +314,7 @@ impl TaskManagerPlugin {
                 } else {
                     let system = self.system.clone();
                     let perf_result = tokio::task::spawn_blocking(move || {
-                        let mut sys = system.lock().unwrap();
+                        let mut sys = system.lock().unwrap_or_else(|e| e.into_inner());
                         sys.refresh_cpu();
                         sys.refresh_memory();
 

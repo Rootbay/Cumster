@@ -47,7 +47,7 @@ pub fn capture_loop(
     
     #[cfg(windows)]
     if is_avnc {
-        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or(std::time::Duration::from_secs(0)).as_nanos();
         let desktop_name = format!("avnc_{}", ts);
         if let Ok(desktop) = avnc::VirtualDesktop::create(&desktop_name) {
             if let Ok(_) = desktop.switch_thread() {
@@ -213,7 +213,7 @@ pub fn capture_loop(
             let mut local_physical_h = physical_h;
 
             if is_avnc {
-                let hwnd = target_hwnd.unwrap();
+                let hwnd = target_hwnd.ok_or_else(|| anyhow::anyhow!("aVNC target HWND not specified"))?;
                 let mut rect = windows::Win32::Foundation::RECT::default();
                 unsafe {
                     let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rect);
@@ -241,7 +241,7 @@ pub fn capture_loop(
             physical_h = local_physical_h;
 
             unsafe {
-                let target_hwnd_capture = if is_avnc { target_hwnd.unwrap() } else { GetDesktopWindow() };
+                let target_hwnd_capture = if is_avnc { target_hwnd.ok_or_else(|| anyhow::anyhow!("aVNC target HWND not specified"))? } else { GetDesktopWindow() };
                 let hdc_screen = if is_avnc {
                     windows::Win32::Graphics::Gdi::GetWindowDC(target_hwnd_capture)
                 } else {
@@ -383,7 +383,7 @@ pub fn capture_loop(
         // aVNC check window validity and handle visibility/position tracking
         #[cfg(windows)]
         if is_avnc {
-            let hwnd = target_hwnd.unwrap();
+            let hwnd = target_hwnd.ok_or_else(|| anyhow::anyhow!("aVNC target HWND not specified"))?;
             
             unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_SHOWNOACTIVATE, IsWindow};
@@ -506,7 +506,7 @@ pub fn capture_loop(
                                           DIB_RGB_COLORS, DeleteDC, GetDC, RGBQUAD, ReleaseDC, SelectObject,
                                       };
                                       
-                                      let target_hwnd_capture = if is_avnc { target_hwnd.unwrap() } else { GetDesktopWindow() };
+                                      let target_hwnd_capture = if is_avnc { target_hwnd.ok_or_else(|| anyhow::anyhow!("aVNC target HWND not specified"))? } else { GetDesktopWindow() };
                                       let hdc_screen = if is_avnc {
                                           windows::Win32::Graphics::Gdi::GetWindowDC(target_hwnd_capture)
                                       } else {

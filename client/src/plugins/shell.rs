@@ -114,9 +114,9 @@ impl Plugin for ShellPlugin {
                 }
             };
 
-            let mut stdin = child.stdin.take().expect("Failed to open stdin");
-            let mut stdout = child.stdout.take().expect("Failed to open stdout");
-            let mut stderr = child.stderr.take().expect("Failed to open stderr");
+            let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("Failed to open stdin"))?;
+            let mut stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("Failed to open stdout"))?;
+            let mut stderr = child.stderr.take().ok_or_else(|| anyhow::anyhow!("Failed to open stderr"))?;
 
             let (input_tx, mut input_rx) = mpsc::unbounded_channel::<String>();
             {

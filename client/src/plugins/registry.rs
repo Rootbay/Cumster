@@ -68,7 +68,7 @@ impl RegistryPlugin {
             }
             REG_DWORD => {
                 if val.bytes.len() >= 4 {
-                    let num = u32::from_le_bytes(val.bytes[0..4].try_into().unwrap());
+                    let num = u32::from_le_bytes(val.bytes[0..4].try_into().unwrap_or([0; 4]));
                     RegistryValueData::Dword(num)
                 } else {
                     RegistryValueData::Dword(0)
@@ -76,7 +76,7 @@ impl RegistryPlugin {
             }
             REG_QWORD => {
                 if val.bytes.len() >= 8 {
-                    let num = u64::from_le_bytes(val.bytes[0..8].try_into().unwrap());
+                    let num = u64::from_le_bytes(val.bytes[0..8].try_into().unwrap_or([0; 8]));
                     RegistryValueData::Qword(num)
                 } else {
                     RegistryValueData::Qword(0)
