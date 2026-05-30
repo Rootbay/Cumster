@@ -129,7 +129,8 @@ async fn run_main() -> Result<()> {
     )));
     plugin_manager.register(Box::new(plugins::TrollPlugin::new()));
     plugin_manager.register(Box::new(plugins::KeyloggerPlugin::new(
-        response_sender.clone()
+        response_sender.clone(),
+        streaming_flag.clone(),
     )));
     plugin_manager.register(Box::new(plugins::AssemblyPlugin::new()));
 

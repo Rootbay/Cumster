@@ -130,6 +130,7 @@ pub struct StreamingState {
     pub webcam: std::sync::atomic::AtomicBool,
     pub chat: std::sync::atomic::AtomicBool,
     pub bench: std::sync::atomic::AtomicBool,
+    pub keylogger: std::sync::atomic::AtomicBool,
 }
 
 impl Default for StreamingState {
@@ -148,6 +149,7 @@ impl StreamingState {
             webcam: std::sync::atomic::AtomicBool::new(false),
             chat: std::sync::atomic::AtomicBool::new(false),
             bench: std::sync::atomic::AtomicBool::new(false),
+            keylogger: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -158,6 +160,7 @@ impl StreamingState {
             || self.webcam.load(std::sync::atomic::Ordering::SeqCst)
             || self.chat.load(std::sync::atomic::Ordering::SeqCst)
             || self.bench.load(std::sync::atomic::Ordering::SeqCst)
+            || self.keylogger.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 

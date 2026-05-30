@@ -248,6 +248,11 @@ impl Drop for StreamingCleanupGuard {
                 let _ = pm_lock.dispatch(7, 0, &payload).await;
             }
 
+            // 4. Stop keylogger
+            if let Ok(payload) = bincode::serialize(&shared::models::keylogger::KeyloggerAction::Stop) {
+                let _ = pm_lock.dispatch(16, 130, &payload).await;
+            }
+
             if was_streaming {
                 tracing::info!("Disconnected: Cleared all active streaming capture plugins.");
             }

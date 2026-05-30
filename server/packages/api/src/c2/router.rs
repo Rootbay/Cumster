@@ -151,7 +151,7 @@ pub fn handle_incoming_stream(
                             continue; // Don't store webcam frames in DB
                         }
                     }
-                } else if response.origin_plugin_id == 8 {
+                } else if response.origin_plugin_id == 16 {
                     if let Some(ref payload) = response.data {
                         if let Ok(keylogger_resp) = bincode::deserialize::<shared::models::keylogger::KeyloggerResponse>(payload) {
                             match keylogger_resp {
