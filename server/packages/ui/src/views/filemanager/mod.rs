@@ -5,6 +5,7 @@ mod sidebar;
 mod toolbar;
 
 use crate::auth_state::AuthState;
+use crate::tab_state::TabState;
 use dioxus::prelude::*;
 use shared::models::filemanager::{FileAction, FileEntry, FileResponse};
 use shared::models::task::TaskResult;
@@ -73,6 +74,17 @@ fn do_navigate(
 #[component]
 pub fn FileManager(hwid: String) -> Element {
     let auth = use_context::<AuthState>();
+    let tab_state = use_context::<TabState>();
+    let display_name = tab_state.tabs.read()
+        .iter()
+        .find(|t| t.client_hwid.as_deref() == Some(hwid.as_str()))
+        .map(|t| {
+            let user = t.client_username.as_deref().unwrap_or("Unknown");
+            let host = t.client_hostname.as_deref().unwrap_or("Unknown");
+            format!("{}@{}", user, host)
+        })
+        .unwrap_or_else(|| hwid.chars().take(8).collect::<String>());
+
     let mut path_input = use_signal(|| "C:\\".to_string());
     let mut entries = use_signal(Vec::<FileEntry>::new);
     let mut is_loading = use_signal(|| false);
@@ -427,6 +439,7 @@ pub fn FileManager(hwid: String) -> Element {
             },
 
             Toolbar {
+                display_name,
                 path_input,
                 can_go_back: !history.read().is_empty(),
                 can_go_forward: !forward_history.read().is_empty(),
@@ -653,9 +666,19 @@ pub fn FileManager(hwid: String) -> Element {
             }
 
             // Status Bar
-            div { style: "display:flex;align-items:center;justify-content:space-between;padding:4px 16px;background:#2d2d2d;border-top:1px solid #383838;font-size:12px;color:#999;",
-                span { "{item_count()} items" }
-                span { "{status_msg}" }
+            div {
+                style: "display:flex;align-items:center;justify-content:space-between;padding:6px 16px;background:var(--surface-glass);backdrop-filter:blur(8px);border-top:1px solid var(--border-subtle);font-size:11px;color:var(--text-secondary);font-family:monospace;letter-spacing:0.3px;",
+                span { class: "font-semibold", "{item_count()} ITEMS" }
+                span {
+                    class: "flex items-center gap-1.5",
+                    if is_loading() {
+                        span {
+                            class: "w-1.5 h-1.5 rounded-full bg-[var(--accent)]",
+                            style: "box-shadow: 0 0 8px var(--accent); animation: premium-fade 1.2s infinite ease-in-out;"
+                        }
+                    }
+                    span { "{status_msg.read().to_uppercase()}" }
+                }
             }
         }
     }

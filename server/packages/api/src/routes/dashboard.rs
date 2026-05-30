@@ -34,14 +34,52 @@ pub async fn dashboard_stats(
         "SELECT id, hwid, action, plugin_id, created_at FROM activity_log ORDER BY id DESC LIMIT 25"
     ).fetch_all(&state.db).await.unwrap_or_default();
 
+    let mut hwid_to_username = std::collections::HashMap::new();
+
+    // 1. Fetch from persistent table hwid_usernames
+    if let Ok(persistent_rows) = sqlx::query("SELECT hwid, username FROM hwid_usernames")
+        .fetch_all(&state.db)
+        .await
+    {
+        for row in persistent_rows {
+            let hwid: String = row.get("hwid");
+            let username: String = row.get("username");
+            hwid_to_username.insert(hwid, username);
+        }
+    }
+
+    // 2. Fallback to active clients table if any are not in the persistent table yet
+    if let Ok(active_rows) = sqlx::query("SELECT hwid, info_json FROM clients")
+        .fetch_all(&state.db)
+        .await
+    {
+        for row in active_rows {
+            let hwid: String = row.get("hwid");
+            if !hwid_to_username.contains_key(&hwid) {
+                let info_json: String = row.get("info_json");
+                if let Ok(info) = serde_json::from_str::<shared::models::client::ClientInfo>(&info_json) {
+                    hwid_to_username.insert(hwid, info.username);
+                }
+            }
+        }
+    }
+
     let recent_activity: Vec<ActivityEntry> = activity_rows
         .iter()
-        .map(|r| ActivityEntry {
-            id: r.get("id"),
-            hwid: r.try_get("hwid").ok(),
-            action: r.get("action"),
-            plugin_id: r.try_get::<i32, _>("plugin_id").ok().map(|p| p as u16),
-            created_at: r.get("created_at"),
+        .map(|r| {
+            let entry_hwid: Option<String> = r.try_get("hwid").ok();
+            let display_name = entry_hwid
+                .as_ref()
+                .and_then(|h| hwid_to_username.get(h).cloned())
+                .or(entry_hwid);
+
+            ActivityEntry {
+                id: r.get("id"),
+                hwid: display_name,
+                action: r.get("action"),
+                plugin_id: r.try_get::<i32, _>("plugin_id").ok().map(|p| p as u16),
+                created_at: r.get("created_at"),
+            }
         })
         .collect();
 

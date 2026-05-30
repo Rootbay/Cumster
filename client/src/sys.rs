@@ -120,6 +120,68 @@ fn get_locale() -> String {
     }
 }
 
+fn get_fallback_country() -> String {
+    // 1. Try GetUserDefaultGeoName
+    unsafe {
+        let mut buf = [0u16; 16];
+        let len = windows::Win32::Globalization::GetUserDefaultGeoName(&mut buf);
+        if len > 0 {
+            let name = String::from_utf16_lossy(&buf[..len as usize]);
+            let name = name.trim().trim_end_matches(char::from(0)).to_uppercase();
+            if name.len() == 2 {
+                return name;
+            }
+        }
+    }
+
+    // 2. Try User Default Locale Name (e.g. "en-US", "sv-SE")
+    unsafe {
+        let mut buf = [0u16; 85];
+        let len = windows::Win32::Globalization::GetUserDefaultLocaleName(&mut buf);
+        if len > 0 {
+            let locale = String::from_utf16_lossy(&buf[..len as usize]);
+            let locale = locale.trim_end_matches(char::from(0));
+            if let Some(pos) = locale.find('-') {
+                let country = &locale[pos + 1..];
+                let country = country.trim().to_uppercase();
+                if country.len() == 2 {
+                    return country;
+                }
+            }
+        }
+    }
+
+    // 3. Try Active Keyboard Layout language
+    unsafe {
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+        use windows::Win32::Globalization::LCIDToLocaleName;
+        
+        let layout = GetKeyboardLayout(0);
+        let lang_id = (layout.0 as usize) & 0xFFFF;
+        if lang_id > 0 {
+            let mut buf = [0u16; 85];
+            let len = LCIDToLocaleName(
+                lang_id as u32,
+                Some(&mut buf),
+                0,
+            );
+            if len > 0 {
+                let locale = String::from_utf16_lossy(&buf[..len as usize]);
+                let locale = locale.trim_end_matches(char::from(0));
+                if let Some(pos) = locale.find('-') {
+                    let country = &locale[pos + 1..];
+                    let country = country.trim().to_uppercase();
+                    if country.len() == 2 {
+                        return country;
+                    }
+                }
+            }
+        }
+    }
+
+    "US".to_string()
+}
+
 
 /// Pre-warms the system info static `OnceLock` caches and initial System info
 pub fn prewarm_cache() {
@@ -244,7 +306,7 @@ pub fn gather_info() -> ClientInfo {
                 .to_string(),
         ),
         group: Some(option_env!("C2_GROUP").unwrap_or("Default").to_string()),
-        country_code: None,
+        country_code: Some(get_fallback_country()),
         last_seen: None,
         recent_windows,
     }

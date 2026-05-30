@@ -1,6 +1,7 @@
 use crate::auth_state::AuthState;
 use crate::views::clients::components::OsIcon;
 use crate::views::clients::utils::{country_code_to_alpha3, format_last_seen, is_client_online, SortColumn};
+use crate::tab_state::{Tab, TabState};
 use dioxus::prelude::*;
 use lucide_dioxus::Search;
 use shared::models::client::ClientInfo;
@@ -37,265 +38,300 @@ pub fn ClientsGrid(
     let _ = tick();
 
     rsx! {
-        div { class: "glass-panel clients-panel",
-            div { class: "clients-panel-header",
-                h2 { "Clients" }
-                div { class: "clients-controls-bar",
-                    div { class: "search-input-wrapper",
-                        span { class: "search-icon-left",
-                            Search { size: 16 }
-                        }
-                        input {
-                            class: "clients-search-input",
-                            placeholder: "Search clients by HWID, Hostname, Username, or OS...",
-                            value: "{search_query}",
-                            oninput: move |e| search_query.set(e.value().clone()),
-                        }
-                        if !search_query().is_empty() {
-                            button {
-                                class: "search-clear-btn",
-                                onclick: move |_| search_query.set(String::new()),
-                                "×"
+        div {
+            class: "h-full flex flex-col",
+            
+            // Toolbar (Search + Filters + Count)
+            div {
+                class: "flex items-center gap-3 px-4 py-2.5 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)] z-10",
+                
+                // Search Input
+                div {
+                    class: "flex items-center gap-2 flex-1",
+                    Search { size: 13, style: "color: var(--text-secondary);" }
+                    input {
+                        r#type: "text",
+                        placeholder: "Search clients...",
+                        value: "{search_query}",
+                        oninput: move |e| search_query.set(e.value().clone()),
+                        class: "bg-transparent border-none outline-none text-xs text-[var(--text-primary)] flex-1",
+                    }
+                }
+                
+                // Status Filters
+                div {
+                    class: "flex items-center gap-1",
+                    for filter in ["all", "online", "offline"] {
+                        {
+                            let is_active = status_filter() == filter;
+                            let bg = if is_active { "var(--accent-dim)" } else { "transparent" };
+                            let color = if is_active { "var(--accent)" } else { "var(--text-secondary)" };
+                            
+                            rsx! {
+                                button {
+                                    key: "{filter}",
+                                    onclick: move |_| status_filter.set(filter),
+                                    class: "px-2.5 py-1 rounded text-[10px] font-medium uppercase tracking-wide transition-colors border-none cursor-pointer outline-none hover:text-[var(--text-primary)]",
+                                    style: "background: {bg}; color: {color};",
+                                    "{filter}"
+                                }
                             }
                         }
                     }
-                    div { class: "status-filter-tabs",
-                        button {
-                            class: if status_filter() == "all" { "filter-tab-btn active" } else { "filter-tab-btn" },
-                            onclick: move |_| status_filter.set("all"),
-                            "All"
-                        }
-                        button {
-                            class: if status_filter() == "online" { "filter-tab-btn active" } else { "filter-tab-btn" },
-                            onclick: move |_| status_filter.set("online"),
-                            span { style: "width: 6px; height: 6px; border-radius: 50%; background: #34d399; display: inline-block; box-shadow: 0 0 6px #34d399;" }
-                            "Online"
-                        }
-                        button {
-                            class: if status_filter() == "offline" { "filter-tab-btn active" } else { "filter-tab-btn" },
-                            onclick: move |_| status_filter.set("offline"),
-                            span { style: "width: 6px; height: 6px; border-radius: 50%; background: #ef4444; display: inline-block;" }
-                            "Offline"
-                        }
+                }
+                
+                // Total Count badge
+                if let Some(ref filtered) = filtered_clients {
+                    div {
+                        class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                        "{filtered.len()} / {clients.read().as_ref().map_or(0, |l| l.len())}"
                     }
                 }
             }
-            div { class: "clients-table-wrapper",
+
+            // Client Table
+            div {
+                class: "flex-1 overflow-auto bg-transparent",
                 match &filtered_clients {
                     Some(filtered_list) => {
                         if filtered_list.is_empty() {
                             rsx! {
-                                div { style: "margin: 1.5rem; padding: 3rem; text-align: center; background: rgba(255,255,255,0.02); border: 1px dashed rgba(255,255,255,0.1); border-radius: 12px;",
-                                    if clients.read().as_ref().is_none_or(|l| l.is_empty()) {
-                                        "No clients currently connected."
-                                    } else {
-                                        "No clients match your search query."
-                                    }
+                                div { class: "p-12 text-center text-[var(--text-secondary)] text-[13px]",
+                                    "No connected clients match your criteria."
                                 }
                             }
                         } else {
                             rsx! {
-                                table { style: "width: 100%; margin-top: 0; border-collapse: separate; border-spacing: 0; text-align: left;",
+                                table { class: "w-full text-left",
                                     thead {
                                         tr {
-                                            for (label , col) in [
-                                                ("Location", SortColumn::GeoLocation),
-                                                ("IP", SortColumn::IpAddress),
-                                                ("Username", SortColumn::Username),
-                                                ("Group", SortColumn::Group),
-                                                ("OS", SortColumn::OsVersion),
-                                                ("Ping", SortColumn::Ping),
-                                                ("Version", SortColumn::Version),
-                                            ]
-                                            {
-                                                th {
-                                                    style: "padding: 1.2rem; color: #94a3b8; font-weight: 600; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; border-bottom: 1px solid rgba(255,255,255,0.1); cursor: pointer; user-select: none;",
-                                                    onclick: move |_| {
-                                                        if sort_column() == col {
-                                                            sort_ascending.set(!sort_ascending());
-                                                        } else {
-                                                            sort_column.set(col);
-                                                            sort_ascending.set(true);
-                                                        }
-                                                    },
-                                                    "{label} "
-                                                    if sort_column() == col {
-                                                        span {
-                                                            if sort_ascending() {
-                                                                "↑"
+                                            style: "border-bottom: 1px solid var(--border-subtle);",
+                                            
+                                            // Checkbox Column
+                                            th {
+                                                class: "w-8 px-3 py-2",
+                                                input {
+                                                    r#type: "checkbox",
+                                                    class: "custom-checkbox",
+                                                    checked: selected_clients().len() == filtered_list.len() && !filtered_list.is_empty(),
+                                                    onchange: {
+                                                        let hwids: Vec<String> = filtered_list.iter().map(|c| c.hwid.clone()).collect();
+                                                        move |e| {
+                                                            let mut selected = selected_clients.write();
+                                                            if e.checked() {
+                                                                selected.clear();
+                                                                for h in hwids.iter() {
+                                                                    selected.insert(h.clone());
+                                                                }
                                                             } else {
-                                                                "↓"
+                                                                selected.clear();
                                                             }
                                                         }
                                                     }
                                                 }
                                             }
-                                            th { style: "padding: 1.2rem; color: #94a3b8; font-weight: 600; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; border-bottom: 1px solid rgba(255,255,255,0.1);",
-                                                "Last Seen"
+                                            
+                                            // Headers
+                                            for (label, col) in [
+                                                ("USERNAME", SortColumn::Username),
+                                                ("HOSTNAME", SortColumn::Hostname),
+                                                ("OS", SortColumn::OsVersion),
+                                                ("IP", SortColumn::IpAddress),
+                                                ("COUNTRY", SortColumn::GeoLocation),
+                                                ("PING", SortColumn::Ping),
+                                                ("LAST SEEN", SortColumn::None),
+                                                ("STATUS", SortColumn::None),
+                                            ] {
+                                                th {
+                                                    key: "{label}",
+                                                    onclick: move |_| {
+                                                        if col != SortColumn::None {
+                                                            if sort_column() == col {
+                                                                    sort_ascending.set(!sort_ascending());
+                                                            } else {
+                                                                    sort_column.set(col);
+                                                                    sort_ascending.set(true);
+                                                            }
+                                                        }
+                                                    },
+                                                    class: format!("px-3 py-2 text-left text-[10px] font-semibold tracking-wider uppercase text-[var(--text-secondary)] select-none {}", if col != SortColumn::None { "cursor-pointer" } else { "" }),
+                                                    "{label}"
+                                                    if col != SortColumn::None && sort_column() == col {
+                                                        span { class: "ml-1 text-[9px] text-[var(--accent)]",
+                                                            if sort_ascending() { "▲" } else { "▼" }
+                                                        }
+                                                    }
+                                                }
                                             }
+                                            
+                                            // Empty th for Action Column
+                                            th { class: "w-20 px-3 py-2" }
                                         }
                                     }
                                     tbody {
                                         for client in filtered_list {
-                                            tr {
-                                                key: "{client.hwid}",
-                                                class: "table-row",
-                                                style: if selected_clients().contains(&client.hwid) { "background: rgba(217, 119, 6, 0.16); border-left: 3px solid #d97706; cursor: pointer; transition: background 0.1s;" } else { "background: rgba(255,255,255,0.015); border-left: 3px solid transparent; cursor: pointer; transition: background 0.1s;" },
-                                                onclick: {
-                                                    let hwid = client.hwid.clone();
-                                                    move |evt| {
-                                                        let mut selected = selected_clients.write();
-                                                        if evt.modifiers().contains(Modifiers::CONTROL) {
-                                                            if selected.contains(&hwid) {
-                                                                selected.remove(&hwid);
-                                                            } else {
-                                                                selected.insert(hwid.clone());
-                                                            }
-                                                        } else {
-                                                            if selected.contains(&hwid) && selected.len() == 1 {
-                                                                selected.remove(&hwid);
-                                                            } else {
-                                                                selected.clear();
-                                                                selected.insert(hwid.clone());
-                                                            }
-                                                        }
-                                                    }
-                                                },
-                                                oncontextmenu: {
-                                                    let hwid = client.hwid.clone();
-                                                    let client_info = client.clone();
-                                                    move |evt| {
-                                                        evt.prevent_default();
-                                                        if !selected_clients.read().contains(&hwid) {
-                                                            let mut selected = selected_clients.write();
-                                                            selected.clear();
-                                                            selected.insert(hwid.clone());
-                                                        }
-
-                                                        selected_hwid.set(hwid.clone());
-                                                        selected_client_info.set(Some(client_info.clone()));
-                                                        menu_x.set(evt.client_coordinates().x);
-                                                        menu_y.set(evt.client_coordinates().y);
-                                                        show_menu.set(true);
-                                                    }
-                                                },
-                                                // 1. Location
-                                                td { style: "padding: 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.05); color: #cbd5e1;",
-                                                    {
-                                                        let api_url = AuthState::api_url();
-                                                        let code_lower = client.country_code.as_deref().map(|c| c.to_lowercase());
-                                                        let alpha3 = client.country_code.as_deref().map(country_code_to_alpha3).unwrap_or("UNK");
-                                                        let full_loc = client.geo_location.as_deref().unwrap_or("Unknown");
-                                                        let display_text = alpha3.to_string();
+                                            {
+                                                let hwid = client.hwid.clone();
+                                                let hostname = client.hostname.clone();
+                                                let is_selected = selected_clients().contains(&hwid);
+                                                let is_online = is_client_online(&client.last_seen);
+                                                let status_text = if is_online { "online" } else { "offline" };
+                                                let ping_color = if client.ping.unwrap_or(999) < 25 { "var(--status-online)" } else { "var(--severity-medium)" };
+                                                let country_code = client.country_code.as_deref().unwrap_or("??").to_uppercase();
+                                                let country_name = client.geo_location.as_deref().unwrap_or("Unknown Country");
+                                                let status_color = if is_online { "var(--status-online)" } else { "var(--status-offline)" };
+                                                
+                                                rsx! {
+                                                    tr {
+                                                        key: "{hwid}",
+                                                        class: format!("client-row {}", if is_selected { "selected bg-[var(--surface-hover)]" } else { "" }),
+                                                        style: "border-bottom: 1px solid var(--border-subtle); height: 36px; cursor: pointer;",
                                                         
-                                                        rsx! {
-                                                            div {
-                                                                style: "display: flex; align-items: center; gap: 8px;",
-                                                                title: "{full_loc}",
-                                                                if let Some(ref code) = code_lower {
-                                                                    img {
-                                                                        src: "{api_url}/assets/flags/{code}.png",
-                                                                        style: "width: 16px; height: 12px; border-radius: 1px; object-fit: cover; box-shadow: 0 1px 3px rgba(0,0,0,0.3);"
+                                                        onclick: {
+                                                            let hwid = hwid.clone();
+                                                            move |e| {
+                                                                let mut selected = selected_clients.write();
+                                                                if e.modifiers().contains(Modifiers::CONTROL) {
+                                                                    if selected.contains(&hwid) {
+                                                                        selected.remove(&hwid);
+                                                                    } else {
+                                                                        selected.insert(hwid.clone());
                                                                     }
                                                                 } else {
-                                                                    img {
-                                                                        src: "{api_url}/assets/flags/unknown.png",
-                                                                        style: "width: 16px; height: 12px; border-radius: 1px; object-fit: cover; box-shadow: 0 1px 3px rgba(0,0,0,0.3);"
-                                                                    }
+                                                                    selected.clear();
+                                                                    selected.insert(hwid.clone());
                                                                 }
-                                                                span { "{display_text}" }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                // 2. IP
-                                                td { style: "padding: 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.05); font-family: 'Inter', monospace; color: #cbd5e1;",
-                                                    "{client.ip_address.as_deref().unwrap_or(\"-\")}"
-                                                }
-                                                // 3. Username
-                                                td { style: "padding: 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.05); color: #cbd5e1;",
-                                                    "{client.username}"
-                                                }
-                                                // 4. Group
-                                                td { style: "padding: 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.05);",
-                                                    span {
-                                                        style: "font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 4px; background: rgba(217, 119, 6, 0.1); color: #fbbf24; border: 1px solid rgba(217, 119, 6, 0.2); cursor: pointer;",
-                                                        onclick: {
-                                                            let hwid = client.hwid.clone();
-                                                            let hostname = client.hostname.clone();
-                                                            let group = client.group.clone().unwrap_or_else(|| "Default".to_string());
-                                                            move |e| {
-                                                                e.stop_propagation();
-                                                                group_modal_hwid.set(hwid.clone());
-                                                                group_modal_hostname.set(hostname.clone());
-                                                                group_modal_text.set(group.clone());
-                                                                show_group_modal.set(true);
                                                             }
                                                         },
-                                                        "{client.group.as_deref().unwrap_or(\"Default\")}"
-                                                    }
-                                                }
-                                                // 5. OS
-                                                td { style: "padding: 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.05);",
-                                                    div {
-                                                        style: "display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;",
-                                                        title: "{client.os_version}",
-                                                        OsIcon { os_version: client.os_version.clone() }
-                                                    }
-                                                }
-                                                // 6. Ping
-                                                td { style: "padding: 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.05);",
-                                                    {
-                                                        let is_online = is_client_online(&client.last_seen);
-                                                        let (ping_color, ping_bg, ping_border, ping_text) = if !is_online {
-                                                            ("#94a3b8", "rgba(255,255,255,0.04)", "rgba(255,255,255,0.08)", "Offline".to_string())
-                                                        } else {
-                                                            match client.ping {
-                                                                Some(val) => {
-                                                                    if val < 100 {
-                                                                        ("#34d399", "rgba(52, 211, 153, 0.08)", "rgba(52, 211, 153, 0.2)", format!("{} ms", val))
-                                                                    } else if val < 300 {
-                                                                        ("#fbbf24", "rgba(251, 191, 36, 0.08)", "rgba(251, 191, 36, 0.2)", format!("{} ms", val))
-                                                                    } else {
-                                                                        ("#f87171", "rgba(248, 113, 113, 0.08)", "rgba(248, 113, 113, 0.2)", format!("{} ms", val))
-                                                                    }
-                                                                },
-                                                                None => {
-                                                                    // Fallback if online but ping is missing
-                                                                    ("#94a3b8", "rgba(255,255,255,0.04)", "rgba(255,255,255,0.08)", "-".to_string())
-                                                                }
-                                                            }
-                                                        };
                                                         
-                                                        rsx! {
-                                                            span {
-                                                                style: "font-family: 'Inter', monospace; font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: {ping_color}; background: {ping_bg}; border: 1px solid {ping_border};",
-                                                                "{ping_text}"
+                                                        oncontextmenu: {
+                                                            let hwid = hwid.clone();
+                                                            let client_info = client.clone();
+                                                            move |e| {
+                                                                e.prevent_default();
+                                                                let mut selected = selected_clients.write();
+                                                                if !selected.contains(&hwid) {
+                                                                    selected.clear();
+                                                                    selected.insert(hwid.clone());
+                                                                }
+                                                                selected_hwid.set(hwid.clone());
+                                                                selected_client_info.set(Some(client_info.clone()));
+                                                                menu_x.set(e.client_coordinates().x);
+                                                                menu_y.set(e.client_coordinates().y);
+                                                                show_menu.set(true);
+                                                            }
+                                                        },
+                                                        
+                                                        // 1. Checkbox
+                                                        td {
+                                                            class: "px-3 py-1",
+                                                            onclick: move |e| e.stop_propagation(),
+                                                            input {
+                                                                r#type: "checkbox",
+                                                                class: "custom-checkbox",
+                                                                checked: is_selected,
+                                                                onchange: {
+                                                                    let hwid = hwid.clone();
+                                                                    move |e| {
+                                                                        let mut selected = selected_clients.write();
+                                                                        if e.checked() {
+                                                                            selected.insert(hwid.clone());
+                                                                        } else {
+                                                                            selected.remove(&hwid);
+                                                                        }
+                                                                    }
+                                                                }
                                                             }
                                                         }
-                                                    }
-                                                }
-                                                // 7. Version
-                                                td { style: "padding: 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.05);",
-                                                    span {
-                                                        style: "font-family: 'Inter', monospace; font-size: 0.75rem; padding: 2px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.04); color: #94a3b8; border: 1px solid rgba(255, 255, 255, 0.08);",
-                                                        "v{client.version.as_deref().unwrap_or(\"0.1.0\")}"
-                                                    }
-                                                }
-                                                // 8. Last Seen
-                                                td { style: "padding: 1.2rem; border-bottom: 1px solid rgba(255,255,255,0.05);",
-                                                    {
-                                                        let is_online = is_client_online(&client.last_seen);
-                                                        let last_seen_text = format_last_seen(&client.last_seen);
-                                                        let text_color = if is_online { "#34d399" } else { "#94a3b8" };
-                                                        rsx! {
-                                                            div { style: "display: flex; align-items: center; gap: 8px;",
-                                                                if is_online {
-                                                                    span { class: "status-dot-pulse" }
+                                                        
+                                                        // 2. Username
+                                                        td { class: "px-3 py-1",
+                                                            span { class: "text-xs font-medium text-[var(--text-primary)]",
+                                                                "{client.username}"
+                                                            }
+                                                        }
+                                                        
+                                                        // 3. Hostname
+                                                        td { class: "px-3 py-1",
+                                                            span { class: "text-xs text-[var(--text-primary)] opacity-80",
+                                                                "{hostname}"
+                                                            }
+                                                        }
+                                                        
+                                                        // 5. OS
+                                                        td { class: "px-3 py-1",
+                                                            span { class: "font-mono text-[11px] text-[var(--text-secondary)]",
+                                                                "{client.os_version}"
+                                                            }
+                                                        }
+                                                        
+                                                        // 6. IP
+                                                        td { class: "px-3 py-1",
+                                                            span { class: "font-mono text-[11px] text-[var(--text-primary)]",
+                                                                "{client.ip_address.as_deref().unwrap_or(\"-\")}"
+                                                            }
+                                                        }
+                                                        
+                                                        // 7. Country
+                                                        td { class: "px-3 py-1",
+                                                            span {
+                                                                class: "text-[10px] px-1.5 py-0.5 rounded font-medium",
+                                                                style: "background: rgba(255,255,255,0.05); color: var(--text-secondary); cursor: help;",
+                                                                title: "{country_name}",
+                                                                "{country_code}"
+                                                            }
+                                                        }
+                                                        
+                                                        // 8. Ping
+                                                        td { class: "px-3 py-1",
+                                                            span {
+                                                                class: "font-mono text-[11px]",
+                                                                style: "color: {ping_color};",
+                                                                if let Some(val) = client.ping {
+                                                                    "{val}ms"
                                                                 } else {
-                                                                    span { style: "width: 8px; height: 8px; border-radius: 50%; background: #ef4444; display: inline-block;" }
+                                                                    "—"
                                                                 }
-                                                                span { style: "color: {text_color}; font-weight: 500; font-size: 0.9rem;", "{last_seen_text}" }
+                                                            }
+                                                        }
+                                                        
+                                                        // 9. Last Seen
+                                                        td { class: "px-3 py-1",
+                                                            span { class: "font-mono text-[11px] text-[var(--text-secondary)]",
+                                                                "{format_last_seen(&client.last_seen)}"
+                                                            }
+                                                        }
+                                                        
+                                                        // 10. Status
+                                                        td { class: "px-3 py-1",
+                                                            div {
+                                                                class: "flex items-center gap-1.5",
+                                                                span { class: "status-dot {status_text}" }
+                                                                span {
+                                                                    class: "text-[10px] font-medium capitalize",
+                                                                    style: "color: {status_color};",
+                                                                    "{status_text}"
+                                                                }
+                                                            }
+                                                        }
+                                                        
+                                                        // 11. Open Quick-Action button
+                                                        td {
+                                                            class: "px-3 py-1",
+                                                            onclick: move |e| e.stop_propagation(),
+                                                            button {
+                                                                onclick: {
+                                                                    let hwid = hwid.clone();
+                                                                    let username = client.username.clone();
+                                                                    move |_| {
+                                                                        // Open default shell tab directly
+                                                                        let tab_state = use_context::<TabState>();
+                                                                        tab_state.open_client_tool(&hwid, &username, &hostname, "shell");
+                                                                    }
+                                                                },
+                                                                class: "flex items-center gap-1 px-2 py-1 rounded text-[10px] transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)] border-none outline-none bg-transparent cursor-pointer",
+                                                                lucide_dioxus::ExternalLink { size: 11 }
+                                                                "Open"
                                                             }
                                                         }
                                                     }
@@ -309,8 +345,8 @@ pub fn ClientsGrid(
                     }
                     None => {
                         rsx! {
-                            div { style: "margin: 1.5rem; padding: 2rem; text-align: center; color: #d97706;",
-                                "Loading clients..."
+                            div { class: "p-8 text-center text-[var(--text-secondary)] text-xs",
+                                "Loading client catalog..."
                             }
                         }
                     }

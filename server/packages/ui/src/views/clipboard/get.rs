@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use lucide_dioxus::{ClipboardCopy, RefreshCw, Timer};
+use lucide_dioxus::{ClipboardCopy, RefreshCw, Timer, Notebook, Clipboard};
 
 #[component]
 pub fn GetSection(
@@ -7,80 +7,163 @@ pub fn GetSection(
     loading: bool,
     auto_get_enabled: Signal<bool>,
     auto_get_interval: Signal<i32>,
+    clipboard_history: Signal<Vec<(String, String)>>,
     on_get_text: EventHandler<()>,
     on_copy_to_operator: EventHandler<()>,
+    on_restore_history: EventHandler<String>,
 ) -> Element {
     rsx! {
         div {
-            style: "display: flex; flex-direction: column; gap: 0.75rem; background: rgba(15, 23, 42, 0.3); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 12px; padding: 1.5rem; height: 100%; box-sizing: border-box; overflow-y: auto;",
+            class: "glass-panel",
+            style: "display: flex; flex-direction: column; gap: 12px; padding: 20px; height: 100%; box-sizing: border-box; overflow-y: auto; border-radius: 4px;",
             
-            div { style: "display: flex; flex-direction: column; gap: 4px;",
-                span { style: "font-size: 1rem; font-weight: 700; color: #f8fafc; letter-spacing: -0.01em;",
+            div { style: "display: flex; flex-direction: column; gap: 2px;",
+                span { style: "font-size: 13px; font-weight: 600; color: var(--text-primary); letter-spacing: -0.01em;",
                     "Get (Read from Client)"
                 }
-                span { style: "font-size: 0.8rem; color: #64748b;",
-                    "Read the text currently copied on the target device's clipboard."
+                span { style: "font-size: 11px; color: var(--text-secondary);",
+                    "Read and log the text currently copied on the target device's clipboard."
                 }
             }
             
-            textarea {
-                class: "premium-input premium-input-mono",
-                style: "width: 100%; flex: 1; min-height: 120px; padding: 1rem; font-size: 0.9rem; line-height: 1.5; resize: none;",
-                readonly: true,
-                placeholder: "No remote clipboard text retrieved yet. Click 'Get Client Clipboard' below to read.",
-                value: "{remote_text}",
+            // Monospace Stream Monitor
+            div {
+                style: "position: relative; flex: 1; min-height: 120px; display: flex; flex-direction: column;",
+                textarea {
+                    class: "premium-text-input font-mono",
+                    style: "width: 100%; flex: 1; padding: 12px; font-size: 12px; line-height: 1.5; resize: none; border-radius: 4px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: var(--text-primary);",
+                    readonly: true,
+                    placeholder: "No remote clipboard text retrieved yet. Click 'Get Client Clipboard' below to read.",
+                    value: "{remote_text}",
+                }
+                div {
+                    style: "position: absolute; right: 10px; bottom: 10px; font-size: 8px; font-family: monospace; color: var(--text-secondary); letter-spacing: 0.1em; opacity: 0.4; user-select: none;",
+                    "LIVE MONITOR STREAM"
+                }
             }
             
-            div { style: "display: flex; gap: 10px; margin-top: 0.25rem;",
+            // Official branded buttons
+            div { style: "display: flex; gap: 10px; margin-top: 4px;",
                 button {
-                    style: "flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0.75rem 1rem; border-radius: 8px; background: #d97706; border: none; color: white; font-size: 0.88rem; font-weight: 600; cursor: pointer; transition: all 0.2s; hover:background: #b45309; box-shadow: 0 4px 12px rgba(217, 119, 6, 0.15);",
+                    class: "btn-premium-primary",
+                    style: "flex: 1;",
                     onclick: move |_| on_get_text.call(()),
                     disabled: loading,
-                    RefreshCw { size: 16 }
+                    RefreshCw { 
+                        size: 13, 
+                        class: if loading { "animate-spin" } else { "" }
+                    }
                     "Get Client Clipboard"
                 }
                 button {
-                    style: "display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0.75rem 1.25rem; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); color: #cbd5e1; font-size: 0.88rem; font-weight: 600; cursor: pointer; transition: all 0.2s; hover:background: rgba(255,255,255,0.08);",
+                    class: "btn-premium-secondary",
                     onclick: move |_| on_copy_to_operator.call(()),
                     disabled: remote_text.is_empty(),
-                    ClipboardCopy { size: 16 }
+                    ClipboardCopy { size: 13 }
                     "Copy to Operator"
+                }
+            }
+            
+            // Clipboard History Ledger
+            div {
+                style: "display: flex; flex-direction: column; gap: 8px; height: 200px; margin-top: 8px; border-top: 1px solid var(--border-subtle); padding-top: 12px; overflow: hidden;",
+                div {
+                    style: "display: flex; align-items: center; justify-content: space-between;",
+                    div { style: "display: flex; align-items: center; gap: 8px;",
+                        Notebook { size: 14, style: "color: var(--accent);" }
+                        span { style: "font-size: 12px; font-weight: 600; color: var(--text-primary); letter-spacing: 0.02em;",
+                            "Clipboard Capture History Ledger"
+                        }
+                    }
+                    span { style: "font-size: 10px; font-family: monospace; color: var(--text-secondary);",
+                        "{clipboard_history.read().len()} CACHED"
+                    }
+                }
+                
+                div {
+                    style: "flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px;",
+                    if clipboard_history.read().is_empty() {
+                        div {
+                            style: "display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100%; min-height: 100px; color: var(--text-secondary); opacity: 0.4; gap: 6px;",
+                            Clipboard { size: 20 }
+                            span { style: "font-size: 11px;", "Awaiting initial clipboard capture..." }
+                        }
+                    } else {
+                        for (timestamp, text) in clipboard_history.read().clone() {
+                            div {
+                                class: "client-row",
+                                style: "display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border: 1px solid var(--border-subtle); border-radius: 4px; background: rgba(0,0,0,0.15); transition: all 0.2s;",
+                                div {
+                                    style: "display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; padding-right: 12px;",
+                                    span { style: "font-size: 9px; font-family: monospace; color: var(--text-secondary);", "[{timestamp}]" }
+                                    span { 
+                                        style: "font-size: 11px; font-family: monospace; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
+                                        "{text}"
+                                    }
+                                }
+                                div {
+                                    style: "display: flex; gap: 4px; shrink-0;",
+                                    button {
+                                        class: "text-[10px] font-medium text-[var(--accent)] hover:text-white bg-transparent border border-[var(--border-subtle)] hover:bg-[var(--accent-dim)] px-2 py-0.5 rounded cursor-pointer transition-all",
+                                        title: "Load into manual writer",
+                                        onclick: {
+                                            let text_clone = text.clone();
+                                            move |_| on_restore_history.call(text_clone.clone())
+                                        },
+                                        "Load"
+                                    }
+                                    button {
+                                        class: "text-[10px] font-medium text-emerald-400 hover:text-white bg-transparent border border-[var(--border-subtle)] hover:bg-emerald-500/10 px-2 py-0.5 rounded cursor-pointer transition-all",
+                                        title: "Copy to operator",
+                                        onclick: {
+                                            let text_clone = text.clone();
+                                            move |_| {
+                                                let js = format!("navigator.clipboard.writeText({:?});", text_clone);
+                                                let _ = document::eval(&js);
+                                            }
+                                        },
+                                        "Copy"
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             
             // Automated monitoring divider
             div {
-                style: "margin-top: 0.75rem; border-top: 1px solid rgba(255, 255, 255, 0.05); padding-top: 1rem;",
+                style: "border-top: 1px solid var(--border-subtle); padding-top: 8px;",
             }
             
             // Automated monitoring section (Card layout)
             div {
                 class: if auto_get_enabled() { "clipper-card card-active-amber" } else { "clipper-card" },
+                style: "border-radius: 4px; padding: 12px; gap: 10px;",
                 
                 div { style: "display: flex; align-items: center; justify-content: space-between;",
                     div { style: "display: flex; align-items: center; gap: 8px;",
-                        span { style: format!("display: flex; align-items: center; color: {}; transition: color 0.3s;", if auto_get_enabled() { "#fbbf24" } else { "#64748b" }),
-                            Timer { size: 16 }
+                        span { style: format!("display: flex; align-items: center; color: {}; transition: color 0.3s;", if auto_get_enabled() { "var(--accent)" } else { "var(--text-secondary)" }),
+                            Timer { size: 14 }
                         }
-                        span { style: "font-size: 0.85rem; font-weight: 600; color: #f8fafc; letter-spacing: 0.02em;",
+                        span { style: "font-size: 12px; font-weight: 600; color: var(--text-primary); letter-spacing: 0.02em;",
                             "Automated Monitoring"
                         }
                     }
                     span {
                         style: format!(
-                            "display: inline-flex; align-items: center; gap: 6px; padding: 0.25rem 0.6rem; border-radius: 6px; font-size: 0.72rem; font-weight: 700; transition: all 0.3s; {}",
-                            if auto_get_enabled() { "background: rgba(217, 119, 6, 0.15); color: #fbbf24; border: 1px solid rgba(217, 119, 6, 0.25);" }
-                            else { "background: rgba(255,255,255,0.03); color: #64748b; border: 1px solid rgba(255,255,255,0.05);" }
+                            "display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 4px; font-size: 10px; font-weight: 700; transition: all 0.3s; {}",
+                            if auto_get_enabled() { "background: rgba(255, 123, 36, 0.15); color: var(--accent); border: 1px solid rgba(255, 123, 36, 0.25);" }
+                            else { "background: rgba(255,255,255,0.03); color: var(--text-secondary); border: 1px solid var(--border-subtle);" }
                         ),
                         if auto_get_enabled() {
                             span {
-                                style: "width: 6px; height: 6px; border-radius: 50%; background: #fbbf24;",
-                                class: "pulse-glow-amber"
+                                style: "width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: premium-fade 1.2s infinite ease-in-out;",
                             }
                         }
                         if !auto_get_enabled() {
                             span {
-                                style: "width: 6px; height: 6px; border-radius: 50%; background: #64748b;",
+                                style: "width: 5px; height: 5px; border-radius: 50%; background: var(--text-secondary);",
                             }
                         }
                         if auto_get_enabled() {
@@ -91,7 +174,8 @@ pub fn GetSection(
                     }
                 }
                 
-                div { style: "display: flex; align-items: center; justify-content: space-between; margin-top: 0.25rem;",
+                // Sleek rounded slide switch
+                div { style: "display: flex; align-items: center; justify-content: space-between;",
                     div { style: "display: flex; align-items: center; gap: 10px;",
                         label {
                             class: "switch-container",
@@ -99,23 +183,24 @@ pub fn GetSection(
                                 r#type: "checkbox",
                                 class: "switch-input",
                                 checked: auto_get_enabled(),
-                                onchange: move |e| auto_get_enabled.set(e.value().parse::<bool>().unwrap_or(false)),
+                                onchange: move |_| auto_get_enabled.toggle(),
                             }
                             span {
                                 class: "switch-track",
                                 span {
-                                    class: "switch-thumb"
+                                    class: "switch-thumb",
                                 }
                             }
                         }
-                        span { style: "font-size: 0.85rem; font-weight: 500; color: #cbd5e1;", "Enable Auto-Get Interval" }
+                        span { style: "font-size: 11px; font-weight: 500; color: var(--text-primary);", "Enable Auto-Get" }
                     }
                     div { style: "display: flex; align-items: center; gap: 8px;",
-                        span { style: "font-size: 0.8rem; color: #64748b;", "Interval:" }
-                        div { style: "display: flex; align-items: center; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; padding: 0.25rem 0.5rem; transition: border-color 0.3s; focus-within:border-color: var(--accent); focus-within:box-shadow: 0 0 8px var(--accent-glow);",
+                        span { style: "font-size: 11px; color: var(--text-secondary);", "Interval:" }
+                        div { 
+                            style: "display: flex; align-items: center; background: rgba(0,0,0,0.2); border: 1px solid var(--border-subtle); border-radius: 4px; padding: 2px 8px; transition: border-color 0.3s; focus-within:border-color: var(--accent);",
                             input {
                                 r#type: "number",
-                                style: "width: 40px; background: transparent; border: none; color: white; text-align: center; font-family: monospace; font-size: 0.85rem; outline: none;",
+                                style: "width: 36px; background: transparent; border: none; color: var(--text-primary); text-align: center; font-family: monospace; font-size: 12px; outline: none;",
                                 min: "2",
                                 value: "{auto_get_interval}",
                                 disabled: !auto_get_enabled(),
@@ -125,25 +210,25 @@ pub fn GetSection(
                                     }
                                 }
                             }
-                            span { style: "font-size: 0.8rem; color: #64748b; margin-left: 2px;", "s" }
+                            span { style: "font-size: 11px; color: var(--text-secondary); margin-left: 2px;", "s" }
                         }
                     }
                 }
-
+ 
                 // Animated Oscilloscope Polling Wave
                 if auto_get_enabled() {
                     div {
-                        style: "display: flex; flex-direction: column; gap: 4px; margin-top: 0.5rem; background: rgba(10, 15, 26, 0.4); border-radius: 8px; border: 1px solid rgba(217, 119, 6, 0.15); padding: 0.5rem; overflow: hidden;",
-                        div { style: "display: flex; align-items: center; justify-content: space-between;",
-                            span { style: "font-size: 0.65rem; font-weight: 700; color: #d97706; letter-spacing: 0.05em; text-transform: uppercase;",
+                        style: "display: flex; flex-direction: column; gap: 4px; margin-top: 4px; background: rgba(0, 0, 0, 0.25); border-radius: 4px; border: 1px solid rgba(255, 123, 36, 0.15); padding: 8px; overflow: hidden; position: relative;",
+                        div { style: "display: flex; align-items: center; justify-content: space-between; position: relative; z-index: 1;",
+                            span { style: "font-size: 9px; font-weight: 700; color: var(--accent); letter-spacing: 0.05em; text-transform: uppercase;",
                                 "Telemetry Signal"
                             }
-                            span { style: "font-size: 0.62rem; font-family: monospace; color: #a16207;",
+                            span { style: "font-size: 9px; font-family: monospace; color: var(--text-secondary);",
                                 "CYCLE ACTIVE: {auto_get_interval}s"
                             }
                         }
                         svg {
-                            style: "width: 100%; height: 26px; color: #fbbf24; margin-top: 2px;",
+                            style: "width: 100%; height: 26px; color: var(--accent); margin-top: 4px; filter: drop-shadow(0 0 2px var(--accent));",
                             view_box: "0 0 120 20",
                             preserve_aspect_ratio: "none",
                             path {
@@ -160,3 +245,4 @@ pub fn GetSection(
         }
     }
 }
+

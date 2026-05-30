@@ -17,12 +17,17 @@ fn main() {
         use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
         dioxus::LaunchBuilder::desktop()
             .with_cfg(
-                Config::new().with_window(
-                    WindowBuilder::new()
-                        .with_title("Cumster")
-                        .with_inner_size(LogicalSize::new(1200.0, 750.0))
-                        .with_always_on_top(false),
-                ),
+                Config::new()
+                    .with_window(
+                        WindowBuilder::new()
+                            .with_title("Cumster")
+                            .with_inner_size(LogicalSize::new(1200.0, 750.0))
+                            .with_always_on_top(false),
+                    )
+                    .with_custom_head(
+                        r#"<script src="https://cdn.tailwindcss.com"></script>"#
+                            .to_string(),
+                    ),
             )
             .launch(App);
     }
@@ -37,6 +42,9 @@ fn main() {
 fn App() -> Element {
     let auth = AuthState::new();
     use_context_provider(|| auth);
+
+    let tab_state = ui::tab_state::TabState::new();
+    use_context_provider(|| tab_state);
 
     rsx! {
         PremiumStyles {}

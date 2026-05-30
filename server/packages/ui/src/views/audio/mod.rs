@@ -1,6 +1,7 @@
 use crate::auth_state::AuthState;
+use crate::tab_state::TabState;
 use dioxus::prelude::*;
-use lucide_dioxus::Mic;
+use lucide_dioxus::{Mic, MicOff, Square};
 use shared::models::audio::{AudioAction, AudioDevice, AudioResponse};
 
 
@@ -8,6 +9,16 @@ use shared::models::audio::{AudioAction, AudioDevice, AudioResponse};
 #[component]
 pub fn AudioManager(hwid: String) -> Element {
     let auth = use_context::<AuthState>();
+    let tab_state = use_context::<TabState>();
+    let display_name = tab_state.tabs.read()
+        .iter()
+        .find(|t| t.client_hwid.as_deref() == Some(hwid.as_str()))
+        .map(|t| {
+            let user = t.client_username.as_deref().unwrap_or("Unknown");
+            let host = t.client_hostname.as_deref().unwrap_or("Unknown");
+            format!("{}@{}", user, host)
+        })
+        .unwrap_or_else(|| hwid.chars().take(8).collect::<String>());
 
     let mut audio_devices = use_signal(Vec::<AudioDevice>::new);
     let mut is_listening = use_signal(|| false);
@@ -375,128 +386,94 @@ pub fn AudioManager(hwid: String) -> Element {
 
     rsx! {
         div {
-            style: "display: flex; flex-direction: column; width: 100%; height: 100%; padding: 0; background: transparent; color: #f1f5f9; font-family: 'Inter', sans-serif; gap: 1.5rem; overflow-y: auto; box-sizing: border-box;",
+            class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-transparent",
             
-            // Header Section
-            div { 
-                style: "display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255, 255, 255, 0.05); padding-bottom: 1rem;",
-                div {
-                    style: "display: flex; align-items: center; gap: 12px;",
-                    div {
-                        style: "background: rgba(217, 119, 6, 0.12); border: 1px solid rgba(217, 119, 6, 0.25); border-radius: 8px; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; color: #d97706;",
-                        Mic { size: 20 }
-                    }
-                    div {
-                        h2 { style: "margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.3px; color: #f8fafc;", "Audio Stream Monitor" }
-                        p { style: "margin: 2px 0 0 0; font-size: 0.78rem; color: #64748b;", "Real-time microphone & output streaming capture" }
-                    }
-                }
-                
-                // Active Status Badge
-                div {
-                    style: "display: flex; align-items: center; gap: 8px; padding: 0.4rem 0.85rem; border-radius: 9999px; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255, 255, 255, 0.05); font-size: 0.8rem; font-weight: 500;",
-                    div {
-                        style: if is_listening() {
-                            "width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981; animation: pulse 1.5s infinite;"
-                        } else {
-                            "width: 8px; height: 8px; border-radius: 50%; background: #64748b;"
-                        }
-                    }
-                    span { style: "color: #94a3b8;",
-                        if is_listening() { "Stream Active" } else { "Idle" }
-                    }
-                }
-            }
-
-            // Quick Status Msg
-            if let Some(msg) = status_msg() {
-                div {
-                    style: if is_error() {
-                        "padding: 0.75rem 1rem; border-radius: 8px; background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.2); color: #f87171; font-size: 0.85rem; font-weight: 500;"
-                    } else {
-                        "padding: 0.75rem 1rem; border-radius: 8px; background: rgba(217, 119, 6, 0.08); border: 1px solid rgba(217, 119, 6, 0.2); color: #f59e0b; font-size: 0.85rem; font-weight: 500;"
-                    },
-                    "{msg}"
-                }
-            }
-
+            // Toolbar
             div {
-                style: "background: rgba(15, 23, 42, 0.35); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 12px; padding: 1.5rem; display: flex; flex-direction: column; gap: 1.5rem;",
+                class: "flex items-center justify-between px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)]",
                 
+                // Left Side (Icon + Name)
                 div {
-                    style: "display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;",
-                    // Input Dropdown
-                    div {
-                        style: "display: flex; flex-direction: column; gap: 8px;",
-                        label { 
-                            style: "font-size: 0.85rem; font-weight: 600; color: #cbd5e1; display: flex; align-items: center; gap: 8px; cursor: pointer;",
-                            input {
-                                type: "radio",
-                                name: "stream_target",
-                                checked: stream_input_selected(),
-                                onchange: move |_| stream_input_selected.set(true),
-                            }
-                            "Microphone (Input)" 
-                        }
+                    class: "flex items-center gap-2",
+                    Mic { size: 13, style: "color: var(--accent);" }
+                    span {
+                        class: "text-xs font-medium text-[var(--text-primary)]",
+                        "{display_name}"
+                    }
+                }
+                
+                // Right Side (Controls)
+                div {
+                    class: "flex items-center gap-2",
+                    
+                    if !is_listening() {
                         select {
-                            class: "premium-select",
-                            disabled: is_listening(),
-                            onchange: move |evt| { selected_input.set(Some(evt.value())); },
+                            class: "bg-transparent text-[10px] px-2 py-1 rounded border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
+                            onchange: move |evt| {
+                                let val = evt.value();
+                                if val == "input" {
+                                    stream_input_selected.set(true);
+                                } else {
+                                    stream_input_selected.set(false);
+                                }
+                            },
+                            option { value: "input", "Microphone" }
+                            option { value: "output", "System Audio" }
+                        }
+                        
+                        select {
+                            class: "bg-transparent text-[10px] px-2 py-1 rounded border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] w-[150px] truncate",
+                            disabled: audio_devices.read().is_empty(),
+                            onchange: move |evt| {
+                                if stream_input_selected() {
+                                    selected_input.set(Some(evt.value()));
+                                } else {
+                                    selected_output.set(Some(evt.value()));
+                                }
+                            },
                             if audio_devices.read().is_empty() {
                                 option { value: "", "Loading devices..." }
                             } else {
-                                for dev in audio_devices.read().iter().filter(|d| d.is_input) {
-                                    option {
-                                        value: "{dev.name}",
-                                        selected: selected_input.read().as_deref() == Some(dev.name.as_str()),
-                                        "{dev.name}"
+                                if stream_input_selected() {
+                                    for dev in audio_devices.read().iter().filter(|d| d.is_input) {
+                                        option {
+                                            value: "{dev.name}",
+                                            selected: selected_input.read().as_deref() == Some(dev.name.as_str()),
+                                            "{dev.name}"
+                                        }
+                                    }
+                                } else {
+                                    for dev in audio_devices.read().iter().filter(|d| !d.is_input) {
+                                        option {
+                                            value: "{dev.name}",
+                                            selected: selected_output.read().as_deref() == Some(dev.name.as_str()),
+                                            "{dev.name}"
+                                        }
                                     }
                                 }
                             }
+                        }
+                    } else {
+                        span {
+                            class: "text-[10px] text-[var(--text-secondary)] flex items-center gap-1.5",
+                            div { class: "w-1.5 h-1.5 rounded-full bg-[var(--severity-high)] animate-pulse" }
+                            "Streaming "
+                            if stream_input_selected() { "Microphone" } else { "System Audio" }
                         }
                     }
                     
-                    // Output Dropdown
-                    div {
-                        style: "display: flex; flex-direction: column; gap: 8px;",
-                        label { 
-                            style: "font-size: 0.85rem; font-weight: 600; color: #cbd5e1; display: flex; align-items: center; gap: 8px; cursor: pointer;",
-                            input {
-                                type: "radio",
-                                name: "stream_target",
-                                checked: !stream_input_selected(),
-                                onchange: move |_| stream_input_selected.set(false),
-                            }
-                            "System Audio (Output)" 
-                        }
-                        select {
-                            class: "premium-select",
-                            disabled: is_listening(),
-                            onchange: move |evt| { selected_output.set(Some(evt.value())); },
-                            if audio_devices.read().is_empty() {
-                                option { value: "", "Loading devices..." }
+                    button {
+                        class: "flex items-center gap-1.5 px-3 py-1 rounded text-[10px] font-medium transition-colors border-none outline-none cursor-pointer",
+                        style: if is_listening() {
+                            "background: rgba(255, 51, 51, 0.15); color: var(--severity-high);"
+                        } else {
+                            "background: var(--accent-dim); color: var(--accent);"
+                        },
+                        disabled: audio_devices.read().is_empty() && !is_listening(),
+                        onclick: move |_| {
+                            if is_listening() {
+                                stop_audio();
                             } else {
-                                for dev in audio_devices.read().iter().filter(|d| !d.is_input) {
-                                    option {
-                                        value: "{dev.name}",
-                                        selected: selected_output.read().as_deref() == Some(dev.name.as_str()),
-                                        "{dev.name}"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Listen Actions
-                div {
-                    style: "display: flex; justify-content: center; gap: 1rem; margin-top: 1rem;",
-                    if !is_listening() {
-                        button {
-                            style: "padding: 0.7rem 3rem; border-radius: 8px; background: #d97706; border: none; color: white; font-size: 0.95rem; font-weight: 600; cursor: pointer; transition: all 0.2s;",
-                            disabled: audio_devices.read().is_empty(),
-                            opacity: if audio_devices.read().is_empty() { "0.5" } else { "1" },
-                            onclick: move |_| {
                                 if stream_input_selected() {
                                     if let Some(name) = selected_input.read().clone() {
                                         start_audio_btn(name, true);
@@ -506,14 +483,69 @@ pub fn AudioManager(hwid: String) -> Element {
                                         start_audio_btn(name, false);
                                     }
                                 }
-                            },
+                            }
+                        },
+                        if is_listening() {
+                            Square { size: 12 }
+                            "Stop"
+                        } else {
+                            Mic { size: 12 }
                             "Listen"
                         }
+                    }
+                }
+            }
+
+            if let Some(msg) = status_msg() {
+                div {
+                    class: if is_error() {
+                        "px-4 py-2 bg-[rgba(239,68,68,0.1)] border-b border-[rgba(239,68,68,0.2)] text-[#ef4444] text-[13px]"
                     } else {
-                        button {
-                            style: "padding: 0.7rem 3rem; border-radius: 8px; background: #ef4444; border: none; color: white; font-size: 0.95rem; font-weight: 600; cursor: pointer; transition: all 0.2s;",
-                            onclick: move |_| stop_audio(),
-                            "Stop Stream"
+                        "px-4 py-2 bg-[rgba(217,119,6,0.1)] border-b border-[rgba(217,119,6,0.2)] text-[#d97706] text-[13px]"
+                    },
+                    "{msg}"
+                }
+            }
+
+            // Stream Visualizer
+            div {
+                class: "flex-1 flex flex-col items-center justify-center p-4 bg-[#0a0a0f]",
+                
+                div {
+                    class: "relative rounded-xl overflow-hidden flex flex-col items-center justify-center border border-[var(--border-subtle)] bg-[#111118]",
+                    style: "width: 100%; max-width: 600px; height: 300px;",
+                    
+                    if is_listening() {
+                        div {
+                            id: "audio-pulse-ring",
+                            class: "absolute w-32 h-32 rounded-full border border-[var(--accent)] transition-all duration-[50ms]",
+                            style: "opacity: 0; transform: scale(1);"
+                        }
+                        
+                        Mic { size: 48, style: "color: var(--accent); margin-bottom: 2rem; z-index: 10;" }
+                        
+                        div {
+                            class: "w-3/4 h-2 bg-[#1a1a1a] rounded-full overflow-hidden relative z-10",
+                            div {
+                                id: "standalone-vu-fill",
+                                class: "h-full w-0 transition-all duration-[50ms]",
+                                style: "background: linear-gradient(90deg, #10b981 0%, #34d399 100%);"
+                            }
+                        }
+                        div {
+                            id: "standalone-vu-value",
+                            class: "mt-2 text-xs font-mono text-[var(--text-secondary)] z-10",
+                            "0%"
+                        }
+                    } else {
+                        MicOff { size: 48, style: "color: var(--text-secondary); opacity: 0.3; margin-bottom: 1rem;" }
+                        span {
+                            class: "text-xs text-[var(--text-secondary)]",
+                            "Audio stream not active"
+                        }
+                        span {
+                            class: "text-[10px] text-[var(--text-secondary)] opacity-60 mt-1",
+                            "Select an input and click Listen"
                         }
                     }
                 }

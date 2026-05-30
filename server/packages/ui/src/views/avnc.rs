@@ -1,4 +1,5 @@
 use crate::auth_state::AuthState;
+use crate::tab_state::TabState;
 use crate::components::VideoCanvas;
 use dioxus::prelude::*;
 use shared::models::remotedesktop::*;
@@ -10,6 +11,17 @@ use lucide_dioxus::{
 #[component]
 pub fn Avnc(hwid: String) -> Element {
     let auth = use_context::<AuthState>();
+    let tab_state = use_context::<TabState>();
+    let display_name = tab_state.tabs.read()
+        .iter()
+        .find(|t| t.client_hwid.as_deref() == Some(hwid.as_str()))
+        .map(|t| {
+            let user = t.client_username.as_deref().unwrap_or("Unknown");
+            let host = t.client_hostname.as_deref().unwrap_or("Unknown");
+            format!("{}@{}", user, host)
+        })
+        .unwrap_or_else(|| hwid.chars().take(8).collect::<String>());
+
     let mut is_connected = use_signal(|| false);
     let mut canvas_initialized = use_signal(|| false);
     let mut is_loading = use_signal(|| false);
@@ -60,20 +72,10 @@ pub fn Avnc(hwid: String) -> Element {
     });
 
     // Cleanup & stop capture on unmount
-    let hwid_drop = hwid.clone();
-    use_drop(move || {
-        let hwid = hwid_drop.clone();
-        spawn(async move {
-            let api_url = AuthState::api_url();
-            if let Some(client) = auth.api_client() {
-                let _ = client
-                    .post(format!("{}/api/clients/{}/avnc", api_url, hwid))
-                    .json(&RemoteDesktopAction::StopCapture)
-                    .send()
-                    .await;
-            }
-        });
-    });
+    // Note: We do NOT send an out-of-band StopCapture HTTP call here, because closing the
+    // WebSocket is already handled by VideoCanvas, which will cause the C2 server to detect
+    // 0 active viewers and send StopCapture automatically. Sending it via HTTP causes race
+    // conditions with popout window session initialization!
 
     // Diagnostics polling loop while connected
     let hwid_diag = hwid.clone();
@@ -277,39 +279,26 @@ pub fn Avnc(hwid: String) -> Element {
 
     rsx! {
         div {
-            style: "display: flex; flex-direction: column; width: 100%; height: 100%; background: #07070a; color: #f8fafc; font-family: 'Inter', sans-serif; overflow: hidden; position: relative;",
+            class: "h-full flex flex-col bg-[#0a0a0f]",
             
-            // Premium Title Bar directly above canvas
-            if is_connected() {
+            // Toolbar
+            div {
+                class: "flex items-center justify-between px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)]",
+                
+                // Left Part
                 div {
-                    style: "display: flex; align-items: center; justify-content: space-between; padding: 12px 24px; background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(12px); border-bottom: 1px solid rgba(255, 255, 255, 0.08); z-index: 10;",
-                    
-                    // Left Part: App Info
-                    div {
-                        style: "display: flex; align-items: center; gap: 12px;",
-                        div {
-                            style: "display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.2); color: #f59e0b;",
-                            AppWindow { size: 16 }
-                        }
-                        div {
-                            style: "display: flex; flex-direction: column;",
-                            span {
-                                style: "font-size: 0.75rem; font-weight: 600; color: #f59e0b; text-transform: uppercase; letter-spacing: 0.5px;",
-                                "Live Isolated Stream"
-                            }
-                            span {
-                                style: "font-size: 0.8rem; font-weight: 500; color: #cbd5e1; font-family: monospace; max-width: 400px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
-                                "{app_path}"
-                            }
-                        }
-                    }
+                    class: "flex items-center gap-3",
+                    AppWindow { size: 13, style: "color: var(--accent);" }
+                    span { class: "text-xs font-medium text-[var(--text-primary)]", "{display_name}" }
+                }
 
-                    // Middle Part: Quality Slider
-                    div {
-                        style: "display: flex; align-items: center; gap: 12px; border-left: 1px solid rgba(255,255,255,0.08); border-right: 1px solid rgba(255,255,255,0.08); padding: 0 20px;",
-                        span { style: "font-size: 0.75rem; color: #94a3b8; font-weight: 500;", "Encoding Quality (QP):" }
+                // Right Part
+                div {
+                    class: "flex items-center gap-2",
+                    if is_connected() {
+                        span { class: "text-[10px] text-[var(--text-secondary)]", "Quality:" }
                         input {
-                            style: "width: 100px; accent-color: #f59e0b; cursor: pointer;",
+                            class: "w-20 accent-[var(--accent)]",
                             r#type: "range",
                             min: "10",
                             max: "45",
@@ -334,40 +323,25 @@ pub fn Avnc(hwid: String) -> Element {
                                 }
                             }
                         }
-                        span { style: "font-size: 0.8rem; font-weight: 600; color: #f1f5f9; font-family: monospace;", "{quality}" }
-                    }
-
-                    // Right Part: Connection Control
-                    div {
-                        style: "display: flex; align-items: center; gap: 10px;",
+                        span { class: "text-[10px] text-[var(--text-primary)] w-4 text-center", "{quality}" }
+                        
+                        div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
+                        
                         button {
-                            style: "padding: 6px 16px; border-radius: 8px; background: rgba(239, 68, 68, 0.18); border: 1px solid rgba(239, 68, 68, 0.35); color: #f87171; font-size: 0.85rem; font-weight: 600; display: flex; align-items: center; gap: 6px; cursor: pointer; transition: all 0.2s;",
+                            class: "flex items-center justify-center w-6 h-6 rounded transition-colors text-red-500 hover:bg-red-500/10",
+                            title: "Stop Session",
                             onclick: stop_avnc,
-                            Square { size: 12 }
-                            span { "Stop Session" }
+                            Square { size: 13 }
                         }
-                    }
-                }
-            } else {
-                // Sleek offline header bar
-                div {
-                    style: "display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; background: rgba(10, 10, 12, 0.6); border-bottom: 1px solid rgba(255, 255, 255, 0.05); z-index: 10;",
-                    div {
-                        style: "display: flex; align-items: center; gap: 10px;",
-                        Sparkles { size: 18, class: "text-amber-500 animate-pulse" }
-                        span { style: "font-size: 1rem; font-weight: 700; background: linear-gradient(to right, #f59e0b, #d97706); -webkit-background-clip: text; -webkit-text-fill-color: transparent;", "Application VNC Stream" }
-                    }
-                    div {
-                        style: "display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: #94a3b8; font-weight: 600; text-transform: uppercase; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.05); padding: 4px 10px; border-radius: 12px;",
-                        div { style: "width: 6px; height: 6px; border-radius: 50%; background: #64748b;" }
-                        span { "Offline" }
+                    } else {
+                        span { class: "text-[10px] text-[var(--text-secondary)]", "Offline" }
                     }
                 }
             }
 
-            // Central Area: Live Canvas or Setup Placeholder
+            // Central Area
             div {
-                style: "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; position: relative; background: #040406;",
+                class: "flex-1 flex overflow-hidden relative items-center justify-center",
                 
                 if !is_connected() {
                     // Modern premium glassmorphic offline configuration panel
@@ -503,7 +477,12 @@ pub fn Avnc(hwid: String) -> Element {
                             onclick: start_avnc,
                             style: "width: 100%; padding: 16px 24px; border-radius: 12px; border: none; color: white; font-size: 0.95rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; transition: all 0.3s ease;",
                             if is_loading() {
-                                div { style: "width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.25); border-top-color: white; border-radius: 50%; animation: spin 1s linear infinite;" }
+                                div {
+                                    style: "position: relative; width: 14px; height: 14px; display: inline-block; margin-right: 6px;",
+                                    div {
+                                        style: "position: absolute; width: 100%; height: 100%; border: 1.5px solid rgba(255, 123, 36, 0.1); border-top-color: var(--accent); border-radius: 50%; animation: premium-spin 0.8s infinite linear; box-shadow: 0 0 6px var(--accent);"
+                                    }
+                                }
                                 span { "Initializing Isolated Sandbox Session..." }
                             } else {
                                 Play { size: 16 }
@@ -514,7 +493,7 @@ pub fn Avnc(hwid: String) -> Element {
                 } else {
                     // Active video viewport
                     div {
-                        style: "width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative;",
+                        class: "w-full h-full flex items-center justify-center overflow-hidden relative",
                         tabindex: "0",
 
                         VideoCanvas {
@@ -536,32 +515,31 @@ pub fn Avnc(hwid: String) -> Element {
 
                         // Bottom Floating Glassmorphic Toolbar
                         div {
-                            style: "position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(15, 23, 42, 0.75); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; padding: 6px 12px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5); display: flex; align-items: center; gap: 14px; z-index: 100;",
+                            class: "absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-3 px-3 py-1.5 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded-lg shadow-lg z-50",
                             
                             // Indicators / Status
                             div {
-                                style: "display: flex; align-items: center; gap: 8px; border-right: 1px solid rgba(255,255,255,0.08); padding-right: 14px;",
+                                class: "flex items-center gap-2 border-r border-[var(--border-subtle)] pr-3",
                                 div {
-                                    style: "width: 8px; height: 8px; border-radius: 50%; background: #22c55e; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;",
+                                    class: "w-2 h-2 rounded-full bg-green-500 animate-pulse"
                                 }
                                 span {
-                                    style: "font-size: 0.8rem; font-weight: 600; color: #f1f5f9; font-family: monospace;",
+                                    class: "text-[10px] font-mono text-[var(--text-primary)]",
                                     "{fps_display()} FPS"
                                 }
                                 span {
-                                    style: "font-size: 0.7rem; color: #64748b; font-family: monospace;",
+                                    class: "text-[10px] font-mono text-[var(--text-secondary)]",
                                     "({frame_count()} f)"
                                 }
                             }
 
                             // Buttons & Controls
                             div {
-                                style: "display: flex; align-items: center; gap: 8px;",
+                                class: "flex items-center gap-2",
                                 button {
-                                    class: "premium-btn",
-                                    style: format!("padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); font-size: 0.8rem; font-weight: 500; display: flex; align-items: center; gap: 6px; transition: all 0.2s; background: {}; color: {};", 
-                                        if *input_enabled.read() { "rgba(217, 119, 6, 0.12)" } else { "rgba(255,255,255,0.02)" },
-                                        if *input_enabled.read() { "#f59e0b" } else { "#94a3b8" }
+                                    class: format!("flex items-center gap-1.5 px-2 py-1 rounded border text-[10px] transition-colors {}", 
+                                        if *input_enabled.read() { "bg-[var(--accent)]/10 border-[var(--accent)]/30 text-[var(--accent)]" } 
+                                        else { "bg-transparent border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]" }
                                     ),
                                     onclick: move |_| {
                                         let v = *input_enabled.read();
@@ -569,19 +547,18 @@ pub fn Avnc(hwid: String) -> Element {
                                         let _ = document::eval(&format!("window.__avncInputEnabled = {};", !v));
                                     },
                                     if *input_enabled.read() {
-                                        MousePointer { size: 14 }
+                                        MousePointer { size: 12 }
                                         span { "Inputs Enabled" }
                                     } else {
-                                        Keyboard { size: 14 }
+                                        Keyboard { size: 12 }
                                         span { "Inputs Blocked" }
                                     }
                                 }
 
                                 button {
-                                    class: "premium-btn",
-                                    style: "padding: 6px 12px; border-radius: 8px; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06); color: #cbd5e1; font-size: 0.8rem; font-weight: 500; display: flex; align-items: center; gap: 6px; transition: all 0.2s;",
+                                    class: "flex items-center gap-1.5 px-2 py-1 rounded border border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] text-[10px] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] transition-colors",
                                     onclick: request_keyframe,
-                                    RefreshCcw { size: 14 }
+                                    RefreshCcw { size: 12 }
                                     span { "Keyframe" }
                                 }
                             }
@@ -725,6 +702,10 @@ pub fn Avnc(hwid: String) -> Element {
             }}
             @keyframes spin {{
                 to {{ transform: rotate(360deg); }}
+            }}
+            @keyframes premium-spin {{
+                0% {{ transform: rotate(0deg); }}
+                100% {{ transform: rotate(360deg); }}
             }}
             "
         }

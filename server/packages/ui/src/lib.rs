@@ -4,6 +4,7 @@ mod navbar;
 pub use navbar::Navbar;
 
 pub mod auth_state;
+pub mod tab_state;
 pub mod components;
 pub mod routes;
 pub mod views;

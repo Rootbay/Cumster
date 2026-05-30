@@ -123,7 +123,9 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
                     if old_info.ip_address.as_deref() == Some(&ip) {
                         needs_lookup = false;
                         client_info.geo_location = old_info.geo_location;
-                        client_info.country_code = old_info.country_code;
+                        if client_info.country_code.is_none() {
+                            client_info.country_code = old_info.country_code;
+                        }
                         client_info.isp = old_info.isp;
                         client_info.timezone = old_info.timezone;
                     }
@@ -171,6 +173,34 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
                 }
             }
 
+            // Fallback for geo_location if Geo-IP lookup failed (e.g. for localhost/local IPs)
+            if client_info.geo_location.is_none() || client_info.geo_location.as_deref() == Some("Unknown") {
+                if let Some(ref cc) = client_info.country_code {
+                    let country_name = match cc.to_uppercase().as_str() {
+                        "SE" => "Sweden",
+                        "US" => "United States",
+                        "NO" => "Norway",
+                        "DK" => "Denmark",
+                        "FI" => "Finland",
+                        "DE" => "Germany",
+                        "FR" => "France",
+                        "GB" => "United Kingdom",
+                        "CA" => "Canada",
+                        "AU" => "Australia",
+                        "NL" => "Netherlands",
+                        "ES" => "Spain",
+                        "IT" => "Italy",
+                        "RU" => "Russia",
+                        "JP" => "Japan",
+                        "CN" => "China",
+                        "IN" => "India",
+                        "BR" => "Brazil",
+                        _ => cc.as_str(),
+                    };
+                    client_info.geo_location = Some(country_name.to_string());
+                }
+            }
+
             tracing::debug!(
                 "Client Authenticated (Full Beacon)! HWID: {} | IP: {} | OS: {}",
                 hwid,
@@ -189,6 +219,15 @@ pub async fn handle_client(connection: quinn::Connection, state: AppState) -> Re
             .bind(&info_json)
             .execute(&state.db)
             .await?;
+
+            let _ = sqlx::query(
+                "INSERT INTO hwid_usernames (hwid, username) VALUES (?, ?)
+                 ON CONFLICT(hwid) DO UPDATE SET username = excluded.username"
+            )
+            .bind(&hwid)
+            .bind(&client_info.username)
+            .execute(&state.db)
+            .await;
 
             state.active_clients.insert(hwid.clone(), std::time::Instant::now());
 

@@ -2,6 +2,7 @@ use crate::auth_state::AuthState;
 use dioxus::prelude::*;
 use lucide_dioxus::{Check, X, Download};
 use shared::models::builder::BuildRecord;
+use crate::views::PremiumStyles;
 
 // Import our modular subcomponents
 mod components;
@@ -296,305 +297,200 @@ pub fn Builder() -> Element {
         && hollow_target_err.is_none();
 
     rsx! {
-        crate::views::PremiumStyles {}
-        div { class: "view-container",
-            div { class: "glass-panel", style: "max-width: 1000px;",
-                h2 { style: "margin-bottom: 0.25rem;", "Client Builder" }
-                p { style: "color: var(--text-muted); margin-bottom: 1.5rem; font-size: 0.9rem;",
-                    "Configure and generate client payloads with embedded parameters."
+        PremiumStyles {}
+        
+        div {
+            class: "h-full flex flex-col",
+            
+            // Toolbar
+            div {
+                class: "flex items-center px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)] rounded-t-lg",
+                lucide_dioxus::Wrench { size: 13, class: "text-[var(--accent)] mr-2" }
+                span { class: "text-xs font-medium text-[var(--text-primary)]",
+                    "Client Builder"
                 }
-
-                // ─── Config ───
-                div { style: "margin-bottom: 1.5rem;",
-                    div { style: "font-size: 0.75rem; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 0.75rem;",
-                        "Connection"
-                    }
-                    div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;",
-                        {
-                            rsx! {
-                                ValidatedField {
-                                    label: "Server IP".to_string(),
-                                    value: server_ip.read().clone(),
-                                    disabled: is_building(),
-                                    error: server_ip_err,
-                                    on_change: move |v| server_ip.set(v),
-                                }
-                                ValidatedField {
-                                    label: "Port".to_string(),
-                                    value: server_port.read().clone(),
-                                    disabled: is_building(),
-                                    error: server_port_err,
-                                    on_change: move |v| server_port.set(v),
-                                }
-                                ValidatedField {
-                                    label: "Sleep Interval (sec)".to_string(),
-                                    value: sleep_interval.read().clone(),
-                                    disabled: is_building(),
-                                    error: sleep_interval_err,
-                                    on_change: move |v| sleep_interval.set(v),
-                                }
-                            }
-                        }
-                        div { style: "display: flex; flex-direction: column; gap: 6px;",
-                            label { style: "font-size: 0.8rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;",
-                                "Build Target"
-                            }
-                            select {
-                                class: "premium-select",
-                                value: "{build_target}",
-                                disabled: is_building(),
-                                onchange: move |e| build_target.set(e.value().clone()),
-                                option { value: "windows-x64", "Windows x64" }
-                                option { value: "windows-x86", "Windows x86" }
-                                option { value: "linux-x64", "Linux x64" }
-                            }
-                        }
-                    }
-                }
-
-                // ─── PE Metadata ───
-                div { style: "margin-bottom: 1.5rem; border: 1px solid rgba(255,255,255,0.05); border-radius: 10px; background: rgba(255,255,255,0.01); overflow: hidden; transition: all 0.3s ease-in-out;",
-                    // Collapsible Header
+            }
+            
+            div {
+                class: "flex-1 flex overflow-hidden",
+                
+                // Left Column: Configurations
+                div {
+                    class: "w-80 p-4 overflow-auto border-r border-[var(--border-subtle)] flex flex-col gap-4",
+                    
+                    // Connection Section
                     div {
-                        style: "display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; cursor: pointer; user-select: none; background: rgba(0,0,0,0.15); transition: background 0.2s;",
-                        onclick: move |_| pe_metadata_collapsed.set(!pe_metadata_collapsed()),
-                        div { style: "font-size: 0.75rem; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: 1px; display: flex; align-items: center; gap: 8px;",
-                            span { "PE Metadata" }
-                            span { style: "font-size: 0.7rem; color: var(--text-muted); font-weight: 400; text-transform: none; letter-spacing: 0;",
-                                "(Optional spoofing)"
-                            }
-                        }
-                        {
-                            let rotate = if pe_metadata_collapsed() {
-                                "rotate(0deg)"
-                            } else {
-                                "rotate(90deg)"
-                            };
-                            rsx! {
-                                span { style: "color: var(--text-muted); transition: transform 0.2s ease; transform: {rotate}; display: flex; align-items: center;",
-                                    lucide_dioxus::ChevronRight { size: 16 }
-                                }
-                            }
-                        }
-                    }
-                    if !pe_metadata_collapsed() {
-                        div { style: "padding: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; border-top: 1px solid rgba(255,255,255,0.05);",
-                            {
-                                rsx! {
-                                    ValidatedField {
-                                        label: "File Description".to_string(),
-                                        value: pe_desc.read().clone(),
-                                        disabled: is_building(),
-                                        error: None,
-                                        on_change: move |v| pe_desc.set(v),
-                                    }
-                                    ValidatedField {
-                                        label: "Product Name".to_string(),
-                                        value: pe_product.read().clone(),
-                                        disabled: is_building(),
-                                        error: None,
-                                        on_change: move |v| pe_product.set(v),
-                                    }
-                                    ValidatedField {
-                                        label: "Company Name".to_string(),
-                                        value: pe_company.read().clone(),
-                                        disabled: is_building(),
-                                        error: None,
-                                        on_change: move |v| pe_company.set(v),
-                                    }
-                                    ValidatedField {
-                                        label: "File Version".to_string(),
-                                        value: pe_version.read().clone(),
-                                        disabled: is_building(),
-                                        error: pe_version_err,
-                                        on_change: move |v| pe_version.set(v),
-                                    }
-                                }
-                            }
-                            div { style: "grid-column: 1 / -1;",
-                                {
-                                    rsx! {
-                                        ValidatedField {
-                                            label: "Icon Path (.ico)".to_string(),
-                                            value: pe_icon.read().clone(),
-                                            disabled: is_building(),
-                                            error: pe_icon_err,
-                                            on_change: move |v| pe_icon.set(v),
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // ─── Stager Config ───
-                div { style: "margin-bottom: 1.5rem;",
-                    div { style: "font-size: 0.75rem; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 0.75rem;",
-                        "Stager Configuration"
-                    }
-                    div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;",
-                        {
-                            rsx! {
-                                ValidatedField {
-                                    label: "Download URL".to_string(),
-                                    value: stager_url.read().clone(),
+                        h3 { class: "text-[10px] font-semibold tracking-wider text-[var(--text-secondary)] uppercase mt-0 mb-2", "Connection" }
+                        div { class: "flex flex-col gap-3",
+                            div {
+                                label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "IP / DNS" }
+                                input {
+                                    r#type: "text",
+                                    value: "{server_ip}",
                                     disabled: is_building(),
-                                    error: stager_url_err,
-                                    on_change: move |v| stager_url.set(v),
+                                    oninput: move |e| server_ip.set(e.value().clone()),
+                                    class: "w-full px-2 py-1.5 rounded text-[11px] font-mono bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
                                 }
                             }
-                        }
-                        // Execution method selector
-                        div { style: "display: flex; flex-direction: column; gap: 6px;",
-                            label { style: "font-size: 0.8rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;",
-                                "Execution Method"
-                            }
-                            select {
-                                class: "premium-select",
-                                value: "{stager_exec}",
-                                disabled: is_building(),
-                                onchange: move |e| stager_exec.set(e.value().clone()),
-                                option { value: "memexec", "In-Memory (memexec)" }
-                                option { value: "hollowing", "Process Hollowing" }
-                            }
-                        }
-                        if stager_exec() == "hollowing" {
-                            {
-                                rsx! {
-                                    ValidatedField {
-                                        label: "Hollow Target (e.g. svchost.exe)".to_string(),
-                                        value: hollow_target.read().clone(),
-                                        disabled: is_building(),
-                                        error: hollow_target_err,
-                                        on_change: move |v| hollow_target.set(v),
-                                    }
+                            div {
+                                label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "Port" }
+                                input {
+                                    r#type: "text",
+                                    value: "{server_port}",
+                                    disabled: is_building(),
+                                    oninput: move |e| server_port.set(e.value().clone()),
+                                    class: "w-full px-2 py-1.5 rounded text-[11px] font-mono bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
                                 }
                             }
-                        }
-                        
-                        div { style: "grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin-top: 8px;",
-                            input {
-                                r#type: "checkbox",
-                                id: "stager_debug",
-                                checked: stager_debug(),
-                                disabled: is_building(),
-                                onchange: move |e| stager_debug.set(e.checked()),
-                            }
-                            label {
-                                r#for: "stager_debug",
-                                style: "font-size: 0.85rem; color: var(--text); user-select: none; cursor: pointer;",
-                                "Enable Debug Mode (Shows terminal window and detailed logs when the stager runs)"
-                            }
-                        }
-                    }
-                }
-
-                // ─── Build Buttons ───
-                div { style: "display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem;",
-                    {
-                        let is_build_active = *is_building.read();
-                        let client_btn_disabled = is_build_active || !is_client_valid;
-                        let stager_btn_disabled = is_build_active || !is_stager_valid;
-
-                        rsx! {
-                            button {
-                                onclick: move |_| start_build(false),
-                                disabled: client_btn_disabled,
-                                class: "btn-premium-secondary",
-                                if *is_building.read() {
-                                    "Building..."
-                                } else {
-                                    "Build Stageless Client"
-                                }
-                            }
-                            button {
-                                onclick: move |_| start_build(true),
-                                disabled: stager_btn_disabled,
-                                class: "btn-premium-primary",
-                                if *is_building.read() {
-                                    "Building..."
-                                } else {
-                                    "Build Automated Stager"
-                                }
-                            }
-                            if let Some(filename) = last_build_filename() {
-                                button {
-                                    onclick: move |_| {
-                                        let filename_clone = filename.clone();
-                                        spawn(async move {
-                                            let url = format!(
-                                                "{}/api/builds/download/{}",
-                                                AuthState::api_url(),
-                                                filename_clone,
-                                            );
-                                            let _ = document::eval(&format!("window.open('{}', '_blank')", url)).await;
-                                        });
-                                    },
-                                    style: "padding: 12px 20px; background: var(--accent-secondary); color: #fff; border: none; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 0.95rem; transition: all 0.3s; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.3);",
-                                    Download { size: 18 }
-                                    "Download Payload"
+                            div {
+                                label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "Sleep Interval (sec)" }
+                                input {
+                                    r#type: "text",
+                                    value: "{sleep_interval}",
+                                    disabled: is_building(),
+                                    oninput: move |e| sleep_interval.set(e.value().clone()),
+                                    class: "w-full px-2 py-1.5 rounded text-[11px] font-mono bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
                                 }
                             }
                         }
                     }
-                }
-
-                // Status Box
-                div { style: "margin-bottom: 1.5rem;",
-                    div { style: "color: #e2e8f0; font-family: 'Inter', monospace; background: rgba(0,0,0,0.3); padding: 10px 16px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); font-size: 0.85rem; width: 100%;",
-                        "{build_status}"
-                    }
-                }
-
-                // ─── Build Log ───
-                if !build_log().is_empty() {
-                    div { style: "background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 12px 16px; font-family: 'JetBrains Mono','Fira Code',monospace; font-size: 0.8rem; color: #8b949e; max-height: 250px; overflow-y: auto; white-space: pre-wrap; line-height: 1.5; margin-bottom: 1.5rem;",
-                        "{build_log}"
-                    }
-                }
-
-                // ─── Build History ───
-                if !builds().is_empty() {
-                    div { style: "margin-top: 1rem;",
-                        div { style: "font-size: 0.75rem; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 0.75rem;",
-                            "Build History"
-                        }
-                        div { style: "background: rgba(0,0,0,0.2); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; overflow: hidden;",
-                            // Header
-                            div { style: "display: grid; grid-template-columns: 50px 1fr 80px 80px 1fr 120px; padding: 8px 16px; border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 0.75rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;",
-                                div { "#" }
-                                div { "Target" }
-                                div { "Mode" }
-                                div { "Status" }
-                                div { "Size" }
-                                div { "Date" }
-                            }
-                            for build in builds().iter() {
-                                {
-                                    let status_color = if build.status == "success" { "#34d399" } else { "#ef4444" };
-                                    let size_str = build
-                                        .artifact_size
-                                        .map(|s| fmt_size(s as u64))
-                                        .unwrap_or_else(|| "—".into());
-                                    let date = build.created_at.chars().take(16).collect::<String>();
-                                    rsx! {
-                                        div { style: "display: grid; grid-template-columns: 50px 1fr 80px 80px 1fr 120px; padding: 6px 16px; border-bottom: 1px solid rgba(255,255,255,0.03); font-size: 0.85rem; color: #e2e8f0; align-items: center;",
-                                            div { style: "color: var(--text-muted); font-size: 0.8rem;", "#{build.id}" }
-                                            div { "{build.target}" }
-                                            div { style: "font-size: 0.8rem;", "{build.mode}" }
-                                            div { style: "color: {status_color}; font-weight: 600; font-size: 0.8rem; display: flex; align-items: center;",
-                                                if build.status == "success" {
-                                                    Check { size: 16 }
-                                                } else {
-                                                    X { size: 16 }
+                    
+                    // Build Options
+                    div {
+                        h3 { class: "text-[10px] font-semibold tracking-wider text-[var(--text-secondary)] uppercase mt-0 mb-2", "Build Options" }
+                        div { class: "flex flex-col gap-3",
+                            div {
+                                label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "Target OS" }
+                                div { class: "flex gap-1",
+                                    for target in ["windows-x64", "windows-x86", "linux-x64"] {
+                                        {
+                                            let is_active = build_target() == target;
+                                            rsx! {
+                                                button {
+                                                    key: "{target}",
+                                                    onclick: move |_| build_target.set(target.to_string()),
+                                                    disabled: is_building(),
+                                                    class: format!("flex-1 px-2 py-1 rounded text-[10px] font-medium capitalize transition-colors border outline-none cursor-pointer {}", 
+                                                        if is_active { "bg-[var(--accent-dim)] text-[var(--accent)] border-[var(--accent)]" } else { "bg-transparent text-[var(--text-secondary)] border-[var(--border-subtle)]" }
+                                                    ),
+                                                    "{target.replace(\"-x64\", \" x64\").replace(\"-x86\", \" x86\")}"
                                                 }
                                             }
-                                            div { style: "color: var(--text-muted); font-size: 0.8rem;", "{size_str}" }
-                                            div { style: "color: var(--text-muted); font-size: 0.75rem;", "{date}" }
                                         }
                                     }
                                 }
+                            }
+                            
+                            // Output name
+                            div {
+                                label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "Output Filename" }
+                                input {
+                                    r#type: "text",
+                                    value: "{pe_desc}",
+                                    disabled: is_building(),
+                                    oninput: move |e| pe_desc.set(e.value().clone()),
+                                    class: "w-full px-2 py-1.5 rounded text-[11px] font-mono bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
+                                }
+                            }
+                            
+                            // Spoof metadata checklist
+                            label { class: "flex items-center gap-2 cursor-pointer select-none",
+                                input {
+                                    r#type: "checkbox",
+                                    class: "custom-checkbox",
+                                    checked: !pe_metadata_collapsed(),
+                                    onchange: move |e| pe_metadata_collapsed.set(!e.checked()),
+                                }
+                                span { class: "text-[11px] font-medium text-[var(--text-primary)]", "Spoof file metadata" }
+                            }
+                            
+                            if !pe_metadata_collapsed() {
+                                div { class: "flex flex-col gap-1.5 p-2 rounded bg-[rgba(255,255,255,0.01)] border border-[var(--border-subtle)]",
+                                    div {
+                                        label { class: "text-[9px] text-[var(--text-secondary)] block mb-0.5", "Product Name" }
+                                        input {
+                                            r#type: "text",
+                                            value: "{pe_product}",
+                                            disabled: is_building(),
+                                            oninput: move |e| pe_product.set(e.value().clone()),
+                                            class: "w-full px-1.5 py-1 rounded-sm text-[10px] bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none",
+                                        }
+                                    }
+                                    div {
+                                        label { class: "text-[9px] text-[var(--text-secondary)] block mb-0.5", "Company Name" }
+                                        input {
+                                            r#type: "text",
+                                            value: "{pe_company}",
+                                            disabled: is_building(),
+                                            oninput: move |e| pe_company.set(e.value().clone()),
+                                            class: "w-full px-1.5 py-1 rounded-sm text-[10px] bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none",
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    
+                    // Buttons
+                    div { class: "flex flex-col gap-2 mt-auto pt-4 border-t border-[var(--border-subtle)]",
+                        button {
+                            onclick: move |_| start_build(false),
+                            disabled: is_building() || !is_client_valid,
+                            class: format!("w-full flex items-center justify-center gap-2 py-2 rounded text-xs font-medium transition-all outline-none border-none cursor-pointer {}",
+                                if is_building() { "bg-[var(--surface-hover)] text-[var(--text-secondary)] opacity-70" } else { "bg-[var(--accent)] text-black" }
+                            ),
+                            lucide_dioxus::Hammer { size: 14, class: if is_building() { "animate-pulse" } else { "" } }
+                            if is_building() { "Building..." } else { "Compile" }
+                        }
+                        
+                        if let Some(filename) = last_build_filename() {
+                            button {
+                                onclick: move |_| {
+                                    let filename_clone = filename.clone();
+                                    spawn(async move {
+                                        let url = format!(
+                                            "{}/api/builds/download/{}",
+                                            AuthState::api_url(),
+                                            filename_clone,
+                                        );
+                                        let _ = document::eval(&format!("window.open('{}', '_blank')", url)).await;
+                                    });
+                                },
+                                class: "w-full flex items-center justify-center gap-2 py-2 rounded text-xs font-medium bg-[var(--accent-dim)] text-[var(--accent)] border-none outline-none cursor-pointer transition-colors hover:opacity-80",
+                                Download { size: 14 }
+                                "Download Build"
+                            }
+                        }
+                    }
+                }
+                
+                // Right Column: Compiler Logs
+                div {
+                    class: "flex-1 flex flex-col overflow-hidden",
+                    
+                    div {
+                        class: "flex items-center px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)]",
+                        lucide_dioxus::FileCode { size: 12, class: "text-[var(--accent)] mr-1.5" }
+                        span { class: "text-[10px] font-semibold tracking-wider text-[var(--text-secondary)] uppercase", "Build Log" }
+                    }
+                    
+                    // Terminal buffer viewport
+                    div {
+                        class: "flex-1 overflow-y-auto p-3 font-mono text-xs leading-5 bg-[#0c0c0c] text-[#a8a29e]",
+                        
+                        // Status banner
+                        div { class: "text-[var(--text-primary)] font-semibold mb-3",
+                            "Status: {build_status}"
+                        }
+                        
+                        pre { class: "m-0 font-inherit text-inherit whitespace-pre-wrap break-all text-inherit",
+                            "{build_log}"
+                        }
+                        
+                        if is_building() {
+                            div { class: "flex items-center gap-1 mt-2",
+                                span { class: "w-1.5 h-1.5 rounded-full bg-green-500 pulse-dot" }
+                                span { class: "text-[10px] text-[var(--status-online)]", "Working..." }
                             }
                         }
                     }

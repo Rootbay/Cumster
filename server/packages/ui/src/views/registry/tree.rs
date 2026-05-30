@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 use shared::models::registry::RegistryHive;
 use std::collections::{HashSet, HashMap};
 use super::helpers::add_subkeys_recursive;
+use lucide_dioxus::{Database, Folder, FolderOpen, ChevronDown, ChevronRight};
 
 #[allow(non_snake_case)]
 #[component]
@@ -48,9 +49,9 @@ pub fn RegistryTree(
     rsx! {
         // Left Column: Hives & Keys Tree list
         div {
-            style: "width: 280px; background: rgba(30, 41, 59, 0.2); border-right: 1px solid rgba(255,255,255,0.06); padding: 12px 6px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; user-select: none;",
+            class: "w-[240px] bg-[var(--surface-glass)] border-r border-[var(--border-subtle)] py-3 overflow-y-auto flex-shrink-0 flex flex-col gap-1 user-select-none",
             div {
-                style: "padding: 0 8px; font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px;",
+                class: "px-4 pb-1.5 text-[10px] text-[var(--text-secondary)] uppercase tracking-wider font-semibold",
                 "Registry Tree"
             }
             for (hive, path, name, depth, is_expanded, is_selected) in nodes {
@@ -65,10 +66,10 @@ pub fn RegistryTree(
                             key: "{hive:?}\\{path}\\{name}",
                             class: "tree-node-btn",
                             style: format!(
-                                "display: flex; align-items: center; gap: 4px; width: calc(100% - {}px); padding: 4px 6px; border: none; background: {}; color: {}; cursor: pointer; font-size: 12px; text-align: left; border-radius: 4px; transition: all 0.15s; font-weight: 500; font-family: 'Inter', sans-serif; white-space: nowrap; margin-left: {}px; overflow: hidden; text-overflow: ellipsis;",
+                                "display: flex; align-items: center; gap: 6px; width: calc(100% - {}px); padding: 5px 8px; border: none; background: {}; color: {}; cursor: pointer; font-size: 12px; text-align: left; border-radius: 4px; transition: all 0.15s; font-weight: 500; font-family: 'Inter', sans-serif; white-space: nowrap; margin-left: {}px; overflow: hidden; text-overflow: ellipsis;",
                                 depth * 8,
-                                if is_selected { "rgba(217, 119, 6, 0.14)" } else { "transparent" },
-                                if is_selected { "#d97706" } else { "#94a3b8" },
+                                if is_selected { "var(--accent-dim)" } else { "transparent" },
+                                if is_selected { "var(--accent)" } else { "var(--text-secondary)" },
                                 depth * 8
                             ),
                             onclick: move |_| {
@@ -86,9 +87,10 @@ pub fn RegistryTree(
                                 
                                 on_navigate.call((hive_nav.clone(), path_nav.clone()));
                             },
+                            
                             // Expand/collapse Toggle chevron
                             span {
-                                style: "font-size: 10px; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; cursor: pointer; hover:opacity: 1;",
+                                style: "font-size: 10px; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 2px; hover:bg-[var(--surface-hover)];",
                                 onclick: move |e| {
                                     e.stop_propagation(); // Don't trigger navigation!
                                     let mut paths = expanded_paths.read().clone();
@@ -105,12 +107,22 @@ pub fn RegistryTree(
                                         }
                                     }
                                 },
-                                if is_expanded { "▼" } else { "▶" }
+                                if is_expanded {
+                                    ChevronDown { size: 10, class: "opacity-60" }
+                                } else {
+                                    ChevronRight { size: 10, class: "opacity-60" }
+                                }
                             }
-                            // Icon
-                            span { style: "font-size: 14px;",
-                                if path.is_empty() { "🏛️" } else if is_expanded { "📂" } else { "📁" }
+                            
+                            // Icon instead of Emojis
+                            if path.is_empty() {
+                                Database { size: 13, class: "opacity-80 flex-shrink-0 text-[var(--accent)]" }
+                            } else if is_expanded {
+                                FolderOpen { size: 13, class: "opacity-80 flex-shrink-0 text-[var(--accent)]" }
+                            } else {
+                                Folder { size: 13, class: "opacity-80 flex-shrink-0 text-[var(--accent)]" }
                             }
+                            
                             // Name
                             span { style: "overflow: hidden; text-overflow: ellipsis;", "{name}" }
                         }

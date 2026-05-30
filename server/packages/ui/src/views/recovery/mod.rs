@@ -168,12 +168,15 @@ pub fn Recovery(hwid: String) -> Element {
             ".tab-btn.active {{ background: rgba(15, 23, 42, 0.6); color: var(--accent); border-color: var(--border); }}"
             ".tab-badge {{ background: rgba(0,0,0,0.3); padding: 2px 6px; border-radius: 12px; font-size: 0.75rem; font-weight: 600; }}"
             ".tab-badge.active {{ background: var(--accent-glow); color: var(--accent); }}"
-            ".premium-table {{ flex: 1; display: flex; flex-direction: column; overflow: hidden; }}"
+            ".premium-table {{ flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; }}"
             ".premium-table-header {{ background: rgba(0,0,0,0.2); border-bottom: 1px solid var(--border); font-size: 0.85rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }}"
             ".credential-row {{ border-bottom: 1px solid rgba(255,255,255,0.05); transition: background 0.2s; }}"
             ".credential-row:hover {{ background: rgba(255,255,255,0.02); }}"
             ".copy-btn:hover {{ color: var(--text) !important; }}"
             ".reveal-btn:hover {{ color: var(--text) !important; }}"
+            "@keyframes premium-spin {{ 0% {{ transform: rotate(0deg); }} 100% {{ transform: rotate(360deg); }} }}"
+            "@keyframes premium-progress-bar {{ 0% {{ left: -40%; }} 100% {{ left: 100%; }} }}"
+            "@keyframes premium-fade {{ 0%, 100% {{ opacity: 0.4; }} 50% {{ opacity: 0.95; }} }}"
         }
 
         div { class: "dashboard-container",
@@ -211,7 +214,12 @@ pub fn Recovery(hwid: String) -> Element {
                         disabled: is_loading(),
                         onclick: handle_scan,
                         if is_loading() {
-                            RefreshCcw { size: 18, class: "animate-spin" }
+                            div {
+                                style: "position: relative; width: 14px; height: 14px; display: inline-block; margin-right: 6px;",
+                                div {
+                                    style: "position: absolute; width: 100%; height: 100%; border: 1.5px solid rgba(255, 123, 36, 0.1); border-top-color: var(--accent); border-radius: 50%; animation: premium-spin 0.8s infinite linear; box-shadow: 0 0 6px var(--accent);"
+                                }
+                            }
                             "Scanning..."
                         } else {
                             MonitorPlay { size: 18 }
@@ -301,6 +309,17 @@ pub fn Recovery(hwid: String) -> Element {
 
             // Tab Content
             div { class: "premium-table glass-panel",
+                if is_loading() {
+                    // Beautiful sliding glowing indicator at the top of the table
+                    div {
+                        class: "absolute top-0 left-0 right-0 h-[3px] z-10 overflow-hidden",
+                        style: "background: rgba(255, 123, 36, 0.05);",
+                        div {
+                            class: "h-full bg-gradient-to-r from-transparent via-[var(--accent)] to-transparent",
+                            style: "width: 40%; position: absolute; animation: premium-progress-bar 1.4s infinite linear; box-shadow: 0 0 8px var(--accent);",
+                        }
+                    }
+                }
                 if active_tab() == "logins" {
                     LoginsTable { data: credentials, search_query: search_query, is_loading: is_loading }
                 } else if active_tab() == "cookies" {

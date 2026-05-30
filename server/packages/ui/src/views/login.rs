@@ -2,6 +2,7 @@ use crate::auth_state::AuthState;
 use crate::routes::Route;
 use dioxus::prelude::*;
 use shared::models::auth::{LoginRequest, LoginResponse};
+#[allow(unused_imports)]
 use crate::views::PremiumStyles;
 
 pub const LOGIN_CSS: Asset = asset!("/assets/login.css");
@@ -28,10 +29,30 @@ pub fn Login() -> Element {
 
     if !*auth.checked_persistence.read() {
         return rsx! {
-            div { style: "display: flex; height: 100vh; width: 100vw; align-items: center; justify-content: center; background: #0b0f19; color: #d97706; font-family: sans-serif; font-size: 1.2rem; font-weight: 500; flex-direction: column; gap: 1rem;",
-                div { style: "width: 40px; height: 40px; border: 4px solid rgba(217, 119, 6, 0.22); border-top-color: #d97706; border-radius: 50%; animation: spin 1s linear infinite;" }
-                "Restoring session..."
-                style { "@keyframes spin {{ to {{ transform: rotate(360deg); }} }}" }
+            div { style: "display: flex; height: 100vh; width: 100vw; align-items: center; justify-content: center; background: #0a0b0e; color: #d97706; font-family: 'Inter', sans-serif; font-size: 1rem; font-weight: 500; flex-direction: column; gap: 1rem;",
+                // Premium Glowing Spinner (24px)
+                div {
+                    style: "position: relative; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;",
+                    div {
+                        style: "position: absolute; width: 100%; height: 100%; border: 2px solid rgba(217, 119, 6, 0.1); border-top-color: #d97706; border-radius: 50%; animation: premium-spin 0.8s infinite linear; box-shadow: 0 0 8px rgba(217, 119, 6, 0.12);"
+                    }
+                }
+                span {
+                    style: "font-size: 11px; font-weight: 700; color: #cbd5e1; letter-spacing: 0.8px; animation: premium-fade 1.5s infinite ease-in-out; text-transform: uppercase; font-family: monospace;",
+                    "Restoring Session..."
+                }
+                style {
+                    "
+                    @keyframes premium-spin {{
+                        0% {{ transform: rotate(0deg); }}
+                        100% {{ transform: rotate(360deg); }}
+                    }}
+                    @keyframes premium-fade {{
+                        0%, 100% {{ opacity: 0.4; }}
+                        50% {{ opacity: 0.95; }}
+                    }}
+                    "
+                }
             }
         };
     }
@@ -99,70 +120,102 @@ pub fn Login() -> Element {
     rsx! {
         PremiumStyles {}
         document::Link { rel: "stylesheet", href: LOGIN_CSS }
+        script {
+            r#"
+            document.addEventListener('mousemove', (e) => {{
+                const backdrop = document.querySelector('.login-backdrop');
+                if (backdrop) {{
+                    backdrop.style.setProperty('--mouse-x', e.clientX + 'px');
+                    backdrop.style.setProperty('--mouse-y', e.clientY + 'px');
+                }}
+            }});
+            "#
+        }
+        
         div { class: "login-backdrop",
             div { class: "login-card glass",
-                // Logo / Branding
                 div {
                     class: "login-brand",
-                    style: "display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;",
                     img {
+                        class: "logo-img",
                         src: LOGO_PNG,
-                        style: "width: 90px; height: 90px; object-fit: contain; margin-bottom: 0.25rem;",
                     }
                     h1 { "Cumster" }
                     p { "Command & Control" }
                 }
 
-                // Error banner
                 if let Some(err) = error_msg() {
                     div { class: "login-error",
                         svg {
-                            width: "16",
-                            height: "16",
+                            width: "18",
+                            height: "18",
                             view_box: "0 0 24 24",
                             fill: "none",
                             stroke: "currentColor",
-                            stroke_width: "2",
-                            circle { cx: "12", cy: "12", r: "10" }
-                            line {
-                                x1: "12",
-                                y1: "8",
-                                x2: "12",
-                                y2: "12",
-                            }
-                            line {
-                                x1: "12",
-                                y1: "16",
-                                x2: "12.01",
-                                y2: "16",
-                            }
+                            stroke_width: "2.2",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            path { d: "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" }
+                            line { x1: "12", y1: "9", x2: "12", y2: "13" }
+                            line { x1: "12", y1: "17", x2: "12.01", y2: "17" }
                         }
                         span { "{err}" }
                     }
                 }
 
-                // Form
                 div { class: "login-form",
                     div { class: "login-field",
                         label { "Username" }
-                        input {
-                            r#type: "text",
-                            placeholder: "admin",
-                            value: "{username}",
-                            disabled: is_loading(),
-                            oninput: move |e| username.set(e.value()),
-                            onkeydown: handle_keydown,
+                        div { class: "input-wrapper",
+                            div { class: "input-icon",
+                                svg {
+                                    width: "18",
+                                    height: "18",
+                                    view_box: "0 0 24 24",
+                                    fill: "none",
+                                    stroke: "currentColor",
+                                    stroke_width: "2.2",
+                                    stroke_linecap: "round",
+                                    stroke_linejoin: "round",
+                                    path { d: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" }
+                                    circle { cx: "12", cy: "7", r: "4" }
+                                }
+                            }
+                            input {
+                                r#type: "text",
+                                placeholder: "admin",
+                                value: "{username}",
+                                disabled: is_loading(),
+                                oninput: move |e| username.set(e.value()),
+                                onkeydown: handle_keydown,
+                            }
                         }
                     }
                     div { class: "login-field",
                         label { "Password" }
-                        input {
-                            r#type: "password",
-                            placeholder: "••••••••",
-                            value: "{password}",
-                            disabled: is_loading(),
-                            oninput: move |e| password.set(e.value()),
-                            onkeydown: handle_keydown,
+                        div { class: "input-wrapper",
+                            div { class: "input-icon",
+                                svg {
+                                    width: "18",
+                                    height: "18",
+                                    view_box: "0 0 24 24",
+                                    fill: "none",
+                                    stroke: "currentColor",
+                                    stroke_width: "2.2",
+                                    stroke_linecap: "round",
+                                    stroke_linejoin: "round",
+                                    rect { x: "3", y: "11", width: "18", height: "11", rx: "2", ry: "2" }
+                                    path { d: "M7 11V7a5 5 0 0 1 10 0v4" }
+                                }
+                            }
+                            input {
+                                r#type: "password",
+                                placeholder: "••••••••",
+                                value: "{password}",
+                                disabled: is_loading(),
+                                oninput: move |e| password.set(e.value()),
+                                onkeydown: handle_keydown,
+                            }
                         }
                     }
                     button {
@@ -170,14 +223,14 @@ pub fn Login() -> Element {
                         disabled: is_loading(),
                         onclick: move |_| do_login(),
                         if is_loading() {
-                            "Authenticating..."
+                            div { class: "btn-spinner" }
+                            span { "Authenticating..." }
                         } else {
                             "Sign In"
                         }
                     }
                 }
 
-                // Footer hint
                 div {
                     class: "login-footer",
                     style: "cursor: pointer; user-select: none;",

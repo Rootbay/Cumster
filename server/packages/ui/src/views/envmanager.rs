@@ -1,12 +1,39 @@
+use crate::auth_state::AuthState;
+use crate::tab_state::TabState;
 use dioxus::prelude::*;
 use shared::models::env::{EnvRequest, EnvResponse};
 use shared::models::task::TaskResult;
-use crate::auth_state::AuthState;
 use lucide_dioxus::{Terminal, Search, Plus, RefreshCw, Trash2, Pencil, X, Check, TriangleAlert, Key};
 
 #[component]
 pub fn EnvManager(hwid: String) -> Element {
+    let css_keyframes = r#"
+        @keyframes premium-progress-bar {
+            0% { left: -40%; }
+            100% { left: 100%; }
+        }
+        @keyframes premium-spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        @keyframes premium-fade {
+            0%, 100% { opacity: 0.4; }
+            50% { opacity: 0.95; }
+        }
+    "#;
+
     let auth = use_context::<AuthState>();
+    let tab_state = use_context::<TabState>();
+    let display_name = tab_state.tabs.read()
+        .iter()
+        .find(|t| t.client_hwid.as_deref() == Some(hwid.as_str()))
+        .map(|t| {
+            let user = t.client_username.as_deref().unwrap_or("Unknown");
+            let host = t.client_hostname.as_deref().unwrap_or("Unknown");
+            format!("{}@{}", user, host)
+        })
+        .unwrap_or_else(|| hwid.chars().take(8).collect::<String>());
+
     let mut env_vars = use_signal(Vec::<(String, String)>::new);
     let mut search_query = use_signal(String::new);
     let mut last_result_id = use_signal(|| 0i64);
@@ -132,18 +159,12 @@ pub fn EnvManager(hwid: String) -> Element {
 
     rsx! {
         div {
-            style: "display: flex; flex-direction: column; width: 100%; height: 100%; padding: 1.5rem; gap: 1.25rem; box-sizing: border-box; background: var(--bg); color: var(--text); overflow: hidden; position: relative;",
+            class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-transparent",
+            document::Style { "{css_keyframes}" }
             
             // Custom CSS animations injection
             style {
                 r#"
-                @keyframes spin {{
-                    0% {{ transform: rotate(0deg); }}
-                    100% {{ transform: rotate(360deg); }}
-                }}
-                .animate-spin {{
-                    animation: spin 1.2s linear infinite;
-                }}
                 @keyframes fadeIn {{
                     from {{ opacity: 0; }}
                     to {{ opacity: 1; }}
@@ -161,99 +182,121 @@ pub fn EnvManager(hwid: String) -> Element {
                 "#
             }
 
-            // Header Section
+            // Standard Toolbar
             div {
-                style: "display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 0.75rem; flex-shrink: 0;",
+                class: "flex items-center justify-between px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)]",
+                
+                // Left
                 div {
-                    style: "display: flex; align-items: center; gap: 10px;",
-                    span {
-                        style: "color: var(--accent); display: inline-flex; align-items: center; justify-content: center; background: var(--accent-glow); padding: 8px; border-radius: 10px; border: 1px solid var(--border);",
-                        Terminal { size: 20 }
-                    }
-                    div {
-                        h2 { style: "margin: 0; font-size: 1.15rem; font-weight: 600; color: var(--text); letter-spacing: -0.01em;",
-                            "Environment Variables"
-                        }
-                        p { style: "margin: 0; font-size: 0.75rem; color: var(--text-muted);",
-                            "Manage processes environment variables for the remote client"
-                        }
-                    }
+                    class: "flex items-center gap-2",
+                    Terminal { size: 13, style: "color: var(--accent);" }
+                    span { class: "text-xs font-medium text-[var(--text-primary)]", "{display_name}" }
                 }
+
+                // Right
                 div {
-                    style: "display: flex; align-items: center; gap: 8px;",
+                    class: "flex items-center gap-1",
+                    
+                    // Search Bar
+                    div {
+                        class: "relative flex items-center mr-2",
+                        input {
+                            class: "bg-[#1a1a1a] text-[10px] font-mono text-[var(--text-primary)] pl-6 pr-6 py-1 rounded border border-[var(--border-subtle)] outline-none focus:border-[var(--accent)] transition-colors w-[200px]",
+                            placeholder: "Filter variables...",
+                            value: "{search_query}",
+                            oninput: move |e| search_query.set(e.value().clone()),
+                        }
+                        span {
+                            class: "absolute left-1.5 text-[var(--text-secondary)] pointer-events-none",
+                            Search { size: 11 }
+                        }
+                        if !search_query().is_empty() {
+                            button {
+                                class: "absolute right-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+                                onclick: move |_| search_query.set(String::new()),
+                                X { size: 11 }
+                            }
+                        }
+                    }
+
+                    div { class: "w-px h-4 bg-[var(--border-subtle)] mx-1" }
+                    
                     button {
-                        style: "background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border); border-radius: 8px; color: var(--text); display: inline-flex; align-items: center; gap: 6px; padding: 0.5rem 0.8rem; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all 0.2s;",
+                        class: "flex items-center justify-center w-7 h-7 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)]",
+                        title: "Refresh",
                         onclick: {
                             let mut request_env = request_env.clone();
                             move |_| {
                                 request_env(EnvRequest::GetEnv);
                             }
                         },
-                        span {
-                            class: if is_loading() { "animate-spin" } else { "" },
-                            style: "display: inline-flex; align-items: center;",
-                            RefreshCw { size: 14 }
-                        }
-                        "Refresh"
+                        RefreshCw { size: 13 }
                     }
                     button {
-                        style: "background: var(--accent); border: 1px solid transparent; border-radius: 8px; color: #fff; display: inline-flex; align-items: center; gap: 6px; padding: 0.5rem 0.8rem; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all 0.2s;",
+                        class: "flex items-center justify-center w-7 h-7 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)]",
+                        title: "New Variable",
                         onclick: move |_| {
                             modal_key.set(String::new());
                             modal_value.set(String::new());
                             modal_is_edit.set(false);
                             show_modal.set(true);
                         },
-                        Plus { size: 14 }
-                        "New Variable"
-                    }
-                }
-            }
-
-            // Search Bar & Stats
-            div {
-                style: "display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-shrink: 0;",
-                div {
-                    style: "position: relative; flex: 1; max-width: 400px; display: flex; align-items: center;",
-                    input {
-                        class: "premium-input",
-                        style: "width: 100%; padding: 0.45rem 0.75rem 0.45rem 2rem; font-size: 0.82rem; outline: none; border-radius: 8px;",
-                        placeholder: "Filter environment variables...",
-                        value: "{search_query}",
-                        oninput: move |e| search_query.set(e.value().clone()),
-                    }
-                    span {
-                        style: "position: absolute; left: 0.65rem; color: var(--text-muted); display: inline-flex; align-items: center; pointer-events: none;",
-                        Search { size: 14 }
-                    }
-                    if !search_query().is_empty() {
-                        button {
-                            style: "position: absolute; right: 0.65rem; background: transparent; border: none; color: var(--text-muted); cursor: pointer; padding: 0; display: inline-flex; align-items: center;",
-                            onclick: move |_| search_query.set(String::new()),
-                            X { size: 14 }
-                        }
-                    }
-                }
-                div {
-                    style: "font-size: 0.75rem; color: var(--text-muted); font-weight: 500;",
-                    if filtered_vars.len() == env_vars().len() {
-                        "Showing all {env_vars().len()} variables"
-                    } else {
-                        "Showing {filtered_vars.len()} of {env_vars().len()} variables"
+                        Plus { size: 13 }
                     }
                 }
             }
 
             // Variables Grid Table
             div {
-                style: "flex: 1; border: 1px solid var(--border); border-radius: 10px; background: rgba(28, 25, 23, 0.4); display: flex; flex-direction: column; overflow: hidden; min-height: 0;",
+                class: "flex-1 flex flex-col overflow-hidden bg-[#0a0a0f] relative",
+                
+                if is_loading() && !env_vars().is_empty() {
+                    // Beautiful sliding glowing indicator at the top of the table
+                    div {
+                        class: "absolute top-0 left-0 right-0 h-[3px] z-10 overflow-hidden",
+                        style: "background: rgba(255, 123, 36, 0.05);",
+                        div {
+                            class: "h-full bg-gradient-to-r from-transparent via-[var(--accent)] to-transparent",
+                            style: "width: 40%; position: absolute; animation: premium-progress-bar 1.4s infinite linear; box-shadow: 0 0 8px var(--accent);",
+                        }
+                    }
+                }
+                
+                if is_loading() && env_vars().is_empty() {
+                    // Premium Glassmorphic Glowing Loader overlay
+                    div {
+                        class: "absolute inset-0 flex flex-col items-center justify-center gap-3 text-[var(--text-secondary)] z-20",
+                        style: "background: rgba(10, 11, 14, 0.6); backdrop-filter: blur(4px);",
+                        
+                        // Outer glowing spinner (24px)
+                        div {
+                            style: "position: relative; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;",
+                            div {
+                                style: "position: absolute; width: 100%; height: 100%; border: 2px solid rgba(255, 123, 36, 0.1); border-top-color: var(--accent); border-radius: 50%; animation: premium-spin 0.8s infinite linear; box-shadow: 0 0 8px rgba(255, 123, 36, 0.12);"
+                            }
+                        }
+                        
+                        // Descriptive typography
+                        div {
+                            class: "flex flex-col items-center gap-1",
+                            span {
+                                style: "font-size: 11px; font-weight: 700; color: var(--text-primary); letter-spacing: 0.8px; animation: premium-fade 1.5s infinite ease-in-out;",
+                                "RETRIEVING ENVIRONMENT VARIABLES"
+                            }
+                            span {
+                                style: "font-size: 9px; color: var(--text-muted); opacity: 0.7;",
+                                "Waiting for client response..."
+                            }
+                        }
+                    }
+                }
                 
                 // Table Header
                 div {
-                    style: "display: grid; grid-template-columns: 280px 1fr 100px; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); background: rgba(0, 0, 0, 0.15); font-size: 0.75rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; flex-shrink: 0;",
-                    div { "Variable Name (Key)" }
-                    div { "Value" }
-                    div { style: "text-align: right;", "Actions" }
+                    class: "flex px-4 py-2 border-b border-[var(--border-subtle)] bg-[var(--surface-hover)] text-[10px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider shrink-0",
+                    div { class: "w-[280px]", "Variable Name (Key)" }
+                    div { class: "flex-1", "Value" }
+                    div { class: "w-[100px] text-right", "Actions" }
                 }
 
                 // Table Body (Scrollable)
@@ -266,7 +309,7 @@ pub fn EnvManager(hwid: String) -> Element {
                             span { style: "font-size: 0.8rem; font-weight: 500;", "No environment variables found" }
                         }
                     } else {
-                        for (index, (k, v)) in filtered_vars.into_iter().enumerate() {
+                        for (index, (k, v)) in filtered_vars.clone().into_iter().enumerate() {
                             div {
                                 key: "{k}",
                                 class: "env-row",
@@ -288,12 +331,11 @@ pub fn EnvManager(hwid: String) -> Element {
                                 
                                 // Actions
                                 div {
-                                    style: "display: flex; justify-content: flex-end; gap: 8px;",
+                                    class: "w-[100px] flex justify-end gap-2",
                                     
                                     // Edit button
                                     button {
-                                        class: "action-btn",
-                                        style: "background: transparent; border: none; padding: 4px; border-radius: 4px; color: #38bdf8; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;",
+                                        class: "action-btn bg-transparent border-none p-1 rounded text-[#38bdf8] hover:bg-white/10 cursor-pointer flex items-center justify-center",
                                         title: "Edit Variable",
                                         onclick: {
                                             let k = k.clone();
@@ -310,8 +352,7 @@ pub fn EnvManager(hwid: String) -> Element {
 
                                     // Delete button
                                     button {
-                                        class: "action-btn",
-                                        style: "background: transparent; border: none; padding: 4px; border-radius: 4px; color: #f87171; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;",
+                                        class: "action-btn bg-transparent border-none p-1 rounded text-[#f87171] hover:bg-white/10 cursor-pointer flex items-center justify-center",
                                         title: "Delete Variable",
                                         onclick: {
                                             let k = k.clone();
@@ -330,22 +371,23 @@ pub fn EnvManager(hwid: String) -> Element {
             }
 
             // Status Bar at the bottom
-            if let Some(msg) = status_msg() {
-                div {
-                    style: format!("display: flex; align-items: center; gap: 8px; padding: 0.5rem 1rem; border-radius: 8px; font-size: 0.75rem; font-weight: 500; flex-shrink: 0; {}",
-                        if status_is_error() {
-                            "background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.15); color: #f87171;"
-                        } else {
-                            "background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.15); color: #34d399;"
+            div {
+                style: "display:flex;align-items:center;justify-content:space-between;padding:6px 16px;background:var(--surface-glass);backdrop-filter:blur(8px);border-top:1px solid var(--border-subtle);font-size:11px;color:var(--text-secondary);font-family:monospace;letter-spacing:0.3px;",
+                span {
+                    class: "flex items-center gap-1.5",
+                    if is_loading() {
+                        span {
+                            class: "w-1.5 h-1.5 rounded-full bg-[var(--accent)]",
+                            style: "box-shadow: 0 0 8px var(--accent); animation: premium-fade 1.2s infinite ease-in-out;"
                         }
-                    ),
-                    if status_is_error() {
-                        TriangleAlert { size: 14 }
-                    } else {
-                        Check { size: 14 }
                     }
-                    span { "{msg}" }
+                    if let Some(msg) = status_msg() {
+                        span { "{msg.to_uppercase()}" }
+                    } else {
+                        span { "READY" }
+                    }
                 }
+                span { "{filtered_vars.len()} / {env_vars().len()} ITEMS" }
             }
 
             // Custom Dialog Modal Overlay

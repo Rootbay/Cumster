@@ -1,5 +1,7 @@
 use crate::auth_state::AuthState;
+use crate::tab_state::TabState;
 use dioxus::prelude::*;
+use lucide_dioxus::Terminal;
 use shared::models::client::ClientInfo;
 use shared::models::shell::{ShellResponse, ShellType};
 use shared::models::task::TaskResult;
@@ -8,6 +10,17 @@ use crate::views::PremiumStyles;
 #[component]
 pub fn Shell(hwid: String) -> Element {
     let auth = use_context::<AuthState>();
+    let tab_state = use_context::<TabState>();
+    let display_name = tab_state.tabs.read()
+        .iter()
+        .find(|t| t.client_hwid.as_deref() == Some(hwid.as_str()))
+        .map(|t| {
+            let user = t.client_username.as_deref().unwrap_or("Unknown");
+            let host = t.client_hostname.as_deref().unwrap_or("Unknown");
+            format!("{}@{}", user, host)
+        })
+        .unwrap_or_else(|| hwid.chars().take(8).collect::<String>());
+
     let clients = use_resource(move || {
         let auth = auth;
         async move {
@@ -426,13 +439,30 @@ pub fn Shell(hwid: String) -> Element {
     };
 
     rsx! {
-        div { style: "display: flex; flex-direction: column; height: 100%; width: 100%; background: #0c0c0c; overflow: hidden; font-family: 'Cascadia Mono', 'Cascadia Code', Consolas, 'Fira Code', monospace; flex: 1; min-height: 0;",
+        div { class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-transparent",
+            
+            // Toolbar
+            div { class: "flex items-center justify-between px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)]",
+                // Left Side (Icon + Name)
+                div { class: "flex items-center gap-2",
+                    Terminal { size: 13, style: "color: var(--accent);" }
+                    span { class: "text-xs font-medium text-[var(--text-primary)]", "{display_name}" }
+                }
+                
+                // Right Side (Controls)
+                div { class: "flex items-center gap-2",
+                    span { class: "text-[10px] text-[var(--text-secondary)]",
+                        if active_session_empty { "Not Connected" } else { "Connected" }
+                    }
+                }
+            }
 
             // Unified Terminal Viewport
             div {
                 id: "terminal-viewport",
                 onclick: focus_terminal,
-                style: "flex: 1; background: #0c0c0c; padding: 1.25rem; font-size: 0.95rem; color: #e5e7eb; overflow-y: auto; outline: none; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.15) transparent; display: flex; flex-direction: column;",
+                class: "flex-1 flex flex-col p-4 bg-[#0a0a0f] text-[0.95rem] text-[#e5e7eb] overflow-y-auto outline-none font-['Cascadia_Mono','Cascadia_Code',Consolas,'Fira_Code',monospace]",
+                style: "scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.15) transparent;",
 
                 // Historical Output Buffer
                 if !history.is_empty() {
@@ -443,7 +473,6 @@ pub fn Shell(hwid: String) -> Element {
 
                 // Active Prompt Line and Flex-expanding Input
                 div { style: "display: flex; align-items: baseline; width: 100%; margin-top: 0.1rem; font-family: inherit; font-size: inherit;",
-
                     span {
                         style: format!(
                             "white-space: pre-wrap; word-break: break-all; font-weight: bold; flex-shrink: 0; {}",

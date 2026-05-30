@@ -1,4 +1,5 @@
 use crate::auth_state::AuthState;
+use crate::tab_state::TabState;
 use dioxus::prelude::*;
 use shared::models::task::TaskResult;
 use shared::models::clipboard::{ClipboardRequest, ClipboardResponse};
@@ -14,6 +15,16 @@ use set::SetSection;
 #[component]
 pub fn ClipboardManager(hwid: String) -> Element {
     let auth = use_context::<AuthState>();
+    let tab_state = use_context::<TabState>();
+    let display_name = tab_state.tabs.read()
+        .iter()
+        .find(|t| t.client_hwid.as_deref() == Some(hwid.as_str()))
+        .map(|t| {
+            let user = t.client_username.as_deref().unwrap_or("Unknown");
+            let host = t.client_hostname.as_deref().unwrap_or("Unknown");
+            format!("{}@{}", user, host)
+        })
+        .unwrap_or_else(|| hwid.chars().take(8).collect::<String>());
     
     // Remote client clipboard content
     let mut remote_text = use_signal(String::new);
@@ -28,6 +39,8 @@ pub fn ClipboardManager(hwid: String) -> Element {
     // Automated Polling & Replacement States
     let auto_get_enabled = use_signal(|| false);
     let auto_get_interval = use_signal(|| 10i32);
+    
+    let mut clipboard_history = use_signal(|| Vec::<(String, String)>::new());
     
     let auto_replace_enabled = use_signal(|| false);
     let regex_pattern = use_signal(String::new);
@@ -267,6 +280,22 @@ pub fn ClipboardManager(hwid: String) -> Element {
         }
     });
 
+    // Background Clipboard Capture History Ledger effect
+    let remote_text_for_history = remote_text.clone();
+    use_effect(move || {
+        let txt = remote_text_for_history();
+        if !txt.is_empty() {
+            let mut hist = clipboard_history.write();
+            if hist.first().map(|(_, t)| t) != Some(&txt) {
+                let timestamp = chrono::Local::now().format("%H:%M:%S").to_string();
+                hist.insert(0, (timestamp, txt));
+                if hist.len() > 30 {
+                    hist.truncate(30);
+                }
+            }
+        }
+    });
+
     // Get Text action
     let mut get_text = {
         let hwid = hwid.clone();
@@ -354,69 +383,77 @@ pub fn ClipboardManager(hwid: String) -> Element {
 
     rsx! {
         div {
-            style: "display: flex; flex-direction: column; height: 100%; width: 100%; background: transparent; padding: 1.25rem; box-sizing: border-box; overflow: hidden; font-family: 'Inter', sans-serif; color: var(--text);",
+            class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-transparent",
             
-            // Header
+            // Standard Toolbar
             div {
-                style: "display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255, 255, 255, 0.05); padding-bottom: 1rem; margin-bottom: 1.25rem;",
-                div { style: "display: flex; align-items: center; gap: 12px;",
-                    span { style: "color: #d97706; display: flex; align-items: center;",
-                        Clipboard { size: 28 }
-                    }
-                    div { style: "display: flex; flex-direction: column;",
-                        h2 { style: "margin: 0; font-size: 1.35rem; font-weight: 700; color: #f8fafc; letter-spacing: -0.02em;",
-                            "Remote Clipboard Manager"
-                        }
-                        span { style: "font-family: monospace; color: #64748b; font-size: 0.78rem; margin-top: 2px;",
-                            "HWID: {hwid}"
-                        }
-                    }
-                }
-            }
-
-            // Status alert banner
-            if let Some(msg) = status_msg() {
-                div {
-                    style: format!(
-                        "display: flex; align-items: center; gap: 10px; padding: 0.75rem 1.25rem; border-radius: 10px; margin-bottom: 1.25rem; font-size: 0.88rem; transition: all 0.2s; {}",
-                        if is_error() {
-                            "background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); color: #f87171;"
-                        } else {
-                            "background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.15); color: #34d399;"
-                        }
-                    ),
-                    if is_error() {
-                        CircleX { size: 16 }
-                    } else {
-                        CircleCheck { size: 16 }
-                    }
-                    span { style: "font-weight: 500;", "{msg}" }
-                }
-            }
-
-            // Simple Split Layout
-            div {
-                style: "flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; overflow: hidden; width: 100%; padding-bottom: 0.5rem;",
+                class: "flex items-center justify-between px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)] shrink-0",
                 
-                GetSection {
-                    remote_text,
-                    loading: loading(),
-                    auto_get_enabled,
-                    auto_get_interval,
-                    on_get_text: move |_| get_text(()),
-                    on_copy_to_operator: move |_| copy_to_operator_clipboard(()),
+                // Left
+                div {
+                    class: "flex items-center gap-2",
+                    Clipboard { size: 13, style: "color: var(--accent);" }
+                    span { class: "text-xs font-medium text-[var(--text-primary)]", "{display_name}" }
                 }
 
-                SetSection {
-                    input_text,
-                    loading: loading(),
-                    auto_replace_enabled,
-                    regex_pattern,
-                    replacement_text,
-                    is_regex_valid: is_regex_valid(),
-                    match_status: match_status(),
-                    console_logs: console_logs(),
-                    on_set_text: move |_| set_text(()),
+                // Right
+                div { class: "flex items-center gap-2" }
+            }
+
+            // Main Content Area
+            div {
+                class: "flex-1 flex flex-col overflow-hidden bg-[#0a0a0f] p-4 gap-4",
+
+                // Status alert banner
+                if let Some(msg) = status_msg() {
+                    div {
+                        class: "flex items-center gap-2 px-4 py-2 rounded text-sm transition-colors shrink-0",
+                        style: if is_error() {
+                            "background: rgba(255,51,51,0.1); border: 1px solid rgba(255,51,51,0.2); color: var(--severity-high);"
+                        } else {
+                            "background: rgba(0,208,132,0.1); border: 1px solid rgba(0,208,132,0.2); color: var(--status-online);"
+                        },
+                        if is_error() {
+                            CircleX { size: 14 }
+                        } else {
+                            CircleCheck { size: 14 }
+                        }
+                        span { class: "font-semibold", "{msg}" }
+                    }
+                }
+
+                // Asymmetric Dashboard Layout
+                div {
+                    class: "flex-1 grid grid-cols-12 gap-5 min-h-0 overflow-hidden",
+                
+                    div {
+                        class: "col-span-5 h-full overflow-hidden",
+                        SetSection {
+                            input_text,
+                            loading: loading(),
+                            auto_replace_enabled,
+                            regex_pattern,
+                            replacement_text,
+                            is_regex_valid: is_regex_valid(),
+                            match_status: match_status(),
+                            console_logs: console_logs(),
+                            on_set_text: move |_| set_text(()),
+                        }
+                    }
+
+                    div {
+                        class: "col-span-7 h-full overflow-hidden",
+                        GetSection {
+                            remote_text: remote_text(),
+                            loading: loading(),
+                            auto_get_enabled,
+                            auto_get_interval,
+                            clipboard_history,
+                            on_get_text: move |_| get_text(()),
+                            on_copy_to_operator: move |_| copy_to_operator_clipboard(()),
+                            on_restore_history: move |text| input_text.set(text),
+                        }
+                    }
                 }
             }
         }

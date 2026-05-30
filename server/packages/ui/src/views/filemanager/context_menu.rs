@@ -24,10 +24,13 @@ pub fn ContextMenu(
 
     rsx! {
         div {
-            style: "position:absolute;left:{ctx_x()}px;top:{ctx_y()}px;min-width:200px;background:#2d2d2d;border:1px solid #444;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,0.5);padding:4px 0;z-index:9999;animation:fadeIn 0.12s ease-out;",
+            class: "fixed w-56 bg-[var(--surface-glass)] backdrop-blur-md border border-[var(--border-subtle)] rounded shadow-2xl py-1.5 z-[200] font-['Inter'] flex flex-col shadow-black/50 text-[var(--text-primary)]",
+            style: "left: {ctx_x()}px; top: {ctx_y()}px;",
             onclick: move |e: Event<MouseData>| {
                 e.stop_propagation();
             },
+
+            div { class: "px-3 py-1 text-[10px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-0.5", "File Actions" }
 
             // Open (navigate into dirs)
             if ctx_entry().is_some_and(|e| e.is_dir) {
@@ -35,15 +38,13 @@ pub fn ContextMenu(
                     let path = ctx_entry().unwrap().path.clone();
                     rsx! {
                         button {
-                            style: "display:flex;align-items:center;gap:8px;width:100%;padding:7px 14px;border:none;background:transparent;color:#e2e8f0;cursor:pointer;font-size:13px;text-align:left;font-family:inherit;",
+                            class: "w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)] text-left transition-colors border-none bg-transparent cursor-pointer outline-none",
                             onclick: move |_| {
                                 ctx_show.set(false);
                                 on_navigate.call(path.clone());
                             },
-                            span { style: "display:flex;justify-content:center;width:18px;",
-                                FolderOpen { size: 14 }
-                            }
-                            "Open"
+                            FolderOpen { size: 14 }
+                            span { "Open" }
                         }
                     }
                 }
@@ -55,35 +56,31 @@ pub fn ContextMenu(
                     let path = entry.path.clone();
                     rsx! {
                         button {
-                            style: "display:flex;align-items:center;gap:8px;width:100%;padding:7px 14px;border:none;background:transparent;color:#e2e8f0;cursor:pointer;font-size:13px;text-align:left;font-family:inherit;",
+                            class: "w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)] text-left transition-colors border-none bg-transparent cursor-pointer outline-none",
                             onclick: move |_| {
                                 ctx_show.set(false);
                                 status_msg.set(format!("Copied: {}", path));
                             },
-                            span { style: "display:flex;justify-content:center;width:18px;",
-                                Copy { size: 14 }
-                            }
-                            "Copy Path"
+                            Copy { size: 14 }
+                            span { "Copy Path" }
                         }
                     }
                 }
             }
 
-            div { style: "height:1px;background:#444;margin:4px 8px;" }
+            div { class: "h-px w-full bg-[var(--border-subtle)] my-1" }
 
             // Download
             if let Some(entry) = ctx_entry() {
                 if !entry.is_dir {
                     button {
-                        style: "display:flex;align-items:center;gap:8px;width:100%;padding:7px 14px;border:none;background:transparent;color:#e2e8f0;cursor:pointer;font-size:13px;text-align:left;font-family:inherit;",
+                        class: "w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)] text-left transition-colors border-none bg-transparent cursor-pointer outline-none",
                         onclick: move |_| {
                             ctx_show.set(false);
                             on_download.call(entry.clone());
                         },
-                        span { style: "display:flex;justify-content:center;width:18px;",
-                            Download { size: 14 }
-                        }
-                        "Download"
+                        Download { size: 14 }
+                        span { "Download" }
                     }
                 }
             }
@@ -92,25 +89,23 @@ pub fn ContextMenu(
             if let Some(entry) = ctx_entry() {
                 if !entry.is_dir {
                     button {
-                        style: "display:flex;align-items:center;gap:8px;width:100%;padding:7px 14px;border:none;background:transparent;color:#e2e8f0;cursor:pointer;font-size:13px;text-align:left;font-family:inherit;",
+                        class: "w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)] text-left transition-colors border-none bg-transparent cursor-pointer outline-none",
                         onclick: move |_| {
                             ctx_show.set(false);
                             on_edit.call(entry.clone());
                         },
-                        span { style: "display:flex;justify-content:center;width:18px;",
-                            FileText { size: 14 }
-                        }
-                        "Edit Text"
+                        FileText { size: 14 }
+                        span { "Edit Text" }
                     }
                 }
             }
 
-            div { style: "height:1px;background:#444;margin:4px 8px;" }
+            div { class: "h-px w-full bg-[var(--border-subtle)] my-1" }
 
             // Rename
             if ctx_entry().is_some() {
                 button {
-                    style: "display:flex;align-items:center;gap:8px;width:100%;padding:7px 14px;border:none;background:transparent;color:#e2e8f0;cursor:pointer;font-size:13px;text-align:left;font-family:inherit;",
+                    class: "w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)] text-left transition-colors border-none bg-transparent cursor-pointer outline-none",
                     onclick: move |_| {
                         ctx_show.set(false);
                         if let Some(e) = ctx_entry() {
@@ -118,10 +113,8 @@ pub fn ContextMenu(
                             renaming.set(true);
                         }
                     },
-                    span { style: "display:flex;justify-content:center;width:18px;",
-                        Pencil { size: 14 }
-                    }
-                    "Rename"
+                    Pencil { size: 14 }
+                    span { "Rename" }
                 }
             }
 
@@ -130,7 +123,7 @@ pub fn ContextMenu(
                 let cur_path = path_input();
                 rsx! {
                     button {
-                        style: "display:flex;align-items:center;gap:8px;width:100%;padding:7px 14px;border:none;background:transparent;color:#e2e8f0;cursor:pointer;font-size:13px;text-align:left;font-family:inherit;",
+                        class: "w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)] text-left transition-colors border-none bg-transparent cursor-pointer outline-none",
                         onclick: move |_| {
                             ctx_show.set(false);
                             on_dispatch
@@ -138,15 +131,13 @@ pub fn ContextMenu(
                                     path: format!("{}New Folder", cur_path),
                                 });
                         },
-                        span { style: "display:flex;justify-content:center;width:18px;",
-                            FolderPlus { size: 14 }
-                        }
-                        "New Folder"
+                        FolderPlus { size: 14 }
+                        span { "New Folder" }
                     }
                 }
             }
 
-            div { style: "height:1px;background:#444;margin:4px 8px;" }
+            div { class: "h-px w-full bg-[var(--border-subtle)] my-1" }
 
             // Delete
             if let Some(entry) = ctx_entry() {
@@ -154,7 +145,7 @@ pub fn ContextMenu(
                     let path = entry.path.clone();
                     rsx! {
                         button {
-                            style: "display:flex;align-items:center;gap:8px;width:100%;padding:7px 14px;border:none;background:transparent;color:#ef4444;cursor:pointer;font-size:13px;text-align:left;font-family:inherit;",
+                            class: "w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-red-500 hover:bg-red-500/10 hover:text-red-400 text-left transition-colors border-none bg-transparent cursor-pointer outline-none",
                             onclick: move |_| {
                                 ctx_show.set(false);
                                 on_dispatch
@@ -162,23 +153,21 @@ pub fn ContextMenu(
                                         path: path.clone(),
                                     });
                             },
-                            span { style: "display:flex;justify-content:center;width:18px;",
-                                Trash2 { size: 14 }
-                            }
-                            "Delete"
+                            Trash2 { size: 14 }
+                            span { "Delete" }
                         }
                     }
                 }
             }
 
-            div { style: "height:1px;background:#444;margin:4px 8px;" }
+            div { class: "h-px w-full bg-[var(--border-subtle)] my-1" }
 
             // Refresh
             {
                 let cur_path = path_input();
                 rsx! {
                     button {
-                        style: "display:flex;align-items:center;gap:8px;width:100%;padding:7px 14px;border:none;background:transparent;color:#e2e8f0;cursor:pointer;font-size:13px;text-align:left;font-family:inherit;",
+                        class: "w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)] text-left transition-colors border-none bg-transparent cursor-pointer outline-none",
                         onclick: move |_| {
                             ctx_show.set(false);
                             on_dispatch
@@ -186,10 +175,8 @@ pub fn ContextMenu(
                                     path: cur_path.clone(),
                                 });
                         },
-                        span { style: "display:flex;justify-content:center;width:18px;",
-                            RefreshCw { size: 14 }
-                        }
-                        "Refresh"
+                        RefreshCw { size: 14 }
+                        span { "Refresh" }
                     }
                 }
             }

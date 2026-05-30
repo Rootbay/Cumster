@@ -127,6 +127,15 @@ async fn main() -> Result<()> {
     .await?;
 
     sqlx::query(
+        "CREATE TABLE IF NOT EXISTS hwid_usernames (
+            hwid TEXT PRIMARY KEY,
+            username TEXT NOT NULL
+        );",
+    )
+    .execute(&db)
+    .await?;
+
+    sqlx::query(
         "CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL,
@@ -244,6 +253,25 @@ async fn main() -> Result<()> {
                     .await?;
             }
             tracing::info!("Seeded default settings");
+        }
+    }
+
+    // Migrate existing clients' usernames into the persistent hwid_usernames table
+    if let Ok(clients) = sqlx::query("SELECT hwid, info_json FROM clients")
+        .fetch_all(&db)
+        .await
+    {
+        for row in clients {
+            use sqlx::Row;
+            let hwid: String = row.get("hwid");
+            let info_json: String = row.get("info_json");
+            if let Ok(info) = serde_json::from_str::<shared::models::client::ClientInfo>(&info_json) {
+                let _ = sqlx::query("INSERT OR IGNORE INTO hwid_usernames (hwid, username) VALUES (?, ?)")
+                    .bind(&hwid)
+                    .bind(&info.username)
+                    .execute(&db)
+                    .await;
+            }
         }
     }
 

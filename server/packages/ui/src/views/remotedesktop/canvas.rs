@@ -185,15 +185,29 @@ pub fn RemoteDesktopCanvas(
 
             // Loading overlay when not yet receiving frames
             if !is_connected() {
-                div { style: "position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.7); gap: 12px; pointer-events: none;",
-                    div { style: "width: 32px; height: 32px; border: 3px solid rgba(217,119,6,0.25); border-top-color: #d97706; border-radius: 50%; animation: spin 1s linear infinite;" }
-                    span { style: "color: #94a3b8; font-size: 0.9rem;", "Waiting for connection..." }
+                div { style: "position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(10, 11, 14, 0.7); backdrop-filter: blur(4px); gap: 12px; pointer-events: none; z-index: 20;",
+                    // Outer glowing spinner (24px)
+                    div {
+                        style: "position: relative; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;",
+                        div {
+                            style: "position: absolute; width: 100%; height: 100%; border: 2px solid rgba(255, 123, 36, 0.1); border-top-color: var(--accent); border-radius: 50%; animation: premium-spin 0.8s infinite linear; box-shadow: 0 0 8px rgba(255, 123, 36, 0.12);"
+                        }
+                    }
+                    span {
+                        style: "font-size: 11px; font-weight: 700; color: var(--text-primary); letter-spacing: 0.8px; animation: premium-fade 1.5s infinite ease-in-out; text-transform: uppercase; font-family: monospace;",
+                        "Waiting for connection..."
+                    }
                     style {
                         "
-                        @keyframes spin {{
-                            to {{ transform: rotate(360deg); }}
+                        @keyframes premium-spin {{
+                            0% {{ transform: rotate(0deg); }}
+                            100% {{ transform: rotate(360deg); }}
                         }}
-                    "
+                        @keyframes premium-fade {{
+                            0%, 100% {{ opacity: 0.4; }}
+                            50% {{ opacity: 0.95; }}
+                        }}
+                        "
                     }
                 }
             } else {

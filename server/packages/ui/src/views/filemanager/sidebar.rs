@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 use shared::models::client::ClientInfo;
+use lucide_dioxus::{Folder, HardDrive};
 
 #[component]
 pub fn Sidebar(
@@ -41,36 +42,12 @@ pub fn Sidebar(
     }
 
     rsx! {
-        div { style: "width:220px;background:#252525;border-right:1px solid #333;padding:12px 0;overflow-y:auto;flex-shrink:0;display:flex;flex-direction:column;gap:16px;",
-            style {
-                r#"
-                .sidebar-btn {{
-                    display: flex;
-                    align-items: center;
-                    gap: 10px;
-                    width: 100%;
-                    padding: 8px 16px;
-                    border: none;
-                    background: transparent;
-                    color: #ccc;
-                    cursor: pointer;
-                    font-size: 13px;
-                    text-align: left;
-                    border-radius: 0;
-                    transition: all 0.15s ease;
-                    outline: none;
-                }}
-                .sidebar-btn:hover {{
-                    background: #2f2f2f;
-                    color: #fff;
-                }}
-                "#
-            }
+        div { class: "w-[220px] bg-[var(--surface-glass)] border-r border-[var(--border-subtle)] py-3 overflow-y-auto flex-shrink-0 flex flex-col gap-4",
             div {
-                div { style: "padding:0 16px 6px;font-size:11px;color:#888;text-transform:uppercase;letter-spacing:0.5px;font-weight:600;",
+                div { class: "px-4 pb-1.5 text-[10px] text-[var(--text-secondary)] uppercase tracking-wider font-semibold",
                     "Quick Access"
                 }
-                div { style: "display:flex;flex-direction:column;",
+                div { class: "flex flex-col",
                     for (label, path) in [
                         ("Desktop", desktop_path),
                         ("Documents", docs_path),
@@ -78,11 +55,11 @@ pub fn Sidebar(
                     ]
                     {
                         button {
-                            class: "sidebar-btn",
+                            class: "flex items-center gap-2.5 w-full px-4 py-1.5 border-none bg-transparent text-[var(--text-primary)] cursor-pointer text-[13px] text-left transition-colors outline-none hover:bg-[var(--surface-hover)]",
                             onclick: move |_| {
                                 on_navigate.call(path.clone());
                             },
-                            span { style: "font-size:15px;opacity:0.8;", "📁" }
+                            Folder { size: 14, class: "opacity-80 text-[var(--accent)]" }
                             "{label}"
                         }
                     }
@@ -90,36 +67,36 @@ pub fn Sidebar(
             }
             
             div {
-                div { style: "padding:0 16px 6px;font-size:11px;color:#888;text-transform:uppercase;letter-spacing:0.5px;font-weight:600;",
+                div { class: "px-4 pb-1.5 text-[10px] text-[var(--text-secondary)] uppercase tracking-wider font-semibold",
                     if is_windows { "Drives" } else { "Mount Points" }
                 }
-                div { style: "display:flex;flex-direction:column;",
+                div { class: "flex flex-col",
                     if disks.is_empty() {
                         if is_windows {
                             for letter in ["C:", "D:"] {
                                 button {
-                                    class: "sidebar-btn",
+                                    class: "flex items-center gap-2.5 w-full px-4 py-1.5 border-none bg-transparent text-[var(--text-primary)] cursor-pointer text-[13px] text-left transition-colors outline-none hover:bg-[var(--surface-hover)]",
                                     onclick: move |_| {
                                         on_navigate.call(format!("{}\\", letter));
                                     },
-                                    span { style: "font-size:15px;opacity:0.8;", "💾" }
+                                    HardDrive { size: 14, class: "opacity-80 text-[var(--accent)]" }
                                     "Local Disk ({letter})"
                                 }
                             }
                         } else {
                             button {
-                                class: "sidebar-btn",
+                                class: "flex items-center gap-2.5 w-full px-4 py-1.5 border-none bg-transparent text-[var(--text-primary)] cursor-pointer text-[13px] text-left transition-colors outline-none hover:bg-[var(--surface-hover)]",
                                 onclick: move |_| {
                                     on_navigate.call("/".to_string());
                                 },
-                                span { style: "font-size:15px;opacity:0.8;", "💾" }
+                                HardDrive { size: 14, class: "opacity-80 text-[var(--accent)]" }
                                 "Root (/)"
                             }
                         }
                     } else {
                         for disk in disks {
                             button {
-                                class: "sidebar-btn",
+                                class: "flex items-center gap-2.5 w-full px-4 py-2 border-none bg-transparent text-[var(--text-primary)] cursor-pointer text-[13px] text-left transition-colors outline-none hover:bg-[var(--surface-hover)]",
                                 onclick: {
                                     let p = if is_windows {
                                         if disk.name.ends_with('\\') {
@@ -134,9 +111,9 @@ pub fn Sidebar(
                                         on_navigate.call(p.clone());
                                     }
                                 },
-                                span { style: "font-size:16px;opacity:0.85;flex-shrink:0;", "💾" }
-                                div { style: "display:flex;flex-direction:column;gap:1px;overflow:hidden;",
-                                    span { style: "font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;",
+                                HardDrive { size: 15, class: "opacity-85 flex-shrink-0 text-[var(--accent)]" }
+                                div { class: "flex flex-col gap-0.5 overflow-hidden",
+                                    span { class: "font-medium overflow-hidden text-ellipsis whitespace-nowrap",
                                         {
                                             if is_windows {
                                                 format!("Local Disk ({})", disk.name.trim_end_matches('\\'))
@@ -146,7 +123,7 @@ pub fn Sidebar(
                                         }
                                     }
                                     if disk.total_space > 0 {
-                                        span { style: "font-size:10px;color:#777;",
+                                        span { class: "text-[10px] text-[var(--text-secondary)] opacity-80",
                                             "{super::helpers::fmt_size(disk.available_space)} free of {super::helpers::fmt_size(disk.total_space)}"
                                         }
                                     }

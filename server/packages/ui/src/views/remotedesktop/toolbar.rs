@@ -1,7 +1,8 @@
 use super::audio::AudioControls;
 use crate::auth_state::AuthState;
+use crate::tab_state::TabState;
 use dioxus::prelude::*;
-use lucide_dioxus::{MousePointer2, Keyboard, Monitor, Equal, Zap};
+use lucide_dioxus::{MousePointer2, Keyboard, Monitor, Zap};
 use shared::models::remotedesktop::*;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -10,14 +11,6 @@ pub enum Preset {
     Balanced,
     HighPerformance,
     Eco,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum ToolbarPosition {
-    Top,
-    Left,
-    Right,
-    Bottom,
 }
 
 #[component]
@@ -33,11 +26,20 @@ pub fn Toolbar(
     mut keyboard_input_enabled: Signal<bool>,
 ) -> Element {
     let auth = use_context::<AuthState>();
+    let tab_state = use_context::<TabState>();
+    let display_name = tab_state.tabs.read()
+        .iter()
+        .find(|t| t.client_hwid.as_deref() == Some(hwid.as_str()))
+        .map(|t| {
+            let user = t.client_username.as_deref().unwrap_or("Unknown");
+            let host = t.client_hostname.as_deref().unwrap_or("Unknown");
+            format!("{}@{}", user, host)
+        })
+        .unwrap_or_else(|| hwid.chars().take(8).collect::<String>());
+
     let hwid_clone = hwid.clone();
-    let mut is_collapsed = use_signal(|| false);
     let mut show_display_dropdown = use_signal(|| false);
     let mut show_preset_dropdown = use_signal(|| false);
-    let mut toolbar_position = use_signal(|| ToolbarPosition::Top);
 
     let current_preset = {
         let q = quality();
@@ -131,155 +133,30 @@ pub fn Toolbar(
     };
 
     use_effect(move || {
-        let js = r#"
-            (function() {
-                // Wait for the DOM element to load
-                setTimeout(() => {
-                    let thumb = document.getElementById("toolbar-drag-thumb");
-                    if (!thumb) {
-                        console.error("[Toolbar] Drag thumb not found");
-                        return;
-                    }
-
-                    let isDragging = false;
-                    let hasDragged = false;
-                    let startX, startY;
-
-                    // Get container element
-                    let container = document.getElementById("remote-desktop-container") || document.body;
-
-                    // Create snap preview element
-                    let preview = document.getElementById("toolbar-snap-preview");
-                    if (!preview) {
-                        preview = document.createElement("div");
-                        preview.id = "toolbar-snap-preview";
-                        preview.style.position = "absolute";
-                        preview.style.background = "rgba(52,211,153,0.15)";
-                        preview.style.border = "2px dashed #34d399";
-                        preview.style.borderRadius = "8px";
-                        preview.style.pointerEvents = "none";
-                        preview.style.display = "none";
-                        preview.style.zIndex = "999";
-                        preview.style.transition = "all 0.15s ease";
-                        container.appendChild(preview);
-                    }
-
-                    thumb.onmousedown = function(e) {
-                        if (e.button !== 0) return; // Only left click
-                        isDragging = true;
-                        hasDragged = false;
-                        startX = e.clientX;
-                        startY = e.clientY;
-                        thumb.style.cursor = "grabbing";
-                        e.preventDefault();
-                    };
-
-                    window.onmousemove = function(e) {
-                        if (!isDragging) return;
-                        
-                        let dx = e.clientX - startX;
-                        let dy = e.clientY - startY;
-                        if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
-                            hasDragged = true;
-                        }
-
-                        let rect = container.getBoundingClientRect();
-                        let distTop = e.clientY - rect.top;
-                        let distBottom = rect.bottom - e.clientY;
-                        let distLeft = e.clientX - rect.left;
-                        let distRight = rect.right - e.clientX;
-
-                        let minDist = Math.min(distTop, distBottom, distLeft, distRight);
-                        
-                        preview.style.display = "block";
-                        if (minDist === distTop) {
-                            preview.style.top = "0px";
-                            preview.style.left = "0px";
-                            preview.style.width = "100%";
-                            preview.style.height = "60px";
-                        } else if (minDist === distBottom) {
-                            preview.style.top = (rect.height - 60) + "px";
-                            preview.style.left = "0px";
-                            preview.style.width = "100%";
-                            preview.style.height = "60px";
-                        } else if (minDist === distLeft) {
-                            preview.style.top = "0px";
-                            preview.style.left = "0px";
-                            preview.style.width = "88px";
-                            preview.style.height = "100%";
-                        } else if (minDist === distRight) {
-                            preview.style.top = "0px";
-                            preview.style.left = (rect.width - 88) + "px";
-                            preview.style.width = "88px";
-                            preview.style.height = "100%";
-                        }
-                    };
-
-                    window.onmouseup = function(e) {
-                        if (!isDragging) return;
-                        isDragging = false;
-                        thumb.style.cursor = "pointer";
-                        preview.style.display = "none";
-
-                        let rect = container.getBoundingClientRect();
-                        let distTop = e.clientY - rect.top;
-                        let distBottom = rect.bottom - e.clientY;
-                        let distLeft = e.clientX - rect.left;
-                        let distRight = rect.right - e.clientX;
-
-                        let minDist = Math.min(distTop, distBottom, distLeft, distRight);
-                        let side = "top";
-                        if (minDist === distTop) side = "top";
-                        else if (minDist === distBottom) side = "bottom";
-                        else if (minDist === distLeft) side = "left";
-                        else if (minDist === distRight) side = "right";
-
-                        // Send snapped side back to Dioxus!
-                        dioxus.send(side);
-                    };
-
-                    // Silence accidental clicks on the thumb if we just dragged
-                    thumb.onclick = function(e) {
-                        if (hasDragged) {
-                            e.stopPropagation();
-                            e.preventDefault();
-                            hasDragged = false;
-                        }
-                    };
-
-                    // Close dropdowns when clicking outside
-                    let clickListener = function(e) {
-                        let dispBtn = document.getElementById("display-dropdown-btn");
-                        let dispMenu = document.getElementById("display-dropdown-menu");
-                        let presetBtn = document.getElementById("preset-dropdown-btn");
-                        let presetMenu = document.getElementById("preset-dropdown-menu");
-
-                        let insideDisp = (dispBtn && dispBtn.contains(e.target)) || (dispMenu && dispMenu.contains(e.target));
-                        let insidePreset = (presetBtn && presetBtn.contains(e.target)) || (presetMenu && presetMenu.contains(e.target));
-
-                        if (!insideDisp && !insidePreset) {
-                            dioxus.send("close_toolbar_dropdowns");
-                        }
-                    };
-                    window.addEventListener("mousedown", clickListener);
-                    window.__toolbarMenuListener = clickListener;
-                }, 100);
-            })();
-        "#;
-        let mut ev = document::eval(js);
         spawn(async move {
+            let js = r#"
+                let clickListener = function(e) {
+                    let dispBtn = document.getElementById("display-dropdown-btn");
+                    let dispMenu = document.getElementById("display-dropdown-menu");
+                    let presetBtn = document.getElementById("preset-dropdown-btn");
+                    let presetMenu = document.getElementById("preset-dropdown-menu");
+
+                    let insideDisp = (dispBtn && dispBtn.contains(e.target)) || (dispMenu && dispMenu.contains(e.target));
+                    let insidePreset = (presetBtn && presetBtn.contains(e.target)) || (presetMenu && presetMenu.contains(e.target));
+
+                    if (!insideDisp && !insidePreset) {
+                        dioxus.send("close_toolbar_dropdowns");
+                    }
+                };
+                window.addEventListener("mousedown", clickListener);
+                window.__toolbarMenuListener = clickListener;
+            "#;
+            let mut ev = document::eval(js);
             while let Ok(msg_val) = ev.recv::<serde_json::Value>().await {
-                if let Some(side_str) = msg_val.as_str() {
-                    match side_str {
-                        "top" => toolbar_position.set(ToolbarPosition::Top),
-                        "bottom" => toolbar_position.set(ToolbarPosition::Bottom),
-                        "left" => toolbar_position.set(ToolbarPosition::Left),
-                        "right" => toolbar_position.set(ToolbarPosition::Right),
-                        "close_toolbar_dropdowns" => {
-                            show_display_dropdown.set(false);
-                            show_preset_dropdown.set(false);
-                        }
-                        _ => {}
+                if let Some(msg_str) = msg_val.as_str() {
+                    if msg_str == "close_toolbar_dropdowns" {
+                        show_display_dropdown.set(false);
+                        show_preset_dropdown.set(false);
                     }
                 }
             }
@@ -292,81 +169,12 @@ pub fn Toolbar(
         });
     });
 
-
-    let wrapper_style = match toolbar_position() {
-        ToolbarPosition::Top => "position: absolute; top: 0; left: 0; width: 100%; height: auto; display: flex; flex-direction: column; align-items: center; z-index: 999; transform: translate3d(0,0,0); pointer-events: none;",
-        ToolbarPosition::Bottom => "position: absolute; bottom: 0; left: 0; width: 100%; height: auto; display: flex; flex-direction: column-reverse; align-items: center; z-index: 999; transform: translate3d(0,0,0); pointer-events: none;",
-        ToolbarPosition::Left => "position: absolute; top: 0; left: 0; width: auto; height: 100%; display: flex; flex-direction: row; align-items: stretch; z-index: 999; transform: translate3d(0,0,0); pointer-events: none;",
-        ToolbarPosition::Right => "position: absolute; top: 0; right: 0; width: auto; height: 100%; display: flex; flex-direction: row-reverse; align-items: stretch; z-index: 999; transform: translate3d(0,0,0); pointer-events: none;",
-    };
-
-    let toolbar_style = match toolbar_position() {
-        ToolbarPosition::Top => {
-            if is_collapsed() {
-                "width: 100%; height: auto; max-width: 100%; max-height: 0px; display: flex; flex-direction: row; align-items: center; gap: 16px; padding: 0px 16px; opacity: 0; pointer-events: none; overflow: hidden; background: rgba(10,10,15,0.95); border-bottom: 0px solid transparent; border-top: none; border-left: none; border-right: none; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);"
-            } else {
-                "width: 100%; height: auto; max-width: 100%; max-height: 60px; display: flex; flex-direction: row; align-items: center; gap: 16px; padding: 10px 16px; opacity: 1; pointer-events: auto; background: rgba(10,10,15,0.85); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(255,255,255,0.08); border-top: none; border-left: none; border-right: none; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);"
-            }
-        }
-        ToolbarPosition::Bottom => {
-            if is_collapsed() {
-                "width: 100%; height: auto; max-width: 100%; max-height: 0px; display: flex; flex-direction: row; align-items: center; gap: 16px; padding: 0px 16px; opacity: 0; pointer-events: none; overflow: hidden; background: rgba(10,10,15,0.95); border-top: 0px solid transparent; border-bottom: none; border-left: none; border-right: none; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);"
-            } else {
-                "width: 100%; height: auto; max-width: 100%; max-height: 60px; display: flex; flex-direction: row; align-items: center; gap: 16px; padding: 10px 16px; opacity: 1; pointer-events: auto; background: rgba(10,10,15,0.85); backdrop-filter: blur(8px); border-top: 1px solid rgba(255,255,255,0.08); border-bottom: none; border-left: none; border-right: none; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);"
-            }
-        }
-        ToolbarPosition::Left => {
-            if is_collapsed() {
-                "width: auto; height: 100%; max-width: 0px; max-height: 100%; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px 0px; opacity: 0; pointer-events: none; overflow: hidden; background: rgba(10,10,15,0.95); border-right: 0px solid transparent; border-left: none; border-top: none; border-bottom: none; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);"
-            } else {
-                "width: auto; height: 100%; max-width: 88px; max-height: 100%; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px 6px; opacity: 1; pointer-events: auto; background: rgba(10,10,15,0.85); backdrop-filter: blur(8px); border-right: 1px solid rgba(255,255,255,0.08); border-left: none; border-top: none; border-bottom: none; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);"
-            }
-        }
-        ToolbarPosition::Right => {
-            if is_collapsed() {
-                "width: auto; height: 100%; max-width: 0px; max-height: 100%; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px 0px; opacity: 0; pointer-events: none; overflow: hidden; background: rgba(10,10,15,0.95); border-left: 0px solid transparent; border-right: none; border-top: none; border-bottom: none; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);"
-            } else {
-                "width: auto; height: 100%; max-width: 88px; max-height: 100%; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px 6px; opacity: 1; pointer-events: auto; background: rgba(10,10,15,0.85); backdrop-filter: blur(8px); border-left: 1px solid rgba(255,255,255,0.08); border-right: none; border-top: none; border-bottom: none; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);"
-            }
-        }
-    };
-
-    let thumb_style = match toolbar_position() {
-        ToolbarPosition::Top => "width: 48px; height: 20px; border-radius: 0 0 8px 8px; border-top: none; pointer-events: auto; flex-shrink: 0; align-self: center;",
-        ToolbarPosition::Bottom => "width: 48px; height: 20px; border-radius: 8px 8px 0 0; border-bottom: none; pointer-events: auto; flex-shrink: 0; align-self: center;",
-        ToolbarPosition::Left => "width: 20px; height: 48px; border-radius: 0 8px 8px 0; border-left: none; pointer-events: auto; flex-shrink: 0; align-self: center;",
-        ToolbarPosition::Right => "width: 20px; height: 48px; border-radius: 8px 0 0 8px; border-right: none; pointer-events: auto; flex-shrink: 0; align-self: center;",
-    };
-
-    let dropdown_style = match toolbar_position() {
-        ToolbarPosition::Top => "position: absolute; top: 32px; left: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 220px; max-height: 240px; overflow-y: auto; z-index: 100;",
-        ToolbarPosition::Bottom => "position: absolute; bottom: 32px; left: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 220px; max-height: 240px; overflow-y: auto; z-index: 100;",
-        ToolbarPosition::Left => "position: absolute; left: 32px; top: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 220px; max-height: 240px; overflow-y: auto; z-index: 100;",
-        ToolbarPosition::Right => "position: absolute; right: 32px; top: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 220px; max-height: 240px; overflow-y: auto; z-index: 100;",
-    };
-
-
-
     rsx! {
         div {
-            style: "{wrapper_style}",
-
+            class: "flex items-center justify-between px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)]",
+            
             style {
                 "
-                .toolbar-thumb {{
-                    background: rgba(10,10,15,0.8);
-                    backdrop-filter: blur(4px);
-                    border: 1px solid rgba(255,255,255,0.1);
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    cursor: pointer;
-                    transition: all 0.2s;
-                }}
-                .toolbar-thumb:hover {{
-                    background: rgba(10,10,15,0.95);
-                    border-color: rgba(255,255,255,0.25);
-                }}
                 .display-item {{
                     padding: 8px 12px;
                     background: transparent;
@@ -395,32 +203,39 @@ pub fn Toolbar(
                 "
             }
 
-            // Main Sliding Toolbar
+            // Left side (Client ID/Host)
             div {
-                style: "{toolbar_style}",
+                class: "flex items-center gap-3",
+                Monitor { size: 13, style: "color: var(--accent);" }
+                span { class: "text-xs font-medium text-[var(--text-primary)]",
+                    "{display_name}"
+                }
+            }
 
-                // Monitor dropdown button and popup
+            // Right side (Controls)
+            div {
+                class: "flex items-center gap-2",
+                
+                // Monitor dropdown button
                 div {
-                    style: "position: relative; display: flex;",
+                    class: "relative flex items-center",
                     button {
                         id: "display-dropdown-btn",
-                        style: if show_display_dropdown() || is_connected() {
-                            "padding: 4px 8px; background: rgba(52,211,153,0.15); border: 1px solid rgba(52,211,153,0.3); border-radius: 6px; color: #34d399; cursor: pointer; font-size: 0.8rem; font-family: 'Inter', sans-serif; display: flex; align-items: center; justify-content: center; flex-shrink: 0;"
+                        class: if show_display_dropdown() || is_connected() {
+                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)]"
                         } else {
-                            "padding: 4px 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; color: #94a3b8; cursor: pointer; font-size: 0.8rem; font-family: 'Inter', sans-serif; display: flex; align-items: center; justify-content: center; flex-shrink: 0;"
+                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)]"
                         },
                         title: "Select Display",
                         onclick: move |_| {
                             show_display_dropdown.set(!show_display_dropdown());
                         },
-                        span { style: "display: flex; align-items: center; justify-content: center; width: 14px; height: 14px;",
-                            Monitor {}
-                        }
+                        Monitor { size: 13 }
                     }
                     if show_display_dropdown() {
                         div {
                             id: "display-dropdown-menu",
-                            style: "{dropdown_style}",
+                            class: "absolute top-8 left-0 bg-[#1e293b] border border-white/10 rounded-md p-1 flex flex-col min-w-[220px] max-h-[240px] overflow-y-auto z-[100]",
                             if monitors().is_empty() {
                                 button {
                                     class: if selected_monitor() == 0 { "display-item active" } else { "display-item" },
@@ -571,68 +386,26 @@ pub fn Toolbar(
                     }
                 }
 
-                // Mouse control toggle
-                button {
-                    style: if mouse_input_enabled() { "padding: 4px 8px; background: rgba(52,211,153,0.15); border: 1px solid rgba(52,211,153,0.3); border-radius: 6px; color: #34d399; cursor: pointer; font-size: 0.8rem; font-family: 'Inter', sans-serif; display: flex; align-items: center; justify-content: center; flex-shrink: 0;" } else { "padding: 4px 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; color: #94a3b8; cursor: pointer; font-size: 0.8rem; font-family: 'Inter', sans-serif; display: flex; align-items: center; justify-content: center; flex-shrink: 0;" },
-                    title: if mouse_input_enabled() { "Disable Mouse Control" } else { "Enable Mouse Control" },
-                    onclick: move |_| {
-                        mouse_input_enabled.set(!mouse_input_enabled());
-                    },
-                    span { style: "display: flex; align-items: center; justify-content: center; width: 14px; height: 14px;",
-                        MousePointer2 {}
-                    }
-                }
-
-                // Keyboard control toggle
-                button {
-                    style: if keyboard_input_enabled() { "padding: 4px 8px; background: rgba(52,211,153,0.15); border: 1px solid rgba(52,211,153,0.3); border-radius: 6px; color: #34d399; cursor: pointer; font-size: 0.8rem; font-family: 'Inter', sans-serif; display: flex; align-items: center; justify-content: center; flex-shrink: 0;" } else { "padding: 4px 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; color: #94a3b8; cursor: pointer; font-size: 0.8rem; font-family: 'Inter', sans-serif; display: flex; align-items: center; justify-content: center; flex-shrink: 0;" },
-                    title: if keyboard_input_enabled() { "Disable Keyboard Control" } else { "Enable Keyboard Control" },
-                    onclick: move |_| {
-                        keyboard_input_enabled.set(!keyboard_input_enabled());
-                    },
-                    span { style: "display: flex; align-items: center; justify-content: center; width: 14px; height: 14px;",
-                        Keyboard {}
-                    }
-                }
-
-                // Spacer
-                div { style: "flex: 1;" }
-
-                // Performance Presets Custom Selector
+                // Presets Dropdown
                 div {
-                    style: "position: relative; display: flex; flex-shrink: 0;",
+                    class: "relative flex items-center",
                     button {
                         id: "preset-dropdown-btn",
-                        style: if show_preset_dropdown() {
-                            "padding: 4px 10px; background: rgba(52,211,153,0.15); border: 1px solid rgba(52,211,153,0.3); border-radius: 6px; color: #34d399; cursor: pointer; font-size: 0.8rem; font-family: 'Inter', sans-serif; display: flex; align-items: center; gap: 6px; flex-shrink: 0;"
+                        class: if show_preset_dropdown() {
+                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)]"
                         } else {
-                            "padding: 4px 10px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; color: #cbd5e1; cursor: pointer; font-size: 0.8rem; font-family: 'Inter', sans-serif; display: flex; align-items: center; gap: 6px; flex-shrink: 0;"
+                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)]"
                         },
                         title: "Select Performance/Quality Preset",
                         onclick: move |_| {
                             show_preset_dropdown.set(!show_preset_dropdown());
                         },
-                        span { style: "display: flex; align-items: center; justify-content: center; width: 14px; height: 14px;",
-                            Zap {}
-                        }
-                        span {
-                            style: if toolbar_position() == ToolbarPosition::Top || toolbar_position() == ToolbarPosition::Bottom {
-                                "font-weight: 500;"
-                            } else {
-                                "display: none;"
-                            },
-                            match current_preset {
-                                Preset::HighFidelity => "High Fidelity",
-                                Preset::Balanced => "Balanced",
-                                Preset::HighPerformance => "High Performance",
-                                Preset::Eco => "Eco Speed",
-                            }
-                        }
+                        Zap { size: 13 }
                     }
                     if show_preset_dropdown() {
                         div {
                             id: "preset-dropdown-menu",
-                            style: "{dropdown_style}",
+                            class: "absolute top-8 left-0 bg-[#1e293b] border border-white/10 rounded-md p-1 flex flex-col min-w-[220px] max-h-[240px] overflow-y-auto z-[100]",
                             
                             // Preset HighFidelity
                             button {
@@ -645,9 +418,9 @@ pub fn Toolbar(
                                         change_preset_fn(Preset::HighFidelity);
                                     }
                                 },
-                                div { style: "display: flex; flex-direction: column; align-items: flex-start; gap: 2px;",
-                                    span { style: "font-weight: 600; color: #fff;", "💎 High Fidelity" }
-                                    span { style: "font-size: 0.7rem; color: #64748b;", "100% Quality • 60 FPS • Native" }
+                                div { class: "flex flex-col items-start gap-0.5",
+                                    span { class: "font-semibold text-white", "💎 High Fidelity" }
+                                    span { class: "text-[0.7rem] text-[#64748b]", "100% Quality • 60 FPS • Native" }
                                 }
                             }
                             
@@ -662,9 +435,9 @@ pub fn Toolbar(
                                         change_preset_fn(Preset::Balanced);
                                     }
                                 },
-                                div { style: "display: flex; flex-direction: column; align-items: flex-start; gap: 2px;",
-                                    span { style: "font-weight: 600; color: #fff;", "⚡ Balanced" }
-                                    span { style: "font-size: 0.7rem; color: #64748b;", "75% Scale • 30 FPS • Clean" }
+                                div { class: "flex flex-col items-start gap-0.5",
+                                    span { class: "font-semibold text-white", "⚡ Balanced" }
+                                    span { class: "text-[0.7rem] text-[#64748b]", "75% Scale • 30 FPS • Clean" }
                                 }
                             }
 
@@ -679,9 +452,9 @@ pub fn Toolbar(
                                         change_preset_fn(Preset::HighPerformance);
                                     }
                                 },
-                                div { style: "display: flex; flex-direction: column; align-items: flex-start; gap: 2px;",
-                                    span { style: "font-weight: 600; color: #fff;", "🏎️ High Performance" }
-                                    span { style: "font-size: 0.7rem; color: #64748b;", "50% Scale • 30 FPS • Ultra Fast" }
+                                div { class: "flex flex-col items-start gap-0.5",
+                                    span { class: "font-semibold text-white", "🏎️ High Performance" }
+                                    span { class: "text-[0.7rem] text-[#64748b]", "50% Scale • 30 FPS • Ultra Fast" }
                                 }
                             }
 
@@ -696,43 +469,48 @@ pub fn Toolbar(
                                         change_preset_fn(Preset::Eco);
                                     }
                                 },
-                                div { style: "display: flex; flex-direction: column; align-items: flex-start; gap: 2px;",
-                                    span { style: "font-weight: 600; color: #fff;", "📶 Eco Speed" }
-                                    span { style: "font-size: 0.7rem; color: #64748b;", "50% Scale • 15 FPS • Low Bandwidth" }
+                                div { class: "flex flex-col items-start gap-0.5",
+                                    span { class: "font-semibold text-white", "📶 Eco Speed" }
+                                    span { class: "text-[0.7rem] text-[#64748b]", "50% Scale • 15 FPS • Low Bandwidth" }
                                 }
                             }
                         }
                     }
                 }
 
-                div {
-                    style: if toolbar_position() == ToolbarPosition::Top || toolbar_position() == ToolbarPosition::Bottom {
-                        "width: 1px; height: 24px; background: rgba(255,255,255,0.1); margin: 0 4px;"
-                    } else {
-                        "height: 1px; width: 24px; background: rgba(255,255,255,0.1); margin: 4px 0;"
-                    }
-                }
+                div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
 
-                AudioControls { hwid: hwid.clone(), position: toolbar_position() }
-            }
-
-            // Toggle Thumb
-            div {
-                id: "toolbar-drag-thumb",
-                class: "toolbar-thumb",
-                style: "{thumb_style}",
-                title: if is_collapsed() { "Expand Toolbar" } else { "Collapse Toolbar (Drag to snap to edges)" },
-                onclick: move |_| {
-                    is_collapsed.set(!is_collapsed());
-                },
-                span {
-                    style: if toolbar_position() == ToolbarPosition::Top || toolbar_position() == ToolbarPosition::Bottom {
-                        "display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: rgba(255,255,255,0.6); transform: rotate(0deg);"
+                // Mouse Control Toggle
+                button {
+                    class: if mouse_input_enabled() {
+                        "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)]"
                     } else {
-                        "display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: rgba(255,255,255,0.6); transform: rotate(90deg);"
+                        "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)]"
                     },
-                    Equal { size: 14 }
+                    title: if mouse_input_enabled() { "Disable Mouse Control" } else { "Enable Mouse Control" },
+                    onclick: move |_| {
+                        mouse_input_enabled.set(!mouse_input_enabled());
+                    },
+                    MousePointer2 { size: 13 }
                 }
+
+                // Keyboard Control Toggle
+                button {
+                    class: if keyboard_input_enabled() {
+                        "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)]"
+                    } else {
+                        "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)]"
+                    },
+                    title: if keyboard_input_enabled() { "Disable Keyboard Control" } else { "Enable Keyboard Control" },
+                    onclick: move |_| {
+                        keyboard_input_enabled.set(!keyboard_input_enabled());
+                    },
+                    Keyboard { size: 13 }
+                }
+
+                div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
+
+                AudioControls { hwid: hwid.clone() }
             }
         }
     }

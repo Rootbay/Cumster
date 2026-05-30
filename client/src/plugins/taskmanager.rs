@@ -120,6 +120,7 @@ impl TaskManagerPlugin {
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(2)).await;
+                tracing::debug!("TaskManagerPlugin: background refresh starting...");
 
                 let system_bg = system_bg.clone();
                 let users_bg = users_bg.clone();
@@ -232,6 +233,7 @@ impl TaskManagerPlugin {
                     cache.last_refresh = Some(Instant::now());
                     cache.processes = processes;
                     cache.performance = Some(perf_info);
+                    tracing::debug!("TaskManagerPlugin: background refresh finished successfully");
                 }).await;
             }
         });
@@ -240,6 +242,7 @@ impl TaskManagerPlugin {
     }
 
     async fn handle_request(&self, req: TaskManagerRequest) -> Result<TaskManagerResponse> {
+        tracing::info!("TaskManagerPlugin: handle_request received request: {:?}", req);
         match req {
             TaskManagerRequest::GetProcesses => {
                 let processes = {

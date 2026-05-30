@@ -206,6 +206,14 @@ pub fn Chat(props: ChatProps) -> Element {
             // Style Injector for Custom Keyframes & Overrides
             style {
                 r#"
+                @keyframes premium-spin {{
+                    0% {{ transform: rotate(0deg); }}
+                    100% {{ transform: rotate(360deg); }}
+                }}
+                @keyframes premium-fade {{
+                    0%, 100% {{ opacity: 0.4; }}
+                    50% {{ opacity: 0.95; }}
+                }}
                 @keyframes pulse {{
                     0%, 100% {{ opacity: 1; transform: scale(1); }}
                     50% {{ opacity: 0.6; transform: scale(1.15); }}
@@ -583,9 +591,21 @@ pub fn Chat(props: ChatProps) -> Element {
                                 }
                             }
                         } else {
-                            div { style: "display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 3rem 1rem; color: #475569; gap: 10px; text-align: center;",
-                                div { class: "animate-spin", style: "color: #818cf8; display: flex;", RefreshCw { size: 28 } }
-                                span { style: "font-size: 0.8rem;", "Loading detailed client system configuration..." }
+                            div {
+                                style: "display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 3rem 1rem; gap: 12px; text-align: center;",
+                                
+                                // Premium 24px Spinner
+                                div {
+                                    style: "position: relative; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; margin: 0 auto;",
+                                    div {
+                                        style: "position: absolute; width: 100%; height: 100%; border: 2px solid rgba(129, 140, 248, 0.1); border-top-color: #818cf8; border-radius: 50%; animation: premium-spin 0.8s infinite linear; box-shadow: 0 0 8px rgba(129, 140, 248, 0.15);"
+                                    }
+                                }
+                                
+                                span {
+                                    style: "font-size: 11px; font-weight: 700; color: #818cf8; letter-spacing: 0.8px; animation: premium-fade 1.5s infinite ease-in-out; text-transform: uppercase; font-family: monospace;",
+                                    "Loading System configuration"
+                                }
                             }
                         }
                     }

@@ -1,4 +1,5 @@
 use crate::auth_state::AuthState;
+use crate::tab_state::TabState;
 use dioxus::prelude::*;
 use lucide_dioxus::Notebook;
 
@@ -11,6 +12,17 @@ pub use editor::TextEditor;
 #[component]
 pub fn Notes(hwid: String) -> Element {
     let auth = use_context::<AuthState>();
+    let tab_state = use_context::<TabState>();
+    let display_name = tab_state.tabs.read()
+        .iter()
+        .find(|t| t.client_hwid.as_deref() == Some(hwid.as_str()))
+        .map(|t| {
+            let user = t.client_username.as_deref().unwrap_or("Unknown");
+            let host = t.client_hostname.as_deref().unwrap_or("Unknown");
+            format!("{}@{}", user, host)
+        })
+        .unwrap_or_else(|| hwid.chars().take(8).collect::<String>());
+
     let mut notes_text = use_signal(String::new);
     let mut fetched_text = use_signal(String::new);
     let mut loading = use_signal(|| true);
@@ -128,7 +140,7 @@ pub fn Notes(hwid: String) -> Element {
                             "Client Notes"
                         }
                         span { style: "font-family: monospace; color: #475569; font-size: 0.72rem; margin-top: 1px;",
-                            "HWID: {hwid}"
+                            "{display_name}"
                         }
                     }
                 }

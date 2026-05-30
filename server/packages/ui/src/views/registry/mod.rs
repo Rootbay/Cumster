@@ -5,6 +5,7 @@ mod toolbar;
 mod tree;
 
 use crate::auth_state::AuthState;
+use crate::tab_state::TabState;
 use dioxus::prelude::*;
 use shared::models::registry::{
     RegistryHive, RegistryRequest, RegistryResponse, RegistryValue, RegistryValueData,
@@ -69,7 +70,33 @@ fn do_navigate(
 #[allow(non_snake_case)]
 #[component]
 pub fn RegistryManager(hwid: String) -> Element {
+    let css_keyframes = r#"
+        @keyframes premium-progress-bar {
+            0% { left: -40%; }
+            100% { left: 100%; }
+        }
+        @keyframes premium-spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        @keyframes premium-fade {
+            0%, 100% { opacity: 0.4; }
+            50% { opacity: 0.95; }
+        }
+    "#;
+
     let auth = use_context::<AuthState>();
+    let tab_state = use_context::<TabState>();
+    let display_name = tab_state.tabs.read()
+        .iter()
+        .find(|t| t.client_hwid.as_deref() == Some(hwid.as_str()))
+        .map(|t| {
+            let user = t.client_username.as_deref().unwrap_or("Unknown");
+            let host = t.client_hostname.as_deref().unwrap_or("Unknown");
+            format!("{}@{}", user, host)
+        })
+        .unwrap_or_else(|| hwid.chars().take(8).collect::<String>());
+
     let mut selected_hive = use_signal(|| RegistryHive::CurrentUser);
     let mut current_path = use_signal(String::new);
     let path_input = use_signal(|| get_full_display_path(&RegistryHive::CurrentUser, ""));
@@ -194,9 +221,11 @@ pub fn RegistryManager(hwid: String) -> Element {
 
     rsx! {
         div {
-            style: "display: flex; flex-direction: column; height: 100%; width: 100%; background: rgba(0,0,0,0.2); backdrop-filter: blur(20px); color: var(--text); font-family: 'Inter', sans-serif; font-size: 13px; border-radius: 12px; overflow: hidden; position: relative; border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0,0,0,0.5);",
+            class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-transparent",
+            document::Style { "{css_keyframes}" }
             
             RegistryToolbar {
+                display_name,
                 selected_hive,
                 current_path,
                 path_input,
@@ -241,7 +270,7 @@ pub fn RegistryManager(hwid: String) -> Element {
 
             // Main Columns
             div {
-                style: "display: flex; flex: 1; overflow: hidden;",
+                class: "flex-1 flex overflow-hidden bg-[#0a0a0f]",
                 
                 RegistryTree {
                     selected_hive,
@@ -274,46 +303,91 @@ pub fn RegistryManager(hwid: String) -> Element {
                     }
                 }
 
-                RegistryValueList {
-                    values,
-                    on_edit: move |val: RegistryValue| {
-                        let content = match &val.data {
-                            RegistryValueData::String(s) => s.clone(),
-                            RegistryValueData::ExpandString(s) => s.clone(),
-                            RegistryValueData::MultiString(list) => list.join("\n"),
-                            RegistryValueData::Dword(v) => v.to_string(),
-                            RegistryValueData::Qword(v) => v.to_string(),
-                            RegistryValueData::Binary(bytes) => {
-                                bytes.iter().map(|b| format!("{:02X}", b)).collect::<Vec<String>>().join(" ")
+                div {
+                    style: "flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative;",
+                    
+                    if is_loading() && !values().is_empty() {
+                        // Beautiful sliding glowing indicator at the top of the non-empty list
+                        div {
+                            class: "absolute top-0 left-0 right-0 h-[3px] z-10 overflow-hidden",
+                            style: "background: rgba(255, 123, 36, 0.05);",
+                            div {
+                                class: "h-full bg-gradient-to-r from-transparent via-[var(--accent)] to-transparent",
+                                style: "width: 40%; position: absolute; animation: premium-progress-bar 1.4s infinite linear; box-shadow: 0 0 8px var(--accent);",
                             }
-                            RegistryValueData::None => String::new(),
-                        };
-                        let v_type = match &val.data {
-                            RegistryValueData::String(_) => "SZ",
-                            RegistryValueData::ExpandString(_) => "EXPAND_SZ",
-                            RegistryValueData::MultiString(_) => "MULTI_SZ",
-                            RegistryValueData::Dword(_) => "DWORD",
-                            RegistryValueData::Qword(_) => "QWORD",
-                            RegistryValueData::Binary(_) => "BINARY",
-                            RegistryValueData::None => "NONE",
-                        };
-                        edit_value_data.set(content);
-                        edit_value_name.set(val.name.clone());
-                        edit_value_type.set(v_type.to_string());
-                        editing_value.set(Some(val));
-                    },
-                    on_delete: move |name: String| {
-                        do_dispatch(
-                            auth,
-                            h(),
-                            RegistryRequest::DeleteValue {
-                                hive: selected_hive(),
-                                path: current_path(),
-                                name,
-                            },
-                            is_loading,
-                            status_msg,
-                        );
+                        }
+                    }
+                    
+                    if is_loading() && values().is_empty() {
+                        // Premium Glassmorphic Glowing Loader overlay
+                        div {
+                            class: "absolute inset-0 flex flex-col items-center justify-center gap-3 text-[var(--text-secondary)] z-20",
+                            style: "background: rgba(10, 11, 14, 0.6); backdrop-filter: blur(4px);",
+                            
+                            // Outer glowing spinner (24px)
+                            div {
+                                style: "position: relative; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;",
+                                div {
+                                    style: "position: absolute; width: 100%; height: 100%; border: 2px solid rgba(255, 123, 36, 0.1); border-top-color: var(--accent); border-radius: 50%; animation: premium-spin 0.8s infinite linear; box-shadow: 0 0 8px rgba(255, 123, 36, 0.12);"
+                                }
+                            }
+                            
+                            // Descriptive typography
+                            div {
+                                class: "flex flex-col items-center gap-1",
+                                span {
+                                    style: "font-size: 11px; font-weight: 700; color: var(--text-primary); letter-spacing: 0.8px; animation: premium-fade 1.5s infinite ease-in-out;",
+                                    "RETRIEVING REGISTRY VALUES"
+                                }
+                                span {
+                                    style: "font-size: 9px; color: var(--text-muted); opacity: 0.7;",
+                                    "Waiting for client response..."
+                                }
+                            }
+                        }
+                    }
+
+                    RegistryValueList {
+                        values,
+                        on_edit: move |val: RegistryValue| {
+                            let content = match &val.data {
+                                RegistryValueData::String(s) => s.clone(),
+                                RegistryValueData::ExpandString(s) => s.clone(),
+                                RegistryValueData::MultiString(list) => list.join("\n"),
+                                RegistryValueData::Dword(v) => v.to_string(),
+                                RegistryValueData::Qword(v) => v.to_string(),
+                                RegistryValueData::Binary(bytes) => {
+                                    bytes.iter().map(|b| format!("{:02X}", b)).collect::<Vec<String>>().join(" ")
+                                }
+                                RegistryValueData::None => String::new(),
+                            };
+                            let v_type = match &val.data {
+                                RegistryValueData::String(_) => "SZ",
+                                RegistryValueData::ExpandString(_) => "EXPAND_SZ",
+                                RegistryValueData::MultiString(_) => "MULTI_SZ",
+                                RegistryValueData::Dword(_) => "DWORD",
+                                RegistryValueData::Qword(_) => "QWORD",
+                                RegistryValueData::Binary(_) => "BINARY",
+                                RegistryValueData::None => "NONE",
+                            };
+                            edit_value_data.set(content);
+                            edit_value_name.set(val.name.clone());
+                            edit_value_type.set(v_type.to_string());
+                            editing_value.set(Some(val));
+                        },
+                        on_delete: move |name: String| {
+                            do_dispatch(
+                                auth,
+                                h(),
+                                RegistryRequest::DeleteValue {
+                                    hive: selected_hive(),
+                                    path: current_path(),
+                                    name,
+                                },
+                                is_loading,
+                                status_msg,
+                            );
+                        }
                     }
                 }
             }
@@ -400,19 +474,21 @@ pub fn RegistryManager(hwid: String) -> Element {
 
             // Status Bar
             div {
-                style: "display: flex; align-items: center; justify-content: space-between; padding: 6px 16px; background: rgba(30, 41, 59, 0.6); border-top: 1px solid rgba(255,255,255,0.06); font-size: 11px; color: #94a3b8;",
+                style: "display:flex;align-items:center;justify-content:space-between;padding:6px 16px;background:var(--surface-glass);backdrop-filter:blur(8px);border-top:1px solid var(--border-subtle);font-size:11px;color:var(--text-secondary);font-family:monospace;letter-spacing:0.3px;",
                 span {
-                    style: "display: flex; align-items: center; gap: 6px;",
-                    {is_loading().then(|| rsx! {
-                        div { style: "width: 12px; height: 12px; border: 2px solid rgba(56,189,248,0.2); border-top-color: #d97706; border-radius: 50%; animation: spin 0.8s linear infinite;" }
-                    })}
-                    "{status_msg}"
+                    class: "flex items-center gap-1.5",
+                    if is_loading() {
+                        span {
+                            class: "w-1.5 h-1.5 rounded-full bg-[var(--accent)]",
+                            style: "box-shadow: 0 0 8px var(--accent); animation: premium-fade 1.2s infinite ease-in-out;"
+                        }
+                    }
+                    span { "{status_msg.read().to_uppercase()}" }
                 }
-                span { "Registry Manager Plugin" }
+                span { "REGISTRY MANAGER" }
             }
             
             style {
-                "@keyframes spin {{ to {{ transform: rotate(360deg); }} }}"
                 ".tree-node-btn:hover .tree-delete-btn {{ opacity: 0.6 !important; }}"
                 ".tree-delete-btn:hover {{ opacity: 1 !important; color: #f87171 !important; }}"
             }

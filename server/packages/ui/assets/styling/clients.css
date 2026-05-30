@@ -1,4 +1,5 @@
-/* ─── Clients Page Redesign ─── */
+/* Sleek Dashboard Clients Layout */
+
 .client-stats-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -11,49 +12,48 @@
     position: relative;
     overflow: hidden;
     padding: 1.25rem;
-    border-radius: 12px;
-    background: rgba(28, 25, 23, 0.45);
+    border-radius: 2px;
+    background: rgba(20, 20, 25, 0.65);
     backdrop-filter: blur(12px);
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    border: 1px solid var(--border-subtle);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    transition: all 0.2s ease;
     display: flex;
     align-items: center;
     gap: 1rem;
 }
 
 .client-stat-card:hover {
-    transform: translateY(-2px);
+    transform: translateY(-1px);
     border-color: rgba(255, 255, 255, 0.12);
-    background: rgba(28, 25, 23, 0.6);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+    background: rgba(20, 20, 25, 0.8);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
 }
 
 .client-stat-icon-wrapper {
-    width: 42px;
-    height: 42px;
-    border-radius: 10px;
+    width: 36px;
+    height: 36px;
+    border-radius: 2px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 1.1rem;
+    font-size: 1rem;
     flex-shrink: 0;
 }
 
 .client-stat-icon-wrapper.amber {
-    background: rgba(217, 119, 6, 0.12);
-    color: #f59e0b;
+    background: rgba(255, 123, 36, 0.12);
+    color: var(--accent);
 }
 
 .client-stat-icon-wrapper.green {
-    background: rgba(52, 211, 153, 0.12);
-    color: #34d399;
+    background: rgba(16, 185, 129, 0.12);
+    color: #10b981;
 }
 
 .client-stat-icon-wrapper.red {
-    background: rgba(248, 113, 113, 0.12);
-    color: #f87171;
+    background: rgba(239, 68, 68, 0.12);
+    color: #ef4444;
 }
 
 .client-stat-icon-wrapper.blue {
@@ -68,68 +68,39 @@
 }
 
 .client-stat-value {
-    font-size: 1.6rem;
-    font-weight: 700;
+    font-size: 1.4rem;
+    font-weight: 600;
     color: #f8fafc;
     line-height: 1.1;
 }
 
 .client-stat-label {
-    font-size: 0.75rem;
-    color: #64748b;
-    font-weight: 600;
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    font-weight: 500;
     text-transform: uppercase;
     letter-spacing: 0.5px;
 }
 
-/* Pulse animation for Status Indicator */
+/* Status Indicator Dot */
 .status-dot-pulse {
     position: relative;
-    width: 8px;
-    height: 8px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
-    background-color: #34d399;
-    box-shadow: 0 0 6px #34d399;
+    background-color: #10b981;
     display: inline-block;
 }
 
-.status-dot-pulse::after {
-    content: '';
-    position: absolute;
-    top: -4px;
-    left: -4px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    border: 2px solid #34d399;
-    opacity: 0;
-    animation: statusRingPulse 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
-    box-sizing: border-box;
-}
-
-@keyframes statusRingPulse {
-    0% {
-        transform: scale(0.6);
-        opacity: 0.8;
-    }
-    50% {
-        opacity: 0.4;
-    }
-    100% {
-        transform: scale(1.4);
-        opacity: 0;
-    }
-}
-
-/* OS Capsule Badges */
+/* OS Badges */
 .os-badge {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 10px;
-    border-radius: 9999px;
-    font-size: 0.75rem;
-    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 2px;
+    font-size: 0.72rem;
+    font-weight: 500;
     line-height: 1;
     border: 1px solid transparent;
 }
@@ -138,36 +109,36 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
+    width: 20px;
+    height: 20px;
+    border-radius: 2px;
     padding: 0;
     line-height: 1;
     border: 1px solid transparent;
 }
 
 .os-badge-win {
-    background: rgba(59, 130, 246, 0.1);
+    background: rgba(59, 130, 246, 0.08);
     color: #60a5fa;
-    border-color: rgba(59, 130, 246, 0.2);
+    border-color: rgba(59, 130, 246, 0.15);
 }
 
 .os-badge-lin {
-    background: rgba(249, 115, 22, 0.1);
+    background: rgba(249, 115, 22, 0.08);
     color: #fb923c;
-    border-color: rgba(249, 115, 22, 0.2);
+    border-color: rgba(249, 115, 22, 0.15);
 }
 
 .os-badge-mac {
-    background: rgba(148, 163, 184, 0.1);
+    background: rgba(148, 163, 184, 0.08);
     color: #cbd5e1;
-    border-color: rgba(148, 163, 184, 0.2);
+    border-color: rgba(148, 163, 184, 0.15);
 }
 
 .os-badge-unknown {
-    background: rgba(100, 116, 139, 0.1);
+    background: rgba(100, 116, 139, 0.08);
     color: #94a3b8;
-    border-color: rgba(100, 116, 139, 0.2);
+    border-color: rgba(100, 116, 139, 0.15);
 }
 
 /* Search bar and control panel */
@@ -188,8 +159,8 @@
 
 .search-icon-left {
     position: absolute;
-    left: 0.95rem;
-    color: #64748b;
+    left: 0.85rem;
+    color: #4b5563;
     pointer-events: none;
     display: flex;
     align-items: center;
@@ -198,42 +169,41 @@
 
 .clients-search-input {
     width: 100%;
-    padding: 0.75rem 1rem 0.75rem 2.5rem;
+    padding: 0.55rem 1rem 0.55rem 2.2rem;
     background: var(--input-bg);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 2px;
     color: white;
     outline: none;
-    transition: all 0.2s ease;
+    transition: all 0.15s ease;
     font-family: 'Inter', sans-serif;
-    font-size: 0.9rem;
+    font-size: 0.84rem;
 }
 
 .clients-search-input:focus {
-    border-color: var(--accent);
+    border-color: rgba(255, 123, 36, 0.32) !important;
     background: var(--input-focus-bg);
-    box-shadow: 0 0 0 2px var(--accent-glow);
 }
 
 .search-clear-btn {
     position: absolute;
-    right: 0.75rem;
+    right: 0.6rem;
     background: transparent;
     border: none;
-    color: #64748b;
+    color: #4b5563;
     cursor: pointer;
-    font-size: 1.2rem;
+    font-size: 1rem;
     transition: color 0.15s;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
+    width: 20px;
+    height: 20px;
+    border-radius: 2px;
 }
 
 .search-clear-btn:hover {
-    color: #e2e8f0;
+    color: #cbd5e1;
     background: rgba(255, 255, 255, 0.05);
 }
 
@@ -241,22 +211,22 @@
 .status-filter-tabs {
     display: flex;
     background: rgba(0, 0, 0, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    padding: 4px;
-    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 3px;
+    border-radius: 2px;
     gap: 2px;
 }
 
 .filter-tab-btn {
-    padding: 0.5rem 1.1rem;
-    border-radius: 8px;
+    padding: 0.4rem 0.9rem;
+    border-radius: 2px;
     background: transparent;
-    border: none;
+    border: 1px solid transparent;
     color: #94a3b8;
     font-weight: 500;
-    font-size: 0.85rem;
+    font-size: 0.8rem;
     cursor: pointer;
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: all 0.15s ease;
     font-family: 'Inter', sans-serif;
     display: flex;
     align-items: center;
@@ -270,9 +240,8 @@
 
 .filter-tab-btn.active {
     color: #ffffff;
-    background: rgba(217, 119, 6, 0.18);
-    border: 1px solid rgba(217, 119, 6, 0.3);
-    box-shadow: inset 0 1px 0 rgba(214, 211, 209, 0.05);
+    background: var(--accent-dim);
+    border-color: rgba(255, 123, 36, 0.2);
 }
 
 /* Floating Actions Ribbon */
@@ -281,20 +250,19 @@
     bottom: 24px;
     left: 50%;
     transform: translateX(-50%) translateY(100px);
-    background: rgba(15, 23, 42, 0.8);
+    background: rgba(10, 10, 12, 0.95);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(217, 119, 6, 0.35);
-    border-top: 1px solid rgba(255, 255, 255, 0.15);
-    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-    padding: 0.85rem 1.5rem;
-    border-radius: 16px;
+    border: 1px solid rgba(255, 123, 36, 0.22);
+    box-shadow: 0 16px 32px rgba(0, 0, 0, 0.5);
+    padding: 0.65rem 1.25rem;
+    border-radius: 2px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 2rem;
+    gap: 1.5rem;
     z-index: 1000;
-    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
     opacity: 0;
     pointer-events: none;
     max-width: 90%;
@@ -308,37 +276,36 @@
 }
 
 .floating-action-count {
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: #e2e8f0;
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: #cbd5e1;
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
 .floating-action-count-badge {
-    background: #d97706;
+    background: var(--accent);
     color: white;
-    padding: 2px 8px;
-    border-radius: 9999px;
-    font-size: 0.75rem;
-    font-weight: 700;
-    box-shadow: 0 0 12px rgba(217, 119, 6, 0.4);
+    padding: 1px 6px;
+    border-radius: 2px;
+    font-size: 0.7rem;
+    font-weight: 600;
 }
 
 .floating-action-buttons {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.5rem;
 }
 
 .ribbon-action-btn {
-    padding: 0.5rem 1rem;
-    border-radius: 8px;
-    font-weight: 600;
-    font-size: 0.85rem;
+    padding: 0.4rem 0.8rem;
+    border-radius: 2px;
+    font-weight: 500;
+    font-size: 0.8rem;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 0.15s ease;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -355,33 +322,30 @@
 .ribbon-action-btn.secondary:hover {
     background: rgba(255, 255, 255, 0.08);
     color: white;
-    border-color: rgba(255, 255, 255, 0.15);
 }
 
 .ribbon-action-btn.danger {
-    background: rgba(239, 68, 68, 0.15);
+    background: rgba(239, 68, 68, 0.12);
     color: #f87171;
-    border-color: rgba(239, 68, 68, 0.25);
+    border-color: rgba(239, 68, 68, 0.2);
 }
 
 .ribbon-action-btn.danger:hover {
     background: #ef4444;
     color: white;
     border-color: transparent;
-    box-shadow: 0 0 15px rgba(239, 68, 68, 0.4);
 }
 
 .ribbon-action-btn.warning {
-    background: rgba(245, 158, 11, 0.12);
-    color: #fbbf24;
-    border-color: rgba(245, 158, 11, 0.22);
+    background: rgba(255, 123, 36, 0.12);
+    color: var(--accent);
+    border-color: rgba(255, 123, 36, 0.2);
 }
 
 .ribbon-action-btn.warning:hover {
-    background: #f59e0b;
+    background: var(--accent);
     color: white;
     border-color: transparent;
-    box-shadow: 0 0 15px rgba(245, 158, 11, 0.35);
 }
 
 /* Glass Panel Customizations for Clients view */
@@ -411,9 +375,7 @@
     position: sticky;
     top: 0;
     z-index: 10;
-    background: rgba(20, 18, 17, 0.95);
+    background: rgba(10, 10, 12, 0.98);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
 }
-
-

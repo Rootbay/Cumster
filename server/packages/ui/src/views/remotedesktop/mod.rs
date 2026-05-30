@@ -91,20 +91,14 @@ pub fn RemoteDesktop(
     });
 
     // Stop capture when the component is unmounted (navigate away, close tab, etc.)
-    let hwid_drop = hwid.clone();
+    // Note: We do NOT send an out-of-band StopCapture HTTP call here, because closing the
+    // WebSocket is already handled by VideoCanvas, which will cause the C2 server to detect
+    // 0 active viewers and send StopCapture automatically. Sending it via HTTP causes race
+    // conditions with popout window session initialization!
     let view_modal_title_drop = view_modal_title.clone();
     use_drop(move || {
-        let hwid = hwid_drop.clone();
         let view_modal_title_drop = view_modal_title_drop.clone();
         spawn(async move {
-            let api_url = AuthState::api_url();
-            if let Some(client) = auth.api_client() {
-                let _ = client
-                    .post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid))
-                    .json(&RemoteDesktopAction::StopCapture)
-                    .send()
-                    .await;
-            }
             let _ = document::eval(
                 "document.title = 'Cumster'; \
                  const el = document.getElementById('view-modal-title'); \
@@ -144,7 +138,8 @@ pub fn RemoteDesktop(
     rsx! {
         div {
             id: "remote-desktop-container",
-            style: "display: flex; flex-direction: column; width: 100%; height: 100%; background: #0a0a0f; color: white; font-family: 'Inter', sans-serif; position: relative;",
+            class: "h-full flex flex-col",
+            style: "background: #0a0a0f;",
             
             Toolbar {
                 hwid: hwid.clone(),
@@ -160,7 +155,7 @@ pub fn RemoteDesktop(
 
             if let Some(err) = error_msg() {
                 div {
-                    style: "padding: 8px 16px; background: rgba(239,68,68,0.1); border-bottom: 1px solid rgba(239,68,68,0.2); color: #ef4444; font-size: 0.85rem;",
+                    class: "px-4 py-2 bg-red-500/10 border-b border-red-500/20 text-red-500 text-sm",
                     "{err}"
                 }
             }
@@ -174,6 +169,22 @@ pub fn RemoteDesktop(
                 fps_display,
                 mouse_input_enabled,
                 keyboard_input_enabled,
+            }
+
+            // Status bar
+            div {
+                class: "flex items-center justify-between px-3 py-1.5 bg-[var(--surface-glass)] border-t border-[var(--border-subtle)]",
+                div { class: "flex items-center gap-3",
+                    span { class: "font-mono text-[10px]", style: "color: var(--status-online);",
+                        if is_connected() { "● Connected" } else { "○ Disconnected" }
+                    }
+                    span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                        "{fps_display} fps"
+                    }
+                }
+                span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                    "Target: {target_fps()} fps | Q: {quality()}"
+                }
             }
         }
     }

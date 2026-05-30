@@ -2,10 +2,9 @@ use crate::auth_state::AuthState;
 use dioxus::prelude::*;
 use lucide_dioxus::{Check, ChevronDown, Headphones, Mic};
 use shared::models::audio::{AudioAction, AudioDevice};
-use super::toolbar::ToolbarPosition;
 
 #[component]
-pub fn AudioControls(hwid: String, position: ToolbarPosition) -> Element {
+pub fn AudioControls(hwid: String) -> Element {
     let auth = use_context::<AuthState>();
 
     let mut audio_devices = use_signal(Vec::<AudioDevice>::new);
@@ -226,46 +225,36 @@ window.__audioCleanup = () => {{
     let audio_input_active = is_listening_audio() && active_audio_mode() == Some(true);
     let audio_output_active = is_listening_audio() && active_audio_mode() == Some(false);
 
-    let base_btn_style = "padding: 4px 12px; border-radius: 6px 0 0 6px; cursor: pointer; transition: background 0.2s; height: 28px; display: flex; align-items: center; justify-content: center;";
-    let base_drop_style = "padding: 4px 6px; border-left: none; border-radius: 0 6px 6px 0; cursor: pointer; height: 28px; display: flex; align-items: center; justify-content: center;";
+    let base_btn_style = "flex items-center justify-center h-6 px-2 rounded-l transition-colors";
+    let base_drop_style = "flex items-center justify-center h-6 px-1 rounded-r transition-colors";
 
     let input_btn_style = if audio_input_active {
-        format!("{} background: rgba(52,211,153,0.2); border: 1px solid rgba(52,211,153,0.3); color: #34d399;", base_btn_style)
+        format!("{} bg-[rgba(52,211,153,0.2)] border border-[rgba(52,211,153,0.3)] text-[#34d399]", base_btn_style)
     } else {
-        format!("{} background: rgba(217,119,6,0.16); border: 1px solid rgba(217,119,6,0.25); color: #d97706;", base_btn_style)
+        format!("{} bg-[rgba(255,255,255,0.05)] border border-[rgba(255,255,255,0.1)] text-[var(--text-secondary)]", base_btn_style)
     };
 
     let input_drop_style = if audio_input_active {
-        format!("{} background: rgba(52,211,153,0.15); border: 1px solid rgba(52,211,153,0.3); color: #34d399;", base_drop_style)
+        format!("{} bg-[rgba(52,211,153,0.15)] border-t border-r border-b border-[rgba(52,211,153,0.3)] text-[#34d399]", base_drop_style)
     } else {
-        format!("{} background: rgba(217,119,6,0.12); border: 1px solid rgba(217,119,6,0.25); color: #d97706;", base_drop_style)
+        format!("{} bg-[rgba(255,255,255,0.02)] border-t border-r border-b border-[rgba(255,255,255,0.1)] text-[var(--text-secondary)]", base_drop_style)
     };
 
     let output_btn_style = if audio_output_active {
-        format!("{} background: rgba(52,211,153,0.2); border: 1px solid rgba(52,211,153,0.3); color: #34d399;", base_btn_style)
+        format!("{} bg-[rgba(52,211,153,0.2)] border border-[rgba(52,211,153,0.3)] text-[#34d399]", base_btn_style)
     } else {
-        format!("{} background: rgba(217,119,6,0.16); border: 1px solid rgba(217,119,6,0.25); color: #d97706;", base_btn_style)
+        format!("{} bg-[rgba(255,255,255,0.05)] border border-[rgba(255,255,255,0.1)] text-[var(--text-secondary)]", base_btn_style)
     };
 
     let output_drop_style = if audio_output_active {
-        format!("{} background: rgba(52,211,153,0.15); border: 1px solid rgba(52,211,153,0.3); color: #34d399;", base_drop_style)
+        format!("{} bg-[rgba(52,211,153,0.15)] border-t border-r border-b border-[rgba(52,211,153,0.3)] text-[#34d399]", base_drop_style)
     } else {
-        format!("{} background: rgba(217,119,6,0.12); border: 1px solid rgba(217,119,6,0.25); color: #d97706;", base_drop_style)
-    };
-
-    let dropdown_style = match position {
-        ToolbarPosition::Top => "position: absolute; top: 32px; right: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 200px; max-height: 200px; overflow-y: auto; z-index: 100;",
-        ToolbarPosition::Bottom => "position: absolute; bottom: 32px; right: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 200px; max-height: 200px; overflow-y: auto; z-index: 100;",
-        ToolbarPosition::Left => "position: absolute; left: 32px; bottom: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 200px; max-height: 200px; overflow-y: auto; z-index: 100;",
-        ToolbarPosition::Right => "position: absolute; right: 32px; bottom: 0; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; min-width: 200px; max-height: 200px; overflow-y: auto; z-index: 100;",
+        format!("{} bg-[rgba(255,255,255,0.02)] border-t border-r border-b border-[rgba(255,255,255,0.1)] text-[var(--text-secondary)]", base_drop_style)
     };
 
     rsx! {
         div {
-            style: match position {
-                ToolbarPosition::Top | ToolbarPosition::Bottom => "display: flex; flex-direction: row; align-items: center; gap: 8px; flex-shrink: 0; width: auto; height: auto;",
-                ToolbarPosition::Left | ToolbarPosition::Right => "display: flex; flex-direction: column; align-items: center; gap: 8px; flex-shrink: 0; width: 100%; height: auto;",
-            },
+            class: "flex items-center gap-2",
             // Input Split Button
             div { style: "position: relative; display: flex;",
                 button {
@@ -306,7 +295,7 @@ window.__audioCleanup = () => {{
                 if show_audio_input_dropdown() {
                     div {
                         id: "audio-input-menu",
-                        style: "{dropdown_style}",
+                        class: "absolute top-8 right-0 bg-[#1e293b] border border-white/10 rounded-md p-1 flex flex-col min-w-[200px] max-h-[200px] overflow-y-auto z-[100]",
                         for dev in audio_devices().iter().filter(|d| d.is_input) {
                             button {
                                 style: "padding: 8px 12px; background: transparent; border: none; color: #cbd5e1; text-align: left; cursor: pointer; border-radius: 4px; hover:background: rgba(255,255,255,0.05);",
@@ -374,7 +363,7 @@ window.__audioCleanup = () => {{
                 if show_audio_output_dropdown() {
                     div {
                         id: "audio-output-menu",
-                        style: "{dropdown_style}",
+                        class: "absolute top-8 right-0 bg-[#1e293b] border border-white/10 rounded-md p-1 flex flex-col min-w-[200px] max-h-[200px] overflow-y-auto z-[100]",
                         for dev in audio_devices().iter().filter(|d| !d.is_input) {
                             button {
                                 style: "padding: 8px 12px; background: transparent; border: none; color: #cbd5e1; text-align: left; cursor: pointer; border-radius: 4px; hover:background: rgba(255,255,255,0.05);",

@@ -13,41 +13,79 @@ pub fn FileList(
     ctx_entry: Signal<Option<FileEntry>>,
     on_navigate: EventHandler<String>,
 ) -> Element {
+    let css_keyframes = r#"
+        @keyframes premium-progress-bar {
+            0% { left: -40%; }
+            100% { left: 100%; }
+        }
+        @keyframes premium-spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        @keyframes premium-fade {
+            0%, 100% { opacity: 0.4; }
+            50% { opacity: 0.95; }
+        }
+    "#;
+
     rsx! {
-        div { style: "flex:1;display:flex;flex-direction:column;overflow:hidden;background:#1e1e1e;",
+        div { class: "flex-1 flex flex-col overflow-hidden bg-transparent",
             // Column headers
-            div { style: "display:grid;grid-template-columns:minmax(0,2fr) 100px 140px 100px;padding:0 16px;border-bottom:1px solid #333;background:#252525;",
-                div { style: "padding:8px 4px;font-size:12px;color:#999;font-weight:600;", "Name" }
-                div { style: "padding:8px 4px;font-size:12px;color:#999;font-weight:600;text-align:right;", "Size" }
-                div { style: "padding:8px 4px;font-size:12px;color:#999;font-weight:600;", "Type" }
-                div { style: "padding:8px 4px;font-size:12px;color:#999;font-weight:600;text-align:right;", "Modified" }
+            div { class: "grid grid-cols-[minmax(0,2fr)_100px_140px_100px] px-4 border-b border-[var(--border-subtle)] bg-[var(--surface-glass)]",
+                div { class: "py-2 px-1 text-[11px] uppercase tracking-wider font-semibold text-[var(--text-secondary)]", "Name" }
+                div { class: "py-2 px-1 text-[11px] uppercase tracking-wider font-semibold text-[var(--text-secondary)] text-right", "Size" }
+                div { class: "py-2 px-1 text-[11px] uppercase tracking-wider font-semibold text-[var(--text-secondary)]", "Type" }
+                div { class: "py-2 px-1 text-[11px] uppercase tracking-wider font-semibold text-[var(--text-secondary)] text-right", "Modified" }
             }
             // File rows
-            div { style: "flex:1;overflow-y:auto;position:relative;",
+            div { class: "flex-1 overflow-y-auto relative",
+                document::Style { "{css_keyframes}" }
+                
                 if is_loading() && !entries().is_empty() {
-                    div { style: "position:absolute;top:0;left:0;right:0;height:3px;background:#0078d4;animation:pulse-bar 1.5s infinite;",
-                        style {
-                            r#"
-                            @keyframes pulse-bar {{
-                                0%, 100% {{ opacity: 0.3; }}
-                                50% {{ opacity: 1; }}
-                            }}
-                            "#
+                    // Beautiful sliding glowing indicator at the top of the non-empty list
+                    div {
+                        class: "absolute top-0 left-0 right-0 h-[3px] z-10 overflow-hidden",
+                        style: "background: rgba(255, 123, 36, 0.05);",
+                        div {
+                            class: "h-full bg-gradient-to-r from-transparent via-[var(--accent)] to-transparent",
+                            style: "width: 40%; position: absolute; animation: premium-progress-bar 1.4s infinite linear; box-shadow: 0 0 8px var(--accent);",
                         }
                     }
                 }
                 if entries().is_empty() && !is_loading() {
-                    div { style: "display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:#666;",
-                        div { style: "font-size:48px;margin-bottom:12px;opacity:0.4;", "📂" }
-                        div { style: "font-size:14px;", "This folder is empty" }
-                        div { style: "font-size:12px;margin-top:4px;color:#555;", "Browse to a directory to view its contents" }
+                    div { class: "flex flex-col items-center justify-center h-full text-[var(--text-secondary)]",
+                        div { class: "text-4xl mb-3 opacity-40", "📂" }
+                        div { class: "text-sm", "This folder is empty" }
+                        div { class: "text-xs mt-1 text-[var(--text-muted)]", "Browse to a directory to view its contents" }
                     }
                 }
                 if entries().is_empty() && is_loading() {
-                    div { style: "display:flex;align-items:center;justify-content:center;height:100%;color:#999;",
-                        div { style: "display:flex;align-items:center;gap:8px;",
-                            span { style: "animation:spin 1s linear infinite;display:inline-block;", "⟳" }
-                            "Loading..."
+                    // Premium Glassmorphic Glowing Loader overlay
+                    div {
+                        class: "flex flex-col items-center justify-center h-full gap-3 text-[var(--text-secondary)]",
+                        style: "background: rgba(10, 11, 14, 0.4); backdrop-filter: blur(4px);",
+                        
+                        // Outer glowing spinner (much smaller: 24px)
+                        div {
+                            style: "position: relative; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;",
+                            
+                            // Glowing accent track (2px border for elegant thickness)
+                            div {
+                                style: "position: absolute; width: 100%; height: 100%; border: 2px solid rgba(255, 123, 36, 0.1); border-top-color: var(--accent); border-radius: 50%; animation: premium-spin 0.8s infinite linear; box-shadow: 0 0 8px rgba(255, 123, 36, 0.12);"
+                            }
+                        }
+                        
+                        // Descriptive typography
+                        div {
+                            class: "flex flex-col items-center gap-1",
+                            span {
+                                style: "font-size: 11px; font-weight: 700; color: var(--text-primary); letter-spacing: 0.8px; animation: premium-fade 1.5s infinite ease-in-out;",
+                                "RETRIEVING REMOTE DIRECTORY"
+                            }
+                            span {
+                                style: "font-size: 9px; color: var(--text-muted); opacity: 0.7;",
+                                "Waiting for client response..."
+                            }
                         }
                     }
                 }
@@ -55,7 +93,7 @@ pub fn FileList(
                     {
                         let is_sel = selected_idx() == Some(idx);
                         let icon = file_icon(entry);
-                        let bg = if is_sel { "background:#0078d4;color:#fff;" } else { "" };
+                        let bg = if is_sel { "bg-[var(--accent-dim)] text-[var(--accent)]" } else { "hover:bg-[var(--surface-hover)] text-[var(--text-primary)]" };
                         let name = entry.name.clone();
                         let size = if entry.is_dir { String::new() } else { fmt_size(entry.size) };
                         let type_label = file_type_label(entry);
@@ -66,7 +104,7 @@ pub fn FileList(
 
                         rsx! {
                             div {
-                                style: "display:grid;grid-template-columns:minmax(0,2fr) 100px 140px 100px;padding:0 16px;cursor:pointer;border-bottom:1px solid #2a2a2a;{bg}",
+                                class: "grid grid-cols-[minmax(0,2fr)_100px_140px_100px] px-4 cursor-pointer border-b border-[var(--border-subtle)] transition-colors {bg}",
                                 onclick: move |e: Event<MouseData>| {
                                     e.stop_propagation();
                                     selected_idx.set(Some(idx));
@@ -91,13 +129,13 @@ pub fn FileList(
                                         if entry_is_dir { on_navigate.call(path.clone()); }
                                     }
                                 },
-                                div { style: "padding:6px 4px;display:flex;align-items:center;gap:8px;overflow:hidden;",
-                                    span { style: "font-size:16px;flex-shrink:0;", "{icon}" }
-                                    span { style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;", "{name}" }
+                                div { class: "py-1.5 px-1 flex items-center gap-2 overflow-hidden",
+                                    span { class: "text-base flex-shrink-0 opacity-80", "{icon}" }
+                                    span { class: "overflow-hidden text-ellipsis whitespace-nowrap text-[13px] font-medium", "{name}" }
                                 }
-                                div { style: "padding:6px 4px;text-align:right;color:#aaa;font-size:12px;display:flex;align-items:center;justify-content:flex-end;", "{size}" }
-                                div { style: "padding:6px 4px;color:#999;font-size:12px;display:flex;align-items:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;", "{type_label}" }
-                                div { style: "padding:6px 4px;text-align:right;color:#888;font-size:12px;display:flex;align-items:center;justify-content:flex-end;", "{date}" }
+                                div { class: "py-1.5 px-1 text-right text-[12px] opacity-70 flex items-center justify-end", "{size}" }
+                                div { class: "py-1.5 px-1 text-[12px] opacity-70 flex items-center overflow-hidden text-ellipsis whitespace-nowrap", "{type_label}" }
+                                div { class: "py-1.5 px-1 text-right text-[12px] opacity-70 flex items-center justify-end", "{date}" }
                             }
                         }
                     }

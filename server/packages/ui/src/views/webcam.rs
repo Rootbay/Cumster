@@ -1,6 +1,8 @@
 use crate::auth_state::AuthState;
 use crate::components::VideoCanvas;
+use crate::tab_state::TabState;
 use dioxus::prelude::*;
+use lucide_dioxus::{Camera, Square, Video};
 use shared::models::webcam::*;
 
 #[component]
@@ -9,6 +11,17 @@ pub fn Webcam(
     view_modal_title: Option<Signal<String>>,
 ) -> Element {
     let auth = use_context::<AuthState>();
+    let tab_state = use_context::<TabState>();
+    let display_name = tab_state.tabs.read()
+        .iter()
+        .find(|t| t.client_hwid.as_deref() == Some(hwid.as_str()))
+        .map(|t| {
+            let user = t.client_username.as_deref().unwrap_or("Unknown");
+            let host = t.client_hostname.as_deref().unwrap_or("Unknown");
+            format!("{}@{}", user, host)
+        })
+        .unwrap_or_else(|| hwid.chars().take(8).collect::<String>());
+
     let mut is_connected = use_signal(|| false);
     let mut error_msg = use_signal(|| None::<String>);
     let mut devices = use_signal(Vec::<WebcamDevice>::new);
@@ -186,68 +199,115 @@ pub fn Webcam(
 
     rsx! {
         div {
-            style: "display: flex; flex-direction: column; width: 100%; height: 100%; background: transparent; color: var(--text); font-family: 'Inter', sans-serif;",
+            class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-transparent",
             
+            // Toolbar
             div {
-                style: "display: flex; align-items: center; padding: 10px 15px; background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.1); gap: 15px;",
-                select {
-                    class: "premium-select",
-                    onchange: move |evt| {
-                        if let Ok(val) = evt.value().parse::<u32>() {
-                            selected_device.set(val);
-                        }
-                    },
-                    if devices().is_empty() {
-                        option { value: "0", "No webcams found" }
-                    } else {
-                        for device in devices().iter() {
-                            option { value: "{device.index}", "{device.name}" }
-                        }
+                class: "flex items-center justify-between px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)]",
+                
+                // Left Side (Icon + Name)
+                div {
+                    class: "flex items-center gap-2",
+                    Video { size: 13, style: "color: var(--accent);" }
+                    span {
+                        class: "text-xs font-medium text-[var(--text-primary)]",
+                        "{display_name}"
                     }
                 }
-                select {
-                    class: "premium-select",
-                    onchange: move |evt| {
-                        if let Ok(val) = evt.value().parse::<u32>() {
-                            target_fps.set(val);
+                
+                // Right Side (Controls)
+                div {
+                    class: "flex items-center gap-2",
+                    select {
+                        class: "bg-transparent text-[10px] px-2 py-1 rounded border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
+                        onchange: move |evt| {
+                            if let Ok(val) = evt.value().parse::<u32>() {
+                                selected_device.set(val);
+                            }
+                        },
+                        if devices().is_empty() {
+                            option { value: "0", "No webcams found" }
+                        } else {
+                            for device in devices().iter() {
+                                option { value: "{device.index}", "{device.name}" }
+                            }
                         }
-                    },
-                    option { value: "15", "15 FPS" }
-                    option { value: "30", "30 FPS" }
-                    option { value: "60", "60 FPS" }
-                }
-                if !is_connected() {
+                    }
+                    select {
+                        class: "bg-transparent text-[10px] px-2 py-1 rounded border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
+                        onchange: move |evt| {
+                            if let Ok(val) = evt.value().parse::<u32>() {
+                                target_fps.set(val);
+                            }
+                        },
+                        option { value: "15", "15 FPS" }
+                        option { value: "30", "30 FPS" }
+                        option { value: "60", "60 FPS" }
+                    }
+                    
                     button {
-                        style: "background: #d97706; color: white; border: none; padding: 5px 15px; border-radius: 4px; cursor: pointer;",
+                        class: "flex items-center gap-1.5 px-3 py-1 rounded text-[10px] font-medium transition-colors border-none outline-none cursor-pointer",
+                        style: if is_connected() {
+                            "background: rgba(255, 51, 51, 0.15); color: var(--severity-high);"
+                        } else {
+                            "background: var(--accent-dim); color: var(--accent);"
+                        },
                         disabled: devices().is_empty(),
-                        opacity: if devices().is_empty() { "0.5" } else { "1" },
-                        onclick: start_capture,
-                        "Start Capture"
-                    }
-                } else {
-                    button {
-                        style: "background: #ef4444; color: white; border: none; padding: 5px 15px; border-radius: 4px; cursor: pointer;",
-                        onclick: stop_capture,
-                        "Stop Capture"
+                        onclick: move |_| {
+                            if is_connected() {
+                                stop_capture(());
+                            } else {
+                                start_capture(());
+                            }
+                        },
+                        if is_connected() {
+                            Square { size: 12 }
+                            "Stop"
+                        } else {
+                            Camera { size: 12 }
+                            "Start"
+                        }
                     }
                 }
             }
 
             if let Some(err) = error_msg() {
                 div {
-                    style: "padding: 8px 16px; background: rgba(239,68,68,0.1); border-bottom: 1px solid rgba(239,68,68,0.2); color: #ef4444; font-size: 0.85rem;",
+                    class: "px-4 py-2 bg-[rgba(239,68,68,0.1)] border-b border-[rgba(239,68,68,0.2)] text-[#ef4444] text-[13px]",
                     "{err}"
                 }
             }
 
+            // Stream Viewport
             div {
-                style: "flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #000;",
-                VideoCanvas {
-                    hwid: hwid.clone(),
-                    is_connected,
-                    canvas_initialized,
-                    ws_endpoint: "/webcam/ws".to_string(),
-                    namespace: "webcam".to_string(),
+                class: "flex-1 flex items-center justify-center p-4 bg-[#0a0a0f]",
+                
+                div {
+                    class: "relative rounded overflow-hidden flex items-center justify-center border border-[var(--border-subtle)] bg-[#111118]",
+                    style: "width: 100%; height: 100%; max-width: 1280px; max-height: 720px;",
+                    
+                    if is_connected() {
+                        VideoCanvas {
+                            hwid: hwid.clone(),
+                            is_connected,
+                            canvas_initialized,
+                            ws_endpoint: "/webcam/ws".to_string(),
+                            namespace: "webcam".to_string(),
+                        }
+                    } else {
+                        div {
+                            class: "flex flex-col items-center gap-2",
+                            Camera { size: 32, style: "color: var(--text-secondary); opacity: 0.3;" }
+                            span {
+                                class: "text-xs text-[var(--text-secondary)]",
+                                "Camera stream not active"
+                            }
+                            span {
+                                class: "text-[10px] text-[var(--text-secondary)] opacity-60",
+                                "Click Start to begin streaming"
+                            }
+                        }
+                    }
                 }
             }
         }
