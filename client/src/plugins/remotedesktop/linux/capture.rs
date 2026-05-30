@@ -5,7 +5,7 @@ use anyhow::Result;
 use std::sync::{Arc, Mutex, Condvar};
 use std::sync::atomic::Ordering;
 use crate::plugins::remotedesktop::RemoteDesktopState;
-use super::backend::CaptureBackend;
+use super::CaptureBackend;
 
 // FFI Declarations for System V Shared Memory
 extern "C" {
@@ -36,6 +36,8 @@ pub struct X11SharedState {
     pub display: *mut x11_dl::xlib::Display,
     pub root: x11_dl::xlib::Window,
     pub buffers: [Option<X11Buffer>; 2],
+    pub monitor_left: i32,
+    pub monitor_top: i32,
     pub physical_w: u32,
     pub physical_h: u32,
     
@@ -184,6 +186,8 @@ unsafe fn cleanup_buffer(
 
 pub fn init_x11(
     state_arc: Arc<RemoteDesktopState>,
+    monitor_left: i32,
+    monitor_top: i32,
     physical_w: u32,
     physical_h: u32,
 ) -> Result<CaptureBackend> {
@@ -203,11 +207,11 @@ pub fn init_x11(
         
         // Determine whether XShm is supported by X server
         let mut has_shm = false;
-        if let Some(ref shm_api) = xshm {
+        if let Some(ref h_shm) = xshm {
             let mut major = 0;
             let mut minor = 0;
             let mut pixmaps = 0;
-            if (shm_api.XShmQueryVersion)(display, &mut major, &mut minor, &mut pixmaps) != 0 {
+            if (h_shm.XShmQueryVersion)(display, &mut major, &mut minor, &mut pixmaps) != 0 {
                 has_shm = true;
             }
         }
@@ -317,6 +321,8 @@ pub fn init_x11(
                 display,
                 root,
                 buffers,
+                monitor_left,
+                monitor_top,
                 physical_w,
                 physical_h,
                 capture_requested: false,
@@ -377,6 +383,8 @@ fn x11_worker_thread_loop(shared: Arc<X11CaptureShared>, state_arc: Arc<RemoteDe
         let ximage = buffer.ximage;
         let pixel_ptr = buffer.pixel_ptr;
         let is_shm = buffer.is_shm;
+        let monitor_left = state.monitor_left;
+        let monitor_top = state.monitor_top;
         let physical_w = state.physical_w;
         let physical_h = state.physical_h;
         
@@ -391,6 +399,8 @@ fn x11_worker_thread_loop(shared: Arc<X11CaptureShared>, state_arc: Arc<RemoteDe
             ximage,
             pixel_ptr,
             is_shm,
+            monitor_left,
+            monitor_top,
             physical_w,
             physical_h,
             &state_arc,
@@ -417,6 +427,8 @@ fn capture_x11_frame(
     ximage: *mut x11_dl::xlib::XImage,
     pixel_ptr: *mut u8,
     is_shm: bool,
+    monitor_left: i32,
+    monitor_top: i32,
     physical_w: u32,
     physical_h: u32,
     state: &RemoteDesktopState,
@@ -424,7 +436,7 @@ fn capture_x11_frame(
     unsafe {
         if is_shm {
             if let Some(ref shm_api) = xshm {
-                if (shm_api.XShmGetImage)(display, root, ximage, 0, 0, x11_dl::xlib::AllPlanes) == 0 {
+                if (shm_api.XShmGetImage)(display, root, ximage, monitor_left, monitor_top, x11_dl::xlib::AllPlanes) == 0 {
                     anyhow::bail!("XShmGetImage failed");
                 }
             } else {
@@ -434,8 +446,8 @@ fn capture_x11_frame(
             let img = (xlib.XGetImage)(
                 display,
                 root,
-                0,
-                0,
+                monitor_left,
+                monitor_top,
                 physical_w,
                 physical_h,
                 x11_dl::xlib::AllPlanes,
@@ -472,8 +484,8 @@ fn capture_x11_frame(
                     let cursor_pixels = (*cursor_img).pixels;
                     
                     let bgra_buffer = std::slice::from_raw_parts_mut(pixel_ptr, (physical_w * physical_h * 4) as usize);
-                    let cx = cursor_x - cursor_xhot;
-                    let cy = cursor_y - cursor_yhot;
+                    let cx = cursor_x - cursor_xhot - monitor_left;
+                    let cy = cursor_y - cursor_yhot - monitor_top;
                     
                     for y in 0..cursor_h {
                         let dest_y = cy + y;
@@ -489,20 +501,21 @@ fn capture_x11_frame(
                             let cursor_offset = (y * cursor_w + x) as usize;
                             // Each pixel value in the fixes_api.pixels is c_ulong (which is 64-bit on x64 Linux)
                             let pixel_val = *cursor_pixels.add(cursor_offset) as u64;
-                            let a = ((pixel_val >> 24) & 0xff) as f32 / 255.0;
-                            if a > 0.0 {
-                                let r = ((pixel_val >> 16) & 0xff) as f32;
-                                let g = ((pixel_val >> 8) & 0xff) as f32;
-                                let b = (pixel_val & 0xff) as f32;
+                            let alpha = (pixel_val >> 24) & 0xff;
+                            if alpha > 0 {
+                                let r = (pixel_val >> 16) & 0xff;
+                                let g = (pixel_val >> 8) & 0xff;
+                                let b = pixel_val & 0xff;
                                 
                                 let dest_offset = ((dest_y * physical_w as i32 + dest_x) * 4) as usize;
-                                let dest_b = bgra_buffer[dest_offset] as f32;
-                                let dest_g = bgra_buffer[dest_offset + 1] as f32;
-                                let dest_r = bgra_buffer[dest_offset + 2] as f32;
+                                let dest_b = bgra_buffer[dest_offset] as u64;
+                                let dest_g = bgra_buffer[dest_offset + 1] as u64;
+                                let dest_r = bgra_buffer[dest_offset + 2] as u64;
                                 
-                                bgra_buffer[dest_offset] = (b * a + dest_b * (1.0 - a)) as u8;
-                                bgra_buffer[dest_offset + 1] = (g * a + dest_g * (1.0 - a)) as u8;
-                                bgra_buffer[dest_offset + 2] = (r * a + dest_r * (1.0 - a)) as u8;
+                                // Precise fixed-point integer division: (val * 0x8081) >> 23 is equal to val / 255
+                                bgra_buffer[dest_offset] = (((b * alpha + dest_b * (255 - alpha)) * 0x8081) >> 23) as u8;
+                                bgra_buffer[dest_offset + 1] = (((g * alpha + dest_g * (255 - alpha)) * 0x8081) >> 23) as u8;
+                                bgra_buffer[dest_offset + 2] = (((r * alpha + dest_r * (255 - alpha)) * 0x8081) >> 23) as u8;
                                 bgra_buffer[dest_offset + 3] = 255;
                             }
                         }
@@ -524,18 +537,70 @@ pub fn enumerate_monitors() -> Result<Vec<shared::models::remotedesktop::Monitor
             anyhow::bail!("XOpenDisplay failed");
         }
         let screen = (xlib.XDefaultScreen)(display);
-        let w = (xlib.XDisplayWidth)(display, screen) as u16;
-        let h = (xlib.XDisplayHeight)(display, screen) as u16;
+        let root = (xlib.XRootWindow)(display, screen);
+
+        let mut monitors_vec = Vec::new();
+
+        // Attempt to load Xrandr dynamically for multi-monitor support
+        if let Ok(xrandr) = x11_dl::xrandr::Xrandr::open() {
+            let mut nmonitors = 0;
+            // XRRGetMonitors is available in RandR 1.5+
+            let monitors_ptr = (xrandr.XRRGetMonitors)(display, root, 1, &mut nmonitors);
+            if !monitors_ptr.is_null() && nmonitors > 0 {
+                let monitors_slice = std::slice::from_raw_parts(monitors_ptr, nmonitors as usize);
+                for (i, monitor) in monitors_slice.iter().enumerate() {
+                    let name_atom = monitor.name;
+                    let mut name_str = format!("Monitor #{}", i);
+                    if name_atom != 0 {
+                        let atom_name_ptr = (xlib.XGetAtomName)(display, name_atom);
+                        if !atom_name_ptr.is_null() {
+                            if let Ok(c_str) = std::ffi::CStr::from_ptr(atom_name_ptr).to_str() {
+                                name_str = c_str.to_string();
+                            }
+                            (xlib.XFree)(atom_name_ptr.cast());
+                        }
+                    }
+
+                    monitors_vec.push(shared::models::remotedesktop::MonitorInfo {
+                        id: i as u8,
+                        name: name_str,
+                        left: monitor.x as i32,
+                        top: monitor.y as i32,
+                        width: monitor.width as u16,
+                        height: monitor.height as u16,
+                        is_primary: monitor.primary != 0,
+                    });
+                }
+                (xrandr.XRRFreeMonitors)(monitors_ptr);
+            }
+        }
+
         (xlib.XCloseDisplay)(display);
 
-        Ok(vec![shared::models::remotedesktop::MonitorInfo {
-            id: 0,
-            name: "Default Linux Screen".to_string(),
-            left: 0,
-            top: 0,
-            width: w,
-            height: h,
-            is_primary: true,
-        }])
+        if monitors_vec.is_empty() {
+            // Fallback to default screen if Xrandr query returned nothing or failed
+            unsafe {
+                let display = (xlib.XOpenDisplay)(std::ptr::null());
+                if display.is_null() {
+                    anyhow::bail!("XOpenDisplay failed in fallback");
+                }
+                let screen = (xlib.XDefaultScreen)(display);
+                let w = (xlib.XDisplayWidth)(display, screen) as u16;
+                let h = (xlib.XDisplayHeight)(display, screen) as u16;
+                (xlib.XCloseDisplay)(display);
+
+                Ok(vec![shared::models::remotedesktop::MonitorInfo {
+                    id: 0,
+                    name: "Default Linux Screen".to_string(),
+                    left: 0,
+                    top: 0,
+                    width: w,
+                    height: h,
+                    is_primary: true,
+                }])
+            }
+        } else {
+            Ok(monitors_vec)
+        }
     }
 }

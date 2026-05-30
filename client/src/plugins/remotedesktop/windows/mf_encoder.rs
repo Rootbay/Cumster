@@ -258,7 +258,6 @@ impl MfEncoder {
                     break;
                 }
                 Err(e) => {
-                    // Sanitized error logging to prevent invoking the buggy windows::core::Error::message()
                     tracing::warn!("Failed to configure H.264 MFT: HRESULT 0x{:08X}", e.code().0);
                 }
             }
@@ -373,7 +372,7 @@ impl MfEncoder {
         transform: &IMFTransform,
         fps: u32,
         frame_count: &mut u64,
-        yuv: &crate::plugins::remotedesktop::Yuv420Planes,
+        yuv: &crate::plugins::remotedesktop::shared::yuv::Yuv420Planes,
         force_keyframe: bool,
     ) -> Result<(Vec<u8>, bool), windows::core::Error> {
         unsafe {
@@ -544,7 +543,7 @@ impl MfEncoder {
         }
     }
 
-    pub fn encode(&mut self, yuv: &crate::plugins::remotedesktop::Yuv420Planes, force_keyframe: bool) -> Result<(Vec<u8>, bool)> {
+    pub fn encode(&mut self, yuv: &crate::plugins::remotedesktop::shared::yuv::Yuv420Planes, force_keyframe: bool) -> Result<(Vec<u8>, bool)> {
         match self {
             Self::MediaFoundation {
                 transform,

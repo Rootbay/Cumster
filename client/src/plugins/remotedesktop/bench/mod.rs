@@ -1,5 +1,4 @@
 use anyhow::Result;
-use rayon::prelude::*;
 use std::time::{Duration, Instant};
 
 #[cfg(windows)]
@@ -9,20 +8,18 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorInfo, DrawIconEx, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, GetDesktopWindow,
 };
 
-#[cfg(windows)]
-pub mod win;
-#[cfg(target_os = "linux")]
 pub mod linux;
+pub mod win;
 pub mod report;
 
-use super::yuv::Yuv420Planes;
-use super::capture::encoder::UniversalEncoder;
-use report::{FrameMetric, print_summary_report};
+use crate::plugins::remotedesktop::shared::yuv::Yuv420Planes;
+use crate::plugins::remotedesktop::UniversalEncoder;
+use crate::plugins::remotedesktop::bench::report::{FrameMetric, print_summary_report};
 
 #[cfg(windows)]
-use win::CaptureBackend;
+use crate::plugins::remotedesktop::bench::win::CaptureBackend;
 #[cfg(target_os = "linux")]
-use linux::CaptureBackend;
+use crate::plugins::remotedesktop::bench::linux::CaptureBackend;
 
 pub fn run_benchmark(
     monitor_index: u8,
@@ -49,7 +46,7 @@ pub fn run_benchmark(
     #[cfg(windows)]
     let monitors = crate::plugins::dxgi_capture::enumerate_monitors()?;
     #[cfg(target_os = "linux")]
-    let monitors = crate::plugins::remotedesktop::capture::x11::enumerate_monitors()?;
+    let monitors = crate::plugins::remotedesktop::linux::capture::enumerate_monitors()?;
     #[cfg(all(not(windows), not(target_os = "linux")))]
     let monitors: Vec<shared::models::remotedesktop::MonitorInfo> = Vec::new();
     
@@ -79,7 +76,7 @@ pub fn run_benchmark(
         physical_h_i32 = i32::from(m.height);
     }
     if physical_w_i32 == 0 || physical_h_i32 == 0 {
-        let (vw, vh) = get_screen_dimensions();
+        let (vw, vh) = crate::plugins::remotedesktop::shared::utils::get_screen_dimensions();
         physical_w_i32 = vw;
         physical_h_i32 = vh;
     }
@@ -102,7 +99,7 @@ pub fn run_benchmark(
             BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
             DIB_RGB_COLORS, DeleteDC, GetDC, RGBQUAD, ReleaseDC, SelectObject,
         };
-        use self::win::get_gdi_monitor_rects;
+        use crate::plugins::remotedesktop::bench::win::get_gdi_monitor_rects;
 
         let dxgi_result = if force_gdi {
             Err(anyhow::anyhow!("GDI forced by command line"))
@@ -216,8 +213,8 @@ pub fn run_benchmark(
 
     #[cfg(target_os = "linux")]
     let mut capture_backend = {
-        let x11_cap = crate::plugins::remotedesktop::capture::x11::init_x11(
-            std::sync::Arc::new(super::RemoteDesktopState {
+        let x11_cap = crate::plugins::remotedesktop::linux::capture::init_x11(
+            std::sync::Arc::new(crate::plugins::remotedesktop::RemoteDesktopState {
                 capturing: std::sync::atomic::AtomicBool::new(true),
                 fps: std::sync::atomic::AtomicU8::new(target_fps),
                 quality: std::sync::atomic::AtomicU8::new(quality),
@@ -232,6 +229,8 @@ pub fn run_benchmark(
                 monitor_width: std::sync::atomic::AtomicI32::new(screen_w),
                 monitor_height: std::sync::atomic::AtomicI32::new(screen_h),
             }),
+            0,
+            0,
             physical_w,
             physical_h,
         )?;
@@ -246,7 +245,7 @@ pub fn run_benchmark(
 
     // 3. Setup H.264 Encoder
     println!("\x1b[1;33m[3/4] Configuring H.264 Encoder...\x1b[0m");
-    let target_bitrate = quality_to_bitrate(quality, screen_w, screen_h);
+    let target_bitrate = crate::plugins::remotedesktop::shared::utils::quality_to_bitrate(quality, screen_w, screen_h);
     let mut encoder = UniversalEncoder::try_new(
         screen_w as u32,
         screen_h as u32,
@@ -290,7 +289,7 @@ pub fn run_benchmark(
     let mut last_encode_time = Instant::now();
 
     #[cfg(windows)]
-    let mut gdi_grid_state: Option<self::win::GdiGridState> = None;
+    let mut gdi_grid_state: Option<crate::plugins::remotedesktop::bench::win::GdiGridState> = None;
 
     // Trigger initial capture if using Linux X11 SOTA
     #[cfg(target_os = "linux")]
@@ -443,7 +442,7 @@ pub fn run_benchmark(
                 if gdi_grid_state.as_ref().map_or(true, |s| s.width != pw || s.height != ph) {
                     let grid_w = (pw + 63) / 64;
                     let grid_h = (ph + 63) / 64;
-                    gdi_grid_state = Some(self::win::GdiGridState {
+                    gdi_grid_state = Some(crate::plugins::remotedesktop::bench::win::GdiGridState {
                         width: pw,
                         height: ph,
                         persistent_bgra: vec![0u8; pw * ph * 4],
@@ -466,7 +465,7 @@ pub fn run_benchmark(
                         let y_start = by * 64;
                         let block_w = std::cmp::min(64, pw - x_start);
                         let block_h = std::cmp::min(64, ph - y_start);
-                        *h = self::win::hash_block(bgra_slice, pw, ph, bx, by, block_w, block_h);
+                        *h = crate::plugins::remotedesktop::bench::win::hash_block(bgra_slice, pw, ph, bx, by, block_w, block_h);
                     });
                     
                     for (idx, &hash) in hashes.iter().enumerate() {
@@ -537,7 +536,7 @@ pub fn run_benchmark(
                 yuv_planes.convert_block_bgra(bgra_slice, physical_w as usize, *bx, *by, *block_w, *block_h);
             }
         } else if needs_scaling {
-            nearest_neighbor_scale(
+            crate::plugins::remotedesktop::shared::scale::nearest_neighbor_scale(
                 bgra_to_process,
                 physical_w as usize,
                 physical_h as usize,
@@ -649,58 +648,4 @@ pub fn run_benchmark(
     );
 
     Ok(())
-}
-
-fn nearest_neighbor_scale(
-    src: &[u8],
-    src_w: usize,
-    src_h: usize,
-    dst: &mut [u8],
-    dst_w: usize,
-    dst_h: usize,
-) {
-    dst.par_chunks_exact_mut(dst_w * 4)
-        .enumerate()
-        .for_each(|(i, dst_row)| {
-            let src_y = ((i * src_h) / dst_h).min(src_h - 1);
-            let src_row_start = src_y * src_w * 4;
-            let src_row = &src[src_row_start..src_row_start + src_w * 4];
-
-            for j in 0..dst_w {
-                let src_x = ((j * src_w) / dst_w).min(src_w - 1);
-                unsafe {
-                    *dst_row.as_mut_ptr().add(j * 4).cast::<u32>() = 
-                        *src_row.as_ptr().add(src_x * 4).cast::<u32>();
-                }
-            }
-        });
-}
-
-fn quality_to_bitrate(quality: u8, width: i32, height: i32) -> u32 {
-    let pixels = f64::from(width * height);
-    let base_bps = pixels * 3.8;
-    let scale = 4.0 * (0.9_f64).powf(f64::from(quality));
-    (base_bps * scale) as u32
-}
-
-fn get_screen_dimensions() -> (i32, i32) {
-    #[cfg(windows)]
-    {
-        use windows::Win32::UI::WindowsAndMessaging::{
-            GetSystemMetrics, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN,
-        };
-        unsafe {
-            let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-            let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-            if vw > 0 && vh > 0 {
-                (vw, vh)
-            } else {
-                (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN))
-            }
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        (1920, 1080)
-    }
 }

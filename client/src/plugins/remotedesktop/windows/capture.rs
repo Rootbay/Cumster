@@ -1,19 +1,100 @@
-#[cfg(windows)]
+#![cfg(windows)]
+
 use anyhow::Result;
-#[cfg(windows)]
 use std::sync::{Arc, Mutex, Condvar};
-#[cfg(windows)]
 use std::sync::atomic::Ordering;
-#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorInfo, DrawIconEx, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, GetDesktopWindow,
 };
-#[cfg(windows)]
 use crate::plugins::remotedesktop::RemoteDesktopState;
-#[cfg(windows)]
-use super::backend::CaptureBackend;
+use super::CaptureBackend;
 
-#[cfg(windows)]
+pub struct COMGuard;
+
+impl Default for COMGuard {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl COMGuard {
+    pub fn new() -> Self {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+            );
+        }
+        COMGuard
+    }
+}
+
+impl Drop for COMGuard {
+    fn drop(&mut self) {
+        unsafe {
+            windows::Win32::System::Com::CoUninitialize();
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MonitorRect {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+pub fn get_gdi_monitor_rects() -> Vec<MonitorRect> {
+    use windows::Win32::Graphics::Gdi::{
+        EnumDisplayMonitors, GetMonitorInfoW, MONITORINFO, HDC, HMONITOR,
+    };
+    use windows::Win32::Foundation::{RECT, LPARAM, BOOL, TRUE};
+
+    struct EnumContext {
+        rects: Vec<MonitorRect>,
+    }
+    
+    unsafe extern "system" fn monitor_enum_callback(
+        h_monitor: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        l_param: LPARAM,
+    ) -> BOOL {
+        unsafe {
+            let context = &mut *(l_param.0 as *mut EnumContext);
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                rcMonitor: windows::Win32::Foundation::RECT::default(),
+                rcWork: windows::Win32::Foundation::RECT::default(),
+                dwFlags: 0,
+            };
+            if GetMonitorInfoW(h_monitor, &mut info).as_bool() {
+                let rect = info.rcMonitor;
+                context.rects.push(MonitorRect {
+                    left: rect.left,
+                    top: rect.top,
+                    width: rect.right - rect.left,
+                    height: rect.bottom - rect.top,
+                });
+            }
+        }
+        TRUE
+    }
+
+    let mut context = EnumContext { rects: Vec::new() };
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            HDC::default(),
+            None,
+            Some(monitor_enum_callback),
+            LPARAM(&mut context as *mut EnumContext as isize),
+        );
+    }
+    
+    context.rects
+}
+
 pub struct GdiBuffer {
     pub hdc_mem: windows::Win32::Graphics::Gdi::HDC,
     pub hbm: windows::Win32::Graphics::Gdi::HBITMAP,
@@ -21,12 +102,9 @@ pub struct GdiBuffer {
     pub pixel_ptr: *mut std::ffi::c_void,
 }
 
-#[cfg(windows)]
 unsafe impl Send for GdiBuffer {}
-#[cfg(windows)]
 unsafe impl Sync for GdiBuffer {}
 
-#[cfg(windows)]
 pub struct GdiSharedState {
     pub hwnd: windows::Win32::Foundation::HWND,
     pub hdc_screen: windows::Win32::Graphics::Gdi::HDC,
@@ -47,24 +125,19 @@ pub struct GdiSharedState {
     pub front_idx: usize,
 }
 
-#[cfg(windows)]
 pub struct GdiCaptureShared {
     pub state: Mutex<GdiSharedState>,
     pub condvar: Condvar,
 }
 
-#[cfg(windows)]
 pub struct GdiCapture {
     pub shared: Arc<GdiCaptureShared>,
     pub worker_thread: Option<std::thread::JoinHandle<()>>,
 }
 
-#[cfg(windows)]
 unsafe impl Send for GdiCapture {}
-#[cfg(windows)]
 unsafe impl Sync for GdiCapture {}
 
-#[cfg(windows)]
 impl GdiCapture {
     pub fn capture_async_trigger(&self) {
         let mut state = self.shared.state.lock().unwrap();
@@ -214,7 +287,6 @@ impl GdiCapture {
     }
 }
 
-#[cfg(windows)]
 impl Drop for GdiCapture {
     fn drop(&mut self) {
         tracing::info!("GdiCapture: cleaning up resources and joining background thread");
@@ -246,7 +318,6 @@ impl Drop for GdiCapture {
     }
 }
 
-#[cfg(windows)]
 pub fn init_gdi(
     state_arc: Arc<RemoteDesktopState>,
     is_window_capture: bool,
@@ -373,7 +444,6 @@ pub fn init_gdi(
     }
 }
 
-#[cfg(windows)]
 fn gdi_worker_thread_loop(shared: Arc<GdiCaptureShared>, state_arc: Arc<RemoteDesktopState>) {
     loop {
         let mut state = shared.state.lock().unwrap();
@@ -430,7 +500,6 @@ fn gdi_worker_thread_loop(shared: Arc<GdiCaptureShared>, state_arc: Arc<RemoteDe
     tracing::info!("GdiCapture background thread ended");
 }
 
-#[cfg(windows)]
 pub fn recreate_gdi_dib(
     hdc_screen: windows::Win32::Graphics::Gdi::HDC,
     hdc_mem: windows::Win32::Graphics::Gdi::HDC,
@@ -488,7 +557,6 @@ pub fn recreate_gdi_dib(
     }
 }
 
-#[cfg(windows)]
 pub fn capture_gdi_frame(
     hwnd: windows::Win32::Foundation::HWND,
     hdc_screen: windows::Win32::Graphics::Gdi::HDC,

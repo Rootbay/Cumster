@@ -1,14 +1,14 @@
+#![cfg(windows)]
+
 use shared::models::remotedesktop::{KeyAction, MouseAction, MouseButton};
 
-#[cfg(windows)]
-pub fn inject_mouse_input(x: f32, y: f32, _button: MouseButton, action: MouseAction, target_hwnd_val: usize, monitor_left: i32, monitor_top: i32, monitor_width: i32, monitor_height: i32) {
+pub fn inject_mouse_input(x: f32, y: f32, button: MouseButton, action: MouseAction, target_hwnd_val: usize, monitor_left: i32, monitor_top: i32, monitor_width: i32, monitor_height: i32) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
+        INPUT, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
         MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
         MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL,
         MOUSEINPUT, SendInput,
     };
-
 
     let mut out_dx = 0;
     let mut out_dy = 0;
@@ -71,7 +71,7 @@ pub fn inject_mouse_input(x: f32, y: f32, _button: MouseButton, action: MouseAct
 
                 let (msg, wparam) = match action {
                     MouseAction::Down => {
-                        match _button {
+                        match button {
                             MouseButton::Left => (WM_LBUTTONDOWN, WPARAM(0x0001)),
                             MouseButton::Right => (WM_RBUTTONDOWN, WPARAM(0x0002)),
                             MouseButton::Middle => (WM_MBUTTONDOWN, WPARAM(0x0010)),
@@ -79,7 +79,7 @@ pub fn inject_mouse_input(x: f32, y: f32, _button: MouseButton, action: MouseAct
                         }
                     }
                     MouseAction::Up => {
-                        match _button {
+                        match button {
                             MouseButton::Left => (WM_LBUTTONUP, WPARAM(0)),
                             MouseButton::Right => (WM_RBUTTONUP, WPARAM(0)),
                             MouseButton::Middle => (WM_MBUTTONUP, WPARAM(0)),
@@ -136,7 +136,7 @@ pub fn inject_mouse_input(x: f32, y: f32, _button: MouseButton, action: MouseAct
 
     match action {
         MouseAction::Down => {
-            flags |= match _button {
+            flags |= match button {
                 MouseButton::Left => MOUSEEVENTF_LEFTDOWN,
                 MouseButton::Right => MOUSEEVENTF_RIGHTDOWN,
                 MouseButton::Middle => MOUSEEVENTF_MIDDLEDOWN,
@@ -144,7 +144,7 @@ pub fn inject_mouse_input(x: f32, y: f32, _button: MouseButton, action: MouseAct
             };
         }
         MouseAction::Up => {
-            flags |= match _button {
+            flags |= match button {
                 MouseButton::Left => MOUSEEVENTF_LEFTUP,
                 MouseButton::Right => MOUSEEVENTF_RIGHTUP,
                 MouseButton::Middle => MOUSEEVENTF_MIDDLEUP,
@@ -167,7 +167,7 @@ pub fn inject_mouse_input(x: f32, y: f32, _button: MouseButton, action: MouseAct
 
     let input = INPUT {
         r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 {
+        Anonymous: windows::Win32::UI::Input::KeyboardAndMouse::INPUT_0 {
             mi: MOUSEINPUT {
                 dx: out_dx,
                 dy: out_dy,
@@ -184,13 +184,11 @@ pub fn inject_mouse_input(x: f32, y: f32, _button: MouseButton, action: MouseAct
     }
 }
 
-#[cfg(windows)]
 pub fn inject_key_input(vk_code: u16, action: KeyAction, target_hwnd_val: usize) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
         KEYEVENTF_SCANCODE, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
     };
-
 
     if target_hwnd_val != 0 {
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -307,135 +305,3 @@ pub fn inject_key_input(vk_code: u16, action: KeyAction, target_hwnd_val: usize)
         SendInput(&[input], std::mem::size_of::<INPUT>() as i32);
     }
 }
-
-#[cfg(target_os = "linux")]
-pub fn inject_mouse_input(x: f32, y: f32, button: MouseButton, action: MouseAction, _target_hwnd_val: usize, _monitor_left: i32, _monitor_top: i32, monitor_width: i32, monitor_height: i32) {
-    let xlib = match x11_dl::xlib::Xlib::open() {
-        Ok(l) => l,
-        Err(_) => return,
-    };
-    let xtest = match x11_dl::xtest::XTest::open() {
-        Ok(t) => t,
-        Err(_) => return,
-    };
-
-    unsafe {
-        let display = (xlib.XOpenDisplay)(std::ptr::null());
-        if display.is_null() {
-            return;
-        }
-
-        let screen = (xlib.XDefaultScreen)(display);
-        
-        let screen_w = if monitor_width > 0 { monitor_width } else { (xlib.XDisplayWidth)(display, screen) as i32 };
-        let screen_h = if monitor_height > 0 { monitor_height } else { (xlib.XDisplayHeight)(display, screen) as i32 };
-
-        if x >= 0.0 && y >= 0.0 {
-            let target_x = (x.clamp(0.0, 1.0) * screen_w as f32) as i32;
-            let target_y = (y.clamp(0.0, 1.0) * screen_h as f32) as i32;
-            (xtest.XTestFakeMotionEvent)(display, -1, target_x, target_y, 0);
-        }
-
-        let button_val = match button {
-            MouseButton::Left => 1,
-            MouseButton::Middle => 2,
-            MouseButton::Right => 3,
-            MouseButton::None => 0,
-        };
-
-        match action {
-            MouseAction::Down => {
-                if button_val > 0 {
-                    (xtest.XTestFakeButtonEvent)(display, button_val, 1, 0);
-                }
-            }
-            MouseAction::Up => {
-                if button_val > 0 {
-                    (xtest.XTestFakeButtonEvent)(display, button_val, 0, 0);
-                }
-            }
-            MouseAction::Scroll { delta } => {
-                let btn = if delta > 0 { 4 } else { 5 };
-                let clicks = (delta.abs() / 120).max(1);
-                for _ in 0..clicks {
-                    (xtest.XTestFakeButtonEvent)(display, btn, 1, 0);
-                    (xtest.XTestFakeButtonEvent)(display, btn, 0, 0);
-                }
-            }
-            MouseAction::RelativeMove { dx, dy } => {
-                (xtest.XTestFakeRelativeMotionEvent)(display, dx, dy, 0);
-            }
-            MouseAction::Move => {}
-        }
-
-        (xlib.XFlush)(display);
-        (xlib.XCloseDisplay)(display);
-    }
-}
-
-#[cfg(target_os = "linux")]
-pub fn inject_key_input(vk_code: u16, action: KeyAction, _target_hwnd_val: usize) {
-    let xlib = match x11_dl::xlib::Xlib::open() {
-        Ok(l) => l,
-        Err(_) => return,
-    };
-    let xtest = match x11_dl::xtest::XTest::open() {
-        Ok(t) => t,
-        Err(_) => return,
-    };
-
-    unsafe {
-        let display = (xlib.XOpenDisplay)(std::ptr::null());
-        if display.is_null() {
-            return;
-        }
-
-        // Map Windows virtual keycodes to X11 keysyms
-        let keysym: u64 = match vk_code {
-            // A-Z
-            0x41..=0x5A => u64::from(vk_code) + 0x20, // Lowercase ASCII
-            // Numbers 0-9
-            0x30..=0x39 => u64::from(vk_code),
-            // Function Keys F1-F12
-            0x70..=0x7B => u64::from(vk_code) - 0x70 + 0xFFBE,
-            // Backspace, Tab, Enter, Escape, Space
-            0x08 => 0xFF08, // XK_BackSpace
-            0x09 => 0xFF09, // XK_Tab
-            0x0D => 0xFF0D, // XK_Return
-            0x1B => 0xFF1B, // XK_Escape
-            0x20 => 0x0020, // XK_space
-            // Navigation
-            0x25 => 0xFF51, // XK_Left
-            0x26 => 0xFF52, // XK_Up
-            0x27 => 0xFF53, // XK_Right
-            0x28 => 0xFF54, // XK_Down
-            0x2E => 0xFFFF, // XK_Delete
-            0x2D => 0xFF63, // XK_Insert
-            0x24 => 0xFF50, // XK_Home
-            0x23 => 0xFF57, // XK_End
-            0x21 => 0xFF55, // XK_Prior (Page Up)
-            0x22 => 0xFF56, // XK_Next (Page Down)
-            // Modifiers
-            0x10 | 0xA0 | 0xA1 => 0xFFE1, // XK_Shift_L
-            0x11 | 0xA2 | 0xA3 => 0xFFE3, // XK_Control_L
-            0x12 | 0xA4 | 0xA5 => 0xFFE9, // XK_Alt_L
-            0x5B => 0xFFEB,               // XK_Super_L (Windows/Meta key)
-            _ => 0,
-        };
-
-        if keysym > 0 {
-            let keycode = (xlib.XKeysymToKeycode)(display, keysym);
-            if keycode > 0 {
-                let is_press = match action {
-                    KeyAction::Down => 1,
-                    KeyAction::Up => 0,
-                };
-                (xtest.XTestFakeKeyEvent)(display, u32::from(keycode), is_press, 0);
-            }
-        }
-
-        (xlib.XFlush)(display);
-        (xlib.XCloseDisplay)(display);
-    }
-}
-

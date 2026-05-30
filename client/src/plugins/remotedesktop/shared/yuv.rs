@@ -347,8 +347,6 @@ impl Yuv420Planes {
                     }
                 } else if pointer_type == 1 {
                     // Type 1: Monochrome cursor
-                    // The pointer_shape contains a 1-bpp AND mask followed by a 1-bpp XOR mask.
-                    // Each row is padded to DWORD boundaries (4 bytes), which is reflected in `pitch` (shape_pitch).
                     let and_y_offset = y as usize * shape_pitch;
                     let xor_y_offset = (y as usize + ch as usize) * shape_pitch;
                     let byte_x = x as usize / 8;
