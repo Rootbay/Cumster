@@ -2,70 +2,15 @@ use anyhow::Result;
 use openh264::encoder::{Encoder, EncoderConfig, RateControlMode, UsageType};
 use std::time::{Duration, Instant};
 use crate::plugins::remotedesktop::Yuv420Planes;
+use nokhwa::Camera;
+use nokhwa::utils::{CameraIndex, RequestedFormat, RequestedFormatType};
+use nokhwa::pixel_format::RgbAFormat;
 
 #[cfg(windows)]
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 
 enum WebcamSource {
-    Physical(escapi::Device),
-    Mock {
-        width: u32,
-        height: u32,
-        frame_idx: u64,
-        buffer: Vec<u8>,
-    },
-}
-
-fn generate_mock_frame(width: u32, height: u32, frame_idx: u64, buffer: &mut [u8]) {
-    let w = width as i32;
-    let h = height as i32;
-    let t = frame_idx as f64 * 0.05;
-    
-    let t_cos = t.cos();
-    let t_sin = t.sin();
-    let t_cos_1_5 = (t * 1.5).cos();
-
-    let ball_r = 45.0;
-    let cx = (w as f64 / 2.0) + (w as f64 / 3.0) * t_cos;
-    let cy = (h as f64 / 2.0) + (h as f64 / 3.0) * t_sin;
-
-    let b_base = t_sin * 40.0;
-    let g_base = t_cos * 40.0;
-    let r_base = t_cos_1_5 * 30.0;
-
-    let w_inv = 1.0 / w as f64;
-    let h_inv = 1.0 / h as f64;
-    let wh_inv = 1.0 / (w + h) as f64;
-
-    for y in 0..h {
-        let y_f = y as f64;
-        let row_offset = (y as usize * w as usize) * 4;
-        let g_val = (((y_f * h_inv) * 220.0 + g_base).clamp(0.0, 255.0)) as u8;
-
-        for x in 0..w {
-            let x_f = x as f64;
-            let pixel_offset = row_offset + (x as usize * 4);
-            
-            let dx = x_f - cx;
-            let dy = y_f - cy;
-            let dist_sq = dx * dx + dy * dy;
-            
-            if dist_sq < ball_r * ball_r {
-                buffer[pixel_offset] = 0;                     // B
-                buffer[pixel_offset + 1] = 180;               // G
-                buffer[pixel_offset + 2] = 255;               // R
-                buffer[pixel_offset + 3] = 255;               // A
-            } else {
-                let b = (((x_f * w_inv) * 220.0 + b_base).clamp(0.0, 255.0)) as u8;
-                let r = ((((x_f + y_f) * wh_inv) * 140.0 + r_base).clamp(0.0, 255.0)) as u8;
-                
-                buffer[pixel_offset] = b;
-                buffer[pixel_offset + 1] = g_val;
-                buffer[pixel_offset + 2] = r;
-                buffer[pixel_offset + 3] = 255;
-            }
-        }
-    }
+    Physical(Camera),
 }
 
 struct FrameMetric {
@@ -96,64 +41,75 @@ pub fn run_benchmark(
 
     // 1. Enumerate Webcam Devices
     println!("\x1b[1;33m[1/4] Detecting Webcam Devices...\x1b[0m");
-    let count = escapi::num_devices();
-    let mut is_mock = false;
+    use nokhwa::query;
+    use nokhwa::utils::ApiBackend;
+
+    let cameras = query(ApiBackend::Auto).unwrap_or_default();
+    let count = cameras.len();
     let mut camera_name = "Virtual Device".to_string();
 
-    let mut camera = if count == 0 {
-        println!("\x1b[1;33m  [!] No physical webcam detected on this system!\x1b[0m");
-        println!("\x1b[1;32m  [!] Seamlessly falling back to High-Fidelity Mock Webcam Mode!\x1b[0m");
-        is_mock = true;
-        WebcamSource::Mock {
-            width,
-            height,
-            frame_idx: 0,
-            buffer: vec![0u8; (width * height * 4) as usize],
+    if count == 0 {
+        #[cfg(windows)]
+        unsafe {
+            let _ = timeEndPeriod(1);
         }
-    } else {
-        println!("  Found {} webcam device(s):", count);
-        for i in 0..count {
-            let name = match escapi::init(i, 640, 480, 1) {
-                Ok(device) => device.name(),
-                Err(_) => format!("Camera {i}"),
-            };
-            println!("    * Device #{}: {}", i, name);
-        }
+        anyhow::bail!("No physical webcam detected on this system! Standalone benchmark requires a hardware camera.");
+    }
 
-        if device_index >= count as u32 {
+    println!("  Found {} webcam device(s):", count);
+    for (i, camera) in cameras.iter().enumerate() {
+        println!("    * Device #{}: {}", i, camera.human_name());
+    }
+
+    if device_index >= count as u32 {
+        #[cfg(windows)]
+        unsafe {
+            let _ = timeEndPeriod(1);
+        }
+        anyhow::bail!(
+            "Selected device index #{} is out of bounds (max available index is {}).",
+            device_index,
+            count - 1
+        );
+    }
+
+    // 2. Initialize Webcam Device
+    println!("\x1b[1;33m[2/4] Initializing Selected Webcam Device...\x1b[0m");
+    println!("  -> Device: #{}, Format: {}x{} @ {} FPS", device_index, width, height, target_fps);
+    
+    let index = CameraIndex::Index(device_index);
+    let format = RequestedFormat::new::<RgbAFormat>(
+        RequestedFormatType::Exact(nokhwa::utils::CameraFormat::new(
+            nokhwa::utils::Resolution::new(width, height),
+            nokhwa::utils::FrameFormat::MJPEG,
+            target_fps,
+        ))
+    );
+
+    let mut camera = match Camera::new(index, format) {
+        Ok(cam) => {
+            camera_name = cam.info().human_name().to_string();
+            println!("  -> \x1b[1;32mWebcam initialized successfully\x1b[0m: {}", camera_name);
+            cam
+        }
+        Err(e) => {
             #[cfg(windows)]
             unsafe {
                 let _ = timeEndPeriod(1);
             }
-            anyhow::bail!(
-                "Selected device index #{} is out of bounds (max available index is {}).",
-                device_index,
-                count - 1
-            );
-        }
-
-        // 2. Initialize Webcam Device
-        println!("\x1b[1;33m[2/4] Initializing Selected Webcam Device...\x1b[0m");
-        println!("  -> Device: #{}, Format: {}x{} @ {} FPS", device_index, width, height, target_fps);
-        
-        match escapi::init(device_index as usize, width, height, u64::from(target_fps.max(1))) {
-            Ok(cam) => {
-                camera_name = cam.name();
-                println!("  -> \x1b[1;32mWebcam initialized successfully\x1b[0m: {}", camera_name);
-                WebcamSource::Physical(cam)
-            }
-            Err(e) => {
-                println!("\x1b[1;33m  -> Failed to initialize camera: {}. Falling back to Mock Webcam Mode.\x1b[0m", e);
-                is_mock = true;
-                WebcamSource::Mock {
-                    width,
-                    height,
-                    frame_idx: 0,
-                    buffer: vec![0u8; (width * height * 4) as usize],
-                }
-            }
+            anyhow::bail!("Failed to initialize camera format: {}.", e);
         }
     };
+
+    if let Err(e) = camera.open_stream() {
+        #[cfg(windows)]
+        unsafe {
+            let _ = timeEndPeriod(1);
+        }
+        anyhow::bail!("Failed to open camera stream: {}.", e);
+    }
+
+    let mut source = WebcamSource::Physical(camera);
 
     // 3. Setup H.264 Encoder
     println!("\x1b[1;33m[3/4] Configuring H.264 Encoder...\x1b[0m");
@@ -199,25 +155,40 @@ pub fn run_benchmark(
 
         // Capture phase
         let cap_start = Instant::now();
-        let pixels = match &mut camera {
-            WebcamSource::Physical(cam) => match cam.capture() {
-                Ok(p) => p,
-                Err(e) => {
-                    eprintln!("\nWebcam capture failed: {}", e);
-                    break;
-                }
-            },
-            WebcamSource::Mock { width, height, frame_idx, buffer } => {
-                generate_mock_frame(*width, *height, *frame_idx, buffer);
-                *frame_idx += 1;
-                buffer
+        let frame_res = match &mut source {
+            WebcamSource::Physical(cam) => cam.frame(),
+        };
+
+        let frame = match frame_res {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("\nWebcam capture failed: {}", e);
+                break;
             }
         };
+
+        let decoded = match frame.decode_image::<RgbAFormat>() {
+            Ok(img) => img,
+            Err(e) => {
+                eprintln!("\nFailed to decode camera frame: {}", e);
+                break;
+            }
+        };
+
+        let mut pixels = decoded.into_raw();
+
+        // Swap R and B channels in-place to convert RGBA to BGRA
+        for pixel in pixels.chunks_exact_mut(4) {
+            let r = pixel[0];
+            pixel[0] = pixel[2]; // B
+            pixel[2] = r;        // R
+        }
+
         let capture_elapsed = cap_start.elapsed();
 
         // YUV conversion phase
         let yuv_start = Instant::now();
-        yuv_planes.from_bgra(pixels);
+        yuv_planes.from_bgra(&pixels);
         let yuv_elapsed = yuv_start.elapsed();
 
         // Encode phase
@@ -293,7 +264,6 @@ pub fn run_benchmark(
         width as i32,
         height as i32,
         &camera_name,
-        is_mock,
     );
 
     Ok(())
@@ -305,7 +275,6 @@ fn print_summary_report(
     w: i32,
     h: i32,
     device_name: &str,
-    is_mock: bool,
 ) {
     if metrics.is_empty() {
         println!("\x1b[1;31mNo frames were successfully captured/encoded during the benchmark.\x1b[0m");
@@ -361,15 +330,15 @@ fn print_summary_report(
 
     let to_ms = |us: u128| us as f64 / 1000.0;
 
-    let raw_frame_size = (w * h * 4) as f64; // Raw BGRA 32bpp from escapi
+    let raw_frame_size = (w * h * 4) as f64; // Raw BGRA 32bpp from camera
     let raw_total_mb = (raw_frame_size * total_frames as f64) / (1024.0 * 1024.0);
     let compression_ratio = raw_total_mb / total_size_mb;
 
     println!("\x1b[1;36m============================================================\x1b[0m");
     println!("\x1b[1;35m             CUMSTER WEBCAM PERFORMANCE BENCHMARK REPORT    \x1b[0m");
     println!("\x1b[1;36m============================================================\x1b[0m");
-    println!("[Backend]    {}", if is_mock { "Mock Webcam Emulation (Dynamic Procedural Feed)" } else { "escapi (Windows DirectShow / Media Foundation)" });
-    println!("[Device]     {}", if is_mock { "Virtual Device" } else { device_name });
+    println!("[Backend]    nokhwa (Native OS Driver Capture Framework)");
+    println!("[Device]     {}", device_name);
     println!("[Resolution] {}x{}", w, h);
     println!("[Execution]  Time elapsed: {:.2}s", elapsed.as_secs_f64());
     println!();

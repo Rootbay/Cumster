@@ -8,58 +8,9 @@ use shared::protocol::response::{ClientResponse, ResponseStatus};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc;
-
-fn generate_mock_frame(width: u32, height: u32, frame_idx: u64, buffer: &mut [u8]) {
-    let w = width as i32;
-    let h = height as i32;
-    let t = frame_idx as f64 * 0.05;
-    
-    let t_cos = t.cos();
-    let t_sin = t.sin();
-    let t_cos_1_5 = (t * 1.5).cos();
-
-    let ball_r = 45.0;
-    let cx = (w as f64 / 2.0) + (w as f64 / 3.0) * t_cos;
-    let cy = (h as f64 / 2.0) + (h as f64 / 3.0) * t_sin;
-
-    let b_base = t_sin * 40.0;
-    let g_base = t_cos * 40.0;
-    let r_base = t_cos_1_5 * 30.0;
-
-    let w_inv = 1.0 / w as f64;
-    let h_inv = 1.0 / h as f64;
-    let wh_inv = 1.0 / (w + h) as f64;
-
-    for y in 0..h {
-        let y_f = y as f64;
-        let row_offset = (y as usize * w as usize) * 4;
-        let g_val = (((y_f * h_inv) * 220.0 + g_base).clamp(0.0, 255.0)) as u8;
-
-        for x in 0..w {
-            let x_f = x as f64;
-            let pixel_offset = row_offset + (x as usize * 4);
-            
-            let dx = x_f - cx;
-            let dy = y_f - cy;
-            let dist_sq = dx * dx + dy * dy;
-            
-            if dist_sq < ball_r * ball_r {
-                buffer[pixel_offset] = 0;                     // B
-                buffer[pixel_offset + 1] = 180;               // G
-                buffer[pixel_offset + 2] = 255;               // R
-                buffer[pixel_offset + 3] = 255;               // A
-            } else {
-                let b = (((x_f * w_inv) * 220.0 + b_base).clamp(0.0, 255.0)) as u8;
-                let r = ((((x_f + y_f) * wh_inv) * 140.0 + r_base).clamp(0.0, 255.0)) as u8;
-                
-                buffer[pixel_offset] = b;
-                buffer[pixel_offset + 1] = g_val;
-                buffer[pixel_offset + 2] = r;
-                buffer[pixel_offset + 3] = 255;
-            }
-        }
-    }
-}
+use nokhwa::Camera;
+use nokhwa::utils::{CameraIndex, RequestedFormat, RequestedFormatType};
+use nokhwa::pixel_format::RgbAFormat;
 
 #[cfg(windows)]
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
@@ -107,24 +58,18 @@ impl WebcamPlugin {
     }
 
     fn get_devices(&self) -> Result<Vec<u8>> {
-        let count = escapi::num_devices();
+        use nokhwa::query;
+        use nokhwa::utils::ApiBackend;
+
+        let cameras = query(ApiBackend::Auto).unwrap_or_default();
         let mut devices = Vec::new();
-        for i in 0..count {
-            let name = match escapi::init(i, 640, 480, 1) {
-                Ok(device) => device.name(),
-                Err(_) => format!("Camera {i}"),
-            };
+        for (i, camera) in cameras.into_iter().enumerate() {
             devices.push(WebcamDevice {
                 index: i as u32,
-                name,
+                name: camera.human_name(),
             });
         }
-        if devices.is_empty() {
-            devices.push(WebcamDevice {
-                index: 999,
-                name: "Virtual Mock Camera (Fallback)".to_string(),
-            });
-        }
+
         let resp = WebcamResponse::Devices { devices };
         Ok(bincode::serialize(&resp)?)
     }
@@ -148,22 +93,42 @@ impl WebcamPlugin {
             let width: u32 = 640;
             let height: u32 = 480;
 
-            let mut is_mock = device_index == 999;
-            let mut mock_buffer = vec![0u8; (width * height * 4) as usize];
-            let mut mock_frame_idx = 0u64;
+            let camera_res = (|| -> Result<Camera> {
+                let index = CameraIndex::Index(device_index);
+                let format = RequestedFormat::new::<RgbAFormat>(
+                    RequestedFormatType::Exact(nokhwa::utils::CameraFormat::new(
+                        nokhwa::utils::Resolution::new(width, height),
+                        nokhwa::utils::FrameFormat::MJPEG,
+                        fps,
+                    ))
+                );
+                Ok(Camera::new(index, format)?)
+            })();
 
-            let camera = if is_mock {
-                None
-            } else {
-                match escapi::init(device_index as usize, width, height, u64::from(fps.max(1))) {
-                    Ok(cam) => Some(cam),
-                    Err(e) => {
-                        tracing::warn!("Failed to open physical webcam: {}. Falling back to virtual camera.", e);
-                        is_mock = true;
-                        None
+            let mut camera = match camera_res {
+                Ok(cam) => cam,
+                Err(_) => {
+                    // Fallback to highest frame rate/any standard format supported by hardware
+                    let index = CameraIndex::Index(device_index);
+                    let format = RequestedFormat::new::<RgbAFormat>(RequestedFormatType::AbsoluteHighestFrameRate);
+                    match Camera::new(index, format) {
+                        Ok(cam) => cam,
+                        Err(e) => {
+                            tracing::error!("Failed to open camera: {}", e);
+                            capturing.store(false, Ordering::Release);
+                            streaming_flag.webcam.store(false, Ordering::Release);
+                            return;
+                        }
                     }
                 }
             };
+
+            if let Err(e) = camera.open_stream() {
+                tracing::error!("Failed to open camera stream: {}", e);
+                capturing.store(false, Ordering::Release);
+                streaming_flag.webcam.store(false, Ordering::Release);
+                return;
+            }
 
             // Setup H.264 Encoder
             let bitrate = (width * height) as f32 * 3.8 * 0.5; // Moderate bitrate for camera
@@ -195,22 +160,33 @@ impl WebcamPlugin {
             while capturing.load(Ordering::Acquire) {
                 let start_time = std::time::Instant::now();
 
-                let pixels = if is_mock {
-                    generate_mock_frame(width, height, mock_frame_idx, &mut mock_buffer);
-                    mock_frame_idx += 1;
-                    &mock_buffer
-                } else {
-                    match camera.as_ref().unwrap().capture() {
-                        Ok(p) => p,
-                        Err(e) => {
-                            tracing::error!("Webcam capture failed: {}", e);
-                            break;
-                        }
+                let frame = match camera.frame() {
+                    Ok(f) => f,
+                    Err(e) => {
+                        tracing::error!("Failed to capture camera frame: {}", e);
+                        break;
                     }
                 };
 
+                let decoded = match frame.decode_image::<RgbAFormat>() {
+                    Ok(img) => img,
+                    Err(e) => {
+                        tracing::error!("Failed to decode camera frame: {}", e);
+                        break;
+                    }
+                };
+
+                let mut pixels = decoded.into_raw();
+
+                // Swap R and B channels in-place to convert RGBA to BGRA
+                for pixel in pixels.chunks_exact_mut(4) {
+                    let r = pixel[0];
+                    pixel[0] = pixel[2]; // B
+                    pixel[2] = r;        // R
+                }
+
                 // Convert BGRA to YUV420p directly using the optimized function
-                yuv_planes.from_bgra(pixels);
+                yuv_planes.from_bgra(&pixels);
 
                 let is_keyframe =
                     frame_count == 0 || frame_count.is_multiple_of(u64::from(fps) * 2);

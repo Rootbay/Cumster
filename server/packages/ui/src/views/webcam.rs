@@ -4,6 +4,7 @@ use crate::tab_state::TabState;
 use dioxus::prelude::*;
 use lucide_dioxus::{Camera, Square, Video};
 use shared::models::webcam::*;
+use shared::models::client::ClientInfo;
 
 #[component]
 pub fn Webcam(
@@ -28,6 +29,9 @@ pub fn Webcam(
     let mut selected_device = use_signal(|| 0u32);
     let mut target_fps = use_signal(|| 15u32);
     let canvas_initialized = use_signal(|| false);
+
+    let mut show_macos_warning = use_signal(|| false);
+    let mut start_flow_triggered = use_signal(|| false);
 
     let view_modal_title_future = view_modal_title.clone();
     use_future(move || {
@@ -103,9 +107,40 @@ pub fn Webcam(
         });
     });
 
-    // Fetch devices on mount
+    // OS Check on mount
+    let hwid_os_check = hwid.clone();
+    use_effect(move || {
+        let hwid = hwid_os_check.clone();
+        spawn(async move {
+            let api_url = AuthState::api_url();
+            if let Some(client) = auth.api_client() {
+                let mut is_macos = false;
+                if let Ok(resp) = client.get(format!("{}/api/clients", api_url)).send().await {
+                    if let Ok(list) = resp.json::<Vec<ClientInfo>>().await {
+                        if let Some(c) = list.into_iter().find(|c| c.hwid == hwid) {
+                            let os = c.os_version.to_lowercase();
+                            if os.contains("mac") || os.contains("darwin") || os.contains("os x") {
+                                is_macos = true;
+                            }
+                        }
+                    }
+                }
+
+                if is_macos {
+                    show_macos_warning.set(true);
+                } else {
+                    start_flow_triggered.set(true);
+                }
+            }
+        });
+    });
+
+    // Fetch devices once flow is triggered
     let hwid_enum = hwid.clone();
     use_effect(move || {
+        if !start_flow_triggered() {
+            return;
+        }
         let hwid = hwid_enum.clone();
         spawn(async move {
             let api_url = AuthState::api_url();
@@ -306,6 +341,60 @@ pub fn Webcam(
                                 class: "text-[10px] text-[var(--text-secondary)] opacity-60",
                                 "Click Start to begin streaming"
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        if show_macos_warning() {
+            div {
+                style: "position: fixed; inset: 0; background: rgba(2, 6, 23, 0.85); backdrop-filter: blur(12px); z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 2rem; box-sizing: border-box;",
+                div {
+                    class: "glass",
+                    style: "width: 480px; max-width: 95%; background: rgba(15, 23, 42, 0.95); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 16px; padding: 2rem; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column; gap: 1.5rem; text-align: center;",
+                    
+                    // Alert Icon & Header
+                    div { style: "display: flex; flex-direction: column; align-items: center; gap: 0.75rem;",
+                        div {
+                            style: "width: 56px; height: 56px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #ef4444; font-size: 1.75rem; font-weight: bold; margin-bottom: 0.5rem;",
+                            "!"
+                        }
+                        h3 { style: "margin: 0; font-size: 1.3rem; font-weight: 700; color: #f8fafc; font-family: 'Inter', sans-serif; letter-spacing: -0.02em;",
+                            "macOS Webcam Access Warning"
+                        }
+                    }
+
+                    // Message Content
+                    div { style: "display: flex; flex-direction: column; gap: 1rem; color: #94a3b8; font-size: 0.95rem; line-height: 1.6; text-align: left; background: rgba(0,0,0,0.2); padding: 1.25rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.03);",
+                        p { style: "margin: 0; color: #cbd5e1; font-weight: 500;",
+                            "The target client is running macOS, which requires explicit user consent for webcam capture."
+                        }
+                        p { style: "margin: 0; font-size: 0.9rem;",
+                            "Opening the webcam session will trigger a system-level permission popup on the macOS user's screen."
+                        }
+                        p { style: "margin: 0; font-size: 0.85rem; color: #fca5a5; font-style: italic;",
+                            "If the target user has not already granted camera permission, they will have to allow it in System Settings to establish the stream."
+                        }
+                    }
+
+                    // Actions
+                    div { style: "display: flex; justify-content: stretch; gap: 12px; margin-top: 0.5rem; width: 100%;",
+                        button {
+                            style: "flex: 1; padding: 0.75rem 1.25rem; border-radius: 8px; background: rgba(255,255,255,0.04); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.08); cursor: pointer; transition: all 0.2s; font-weight: 600; font-size: 0.95rem; hover:background: rgba(255,255,255,0.08); hover:border-color: rgba(255,255,255,0.15);",
+                            onclick: move |_| {
+                                show_macos_warning.set(false);
+                                error_msg.set(Some("Webcam capture cancelled by user.".to_string()));
+                            },
+                            "Deny / Cancel"
+                        }
+                        button {
+                            style: "flex: 1; padding: 0.75rem 1.25rem; border-radius: 8px; background: #ef4444; color: white; border: none; cursor: pointer; transition: all 0.2s; font-weight: 600; font-size: 0.95rem; box-shadow: 0 4px 12px rgba(239, 68, 68, 0.2); hover:background: #dc2626; hover:box-shadow: 0 6px 16px rgba(239, 68, 68, 0.35);",
+                            onclick: move |_| {
+                                show_macos_warning.set(false);
+                                start_flow_triggered.set(true);
+                            },
+                            "Confirm & Open"
                         }
                     }
                 }
