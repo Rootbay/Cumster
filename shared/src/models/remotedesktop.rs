@@ -1,5 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum CaptureBackendPreference {
+    Auto,
+    Dxgi,
+    Gdi,
+}
+
 // ─── Actions (Server → Client) ───
 
 /// Actions sent from the server/UI to the client to control remote desktop.
@@ -17,6 +24,8 @@ pub enum RemoteDesktopAction {
         height: u16,
         /// Index of the monitor to capture
         monitor_index: u8,
+        /// Preferred screen capture backend
+        preferred_backend: CaptureBackendPreference,
     },
     /// Stop capturing.
     StopCapture,

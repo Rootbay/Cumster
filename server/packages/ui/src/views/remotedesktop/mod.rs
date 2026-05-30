@@ -27,6 +27,8 @@ pub fn RemoteDesktop(
     let mut monitors = use_signal(Vec::<MonitorInfo>::new);
     let mouse_input_enabled = use_signal(|| false);
     let keyboard_input_enabled = use_signal(|| false);
+    let active_backend = use_signal(|| "Auto".to_string());
+    let preferred_backend = use_signal(|| CaptureBackendPreference::Auto);
 
     // Fetch monitors
     let hwid_enum = hwid.clone();
@@ -55,6 +57,7 @@ pub fn RemoteDesktop(
                     width: 0, // Match the dropdown behavior
                     height: 0, // Match the dropdown behavior
                     monitor_index: 0,
+                    preferred_backend: CaptureBackendPreference::Auto,
                 };
                 if let Ok(resp) = client.post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid)).json(&start_action).send().await {
                     if resp.status().is_success() {
@@ -151,6 +154,8 @@ pub fn RemoteDesktop(
                 monitors,
                 mouse_input_enabled,
                 keyboard_input_enabled,
+                preferred_backend,
+                active_backend,
             }
 
             if let Some(err) = error_msg() {
@@ -169,6 +174,7 @@ pub fn RemoteDesktop(
                 fps_display,
                 mouse_input_enabled,
                 keyboard_input_enabled,
+                active_backend,
             }
 
             // Status bar
@@ -177,6 +183,17 @@ pub fn RemoteDesktop(
                 div { class: "flex items-center gap-3",
                     span { class: "font-mono text-[10px]", style: "color: var(--status-online);",
                         if is_connected() { "● Connected" } else { "○ Disconnected" }
+                    }
+                    if is_connected() {
+                        span {
+                            class: "font-mono text-[9px] px-1 rounded font-bold uppercase",
+                            style: if active_backend() == "DXGI" {
+                                "background: rgba(34, 197, 94, 0.1); color: #22c55e; border: 1px solid rgba(34, 197, 94, 0.2);"
+                            } else {
+                                "background: rgba(249, 115, 22, 0.1); color: #f97316; border: 1px solid rgba(249, 115, 22, 0.2);"
+                            },
+                            "{active_backend}"
+                        }
                     }
                     span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
                         "{fps_display} fps"

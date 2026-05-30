@@ -418,15 +418,18 @@ pub fn VideoCanvas(
                             try {{
                                 if (event.data instanceof ArrayBuffer) {{
                                     const view = new DataView(event.data);
-                                    const type = view.getUint8(0);
+                                    const raw_type = view.getUint8(0);
+                                    const type = raw_type & 1;
                                     if (type === 1 || type === 0) {{
                                         const isKeyframe = type === 1;
+                                        const isGdi = (raw_type & 2) !== 0;
+                                        window['__'+ns+'ActiveBackend'] = isGdi ? 'GDI' : 'DXGI';
                                         const timestamp_ms = Number(view.getBigUint64(1, true)); // little endian
                                         const nalData = new Uint8Array(event.data, 9);
                                         if (window['__'+ns+'FeedFrameBinary']) {{
                                             window['__'+ns+'FeedFrameBinary'](nalData, isKeyframe, timestamp_ms);
                                         }}
-                                    }} else if (type === 2) {{
+                                    }} else if (raw_type === 2) {{
                                         const skipped = view.getUint32(1, true);
                                         console.warn('['+ns+'] WS lagged, skipped ' + skipped + ' frames');
                                         window['__'+ns+'LagCount'] += skipped;

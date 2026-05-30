@@ -72,7 +72,8 @@ pub fn handle_incoming_stream(
                 if response.origin_plugin_id == 4 {
                     if let Some(ref payload) = response.data {
                         if payload.len() >= 22 && payload[0] == 1 {
-                            let is_keyframe = payload[1] == 1;
+                            let is_gdi = (payload[1] & 2) != 0;
+                            let is_keyframe = (payload[1] & 1) == 1;
                             let timestamp_ms = u64::from_le_bytes(payload[2..10].try_into().unwrap());
                             let sequence = u64::from_le_bytes(payload[10..18].try_into().unwrap());
                             let width = u16::from_le_bytes(payload[18..20].try_into().unwrap());
@@ -83,7 +84,8 @@ pub fn handle_incoming_stream(
                                 let subscribers = tx.receiver_count();
                                 
                                 let mut wire_data = bytes::BytesMut::with_capacity(1 + 8 + nal_data.len());
-                                wire_data.extend_from_slice(&[u8::from(is_keyframe)]);
+                                let wire_type = u8::from(is_keyframe) | (if is_gdi { 2 } else { 0 });
+                                wire_data.extend_from_slice(&[wire_type]);
                                 wire_data.extend_from_slice(&timestamp_ms.to_le_bytes());
                                 wire_data.extend_from_slice(nal_data);
 

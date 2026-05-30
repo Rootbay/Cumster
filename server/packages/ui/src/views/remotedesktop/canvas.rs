@@ -13,6 +13,7 @@ pub fn RemoteDesktopCanvas(
     mut fps_display: Signal<u32>,
     mouse_input_enabled: Signal<bool>,
     keyboard_input_enabled: Signal<bool>,
+    mut active_backend: Signal<String>,
 ) -> Element {
     let auth = use_context::<AuthState>();
 
@@ -35,6 +36,7 @@ pub fn RemoteDesktopCanvas(
                 let diag_js = r#"return JSON.stringify({
                     fc: window.__rdFrameCount || 0,
                     mc: window.__rdWS_MsgCount || 0,
+                    backend: window.__rdActiveBackend || 'Auto',
                     st: window.__rdDecoder ? window.__rdDecoder.state : 'null',
                     err: window.__rdError || '',
                     fps: window.__rdGetFps ? window.__rdGetFps() : 0,
@@ -56,9 +58,11 @@ pub fn RemoteDesktopCanvas(
                             let st = parsed.get("st").and_then(|v| v.as_str()).unwrap_or("null");
                             let err = parsed.get("err").and_then(|v| v.as_str()).unwrap_or("");
                             let fps = parsed.get("fps").and_then(|v| v.as_u64()).unwrap_or(0);
+                            let backend_str = parsed.get("backend").and_then(|v| v.as_str()).unwrap_or("Auto");
 
                             frame_count.set(fc);
                             fps_display.set(fps as u32);
+                            active_backend.set(backend_str.to_string());
 
                             let err_text = if !err.is_empty() {
                                 format!(" | Err: {}", err)
