@@ -131,7 +131,9 @@ fn get_active_window_info() -> Option<String> {
         let mut title_str = String::new();
         if success.0 != 0 && result > 0 {
             let len = result.min(title.len() - 1);
-            title_str = String::from_utf16_lossy(&title[..len]);
+            let raw_title = String::from_utf16_lossy(&title[..len]);
+            // Strip leading asterisk and spaces to avoid new sections when a document is marked as modified
+            title_str = raw_title.trim_start_matches(|c| c == '*' || c == ' ').to_string();
         }
 
         let mut process_id = 0;
@@ -551,9 +553,27 @@ impl KeyloggerPlugin {
                     // Update cache if window changed, or tab/enter pressed, or 1.5 seconds have passed (debounce)
                     if force_update || cache.hwnd != hwnd_val || cache.last_update.elapsed().as_millis() > 1500 {
                         if let Some(new_info) = get_active_window_info() {
+                            let is_unknown = new_info.starts_with("Unknown Window");
+                            let same_hwnd = cache.hwnd == hwnd_val;
+
                             if new_info != cache.title {
-                                cache.title = new_info.clone();
-                                new_window_to_send = Some(new_info);
+                                let mut ignore = false;
+                                if same_hwnd {
+                                    // Prevent empty/Unknown title from replacing a valid title for the same window
+                                    if is_unknown && !cache.title.starts_with("Unknown Window") {
+                                        ignore = true;
+                                    } 
+                                    // Windows 11 Notepad changes its window title dynamically to match the file's contents.
+                                    // This causes massive keylogger spam. We ignore all title changes for Notepad on the same HWND.
+                                    else if new_info.contains("(Notepad.exe)") && cache.title.contains("(Notepad.exe)") {
+                                        ignore = true;
+                                    }
+                                }
+
+                                if !ignore {
+                                    cache.title = new_info.clone();
+                                    new_window_to_send = Some(new_info);
+                                }
                             }
                             cache.hwnd = hwnd_val;
                             cache.last_update = std::time::Instant::now();
