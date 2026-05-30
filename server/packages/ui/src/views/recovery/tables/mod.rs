@@ -1,0 +1,19 @@
+pub mod logins;
+pub mod cookies;
+pub mod cards;
+pub mod autofill;
+pub mod history;
+pub mod bookmarks;
+pub mod downloads;
+pub mod extensions;
+pub mod localstorage;
+
+pub use logins::LoginsTable;
+pub use cookies::CookiesTable;
+pub use cards::CardsTable;
+pub use autofill::AutofillTable;
+pub use history::HistoryTable;
+pub use bookmarks::BookmarksTable;
+pub use downloads::DownloadsTable;
+pub use extensions::ExtensionsTable;
+pub use localstorage::LocalStorageTable;
