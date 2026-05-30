@@ -15,7 +15,7 @@ pub mod bench;
 #[cfg(windows)]
 pub mod mf_encoder;
 
-use capture::capture_loop;
+use capture::{capture_loop, CaptureSource};
 
 // Re-export input functions if needed
 #[cfg(windows)]
@@ -123,11 +123,9 @@ impl Plugin for RemoteDesktopPlugin {
                     if let Err(e) = capture_loop(
                         state,
                         tx,
-                        monitor_index,
+                        CaptureSource::Monitor(monitor_index),
                         u32::from(width),
                         u32::from(height),
-                        None,
-                        None,
                     ) {
                         tracing::error!("Capture loop error: {}", e);
                     }
@@ -171,17 +169,29 @@ impl Plugin for RemoteDesktopPlugin {
                 let streaming_flag = self.streaming_active.clone();
 
                 std::thread::spawn(move || {
+                    let avnc_session = match crate::plugins::avnc::AvncSession::establish(&app_path, &window_title) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            tracing::error!("Failed to establish aVNC session: {}", e);
+                            streaming_flag.desktop.store(false, Ordering::Release);
+                            return;
+                        }
+                    };
+
+                    let hwnd_raw = avnc_session.hwnd_raw();
+                    state.target_hwnd.store(hwnd_raw, Ordering::Release);
+
                     if let Err(e) = capture_loop(
                         state,
                         tx,
-                        0,
+                        CaptureSource::Window(hwnd_raw),
                         u32::from(width),
                         u32::from(height),
-                        Some(app_path),
-                        Some(window_title),
                     ) {
                         tracing::error!("aVNC capture loop error: {}", e);
                     }
+                    
+                    // avnc_session dropped here, running automatic cleanup
                     streaming_flag.desktop.store(false, Ordering::Release);
                 });
 

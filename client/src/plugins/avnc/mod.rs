@@ -2,9 +2,11 @@ pub mod paths;
 pub mod syscalls;
 pub mod desktop;
 pub mod window;
+pub mod session;
 
 pub use desktop::VirtualDesktop;
 pub use window::find_avnc_window;
+pub use session::AvncSession;
 
 use anyhow::Result;
 
