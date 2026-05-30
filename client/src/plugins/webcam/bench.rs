@@ -46,7 +46,7 @@ pub fn run_benchmark(
 
     let cameras = query(ApiBackend::Auto).unwrap_or_default();
     let count = cameras.len();
-    let mut camera_name = "Virtual Device".to_string();
+    let camera_name;
 
     if count == 0 {
         #[cfg(windows)]
@@ -88,8 +88,9 @@ pub fn run_benchmark(
 
     let mut camera = match Camera::new(index, format) {
         Ok(cam) => {
-            camera_name = cam.info().human_name().to_string();
-            println!("  -> \x1b[1;32mWebcam initialized successfully\x1b[0m: {}", camera_name);
+            let name = cam.info().human_name().to_string();
+            println!("  -> \x1b[1;32mWebcam initialized successfully\x1b[0m: {}", name);
+            camera_name = name;
             cam
         }
         Err(e) => {
