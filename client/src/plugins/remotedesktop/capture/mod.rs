@@ -1,6 +1,8 @@
 pub mod scale;
 pub mod utils;
 pub mod backend;
+pub mod encoder;
+pub mod gdi;
 
 use scale::nearest_neighbor_scale;
 use backend::CaptureBackend;
@@ -15,15 +17,10 @@ use tokio::sync::mpsc;
 
 #[cfg(windows)]
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
-#[cfg(windows)]
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorInfo, DrawIconEx, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, GetDesktopWindow,
-};
+
 use super::RemoteDesktopState;
 use super::yuv::Yuv420Planes;
-
-#[cfg(windows)]
-use super::mf_encoder::MfEncoder;
+use encoder::UniversalEncoder;
 
 #[derive(Debug, Clone, Copy)]
 pub enum CaptureSource {
@@ -37,6 +34,7 @@ pub fn capture_loop(
     source: CaptureSource,
     action_width: u32,
     action_height: u32,
+    preferred_backend: shared::models::remotedesktop::CaptureBackendPreference,
 ) -> Result<()> {
     #[cfg(windows)]
     unsafe {
@@ -142,21 +140,20 @@ pub fn capture_loop(
     screen_w &= !1;
     screen_h &= !1;
 
-    #[cfg(windows)]
     let mut capture_backend = {
-        use windows::Win32::Graphics::Gdi::{
-            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
-            DIB_RGB_COLORS, DeleteDC, GetDC, RGBQUAD, SelectObject,
-        };
-
-        let force_gdi = is_window_capture;
+        let force_gdi = is_window_capture || preferred_backend == shared::models::remotedesktop::CaptureBackendPreference::Gdi;
+        let force_dxgi_only = preferred_backend == shared::models::remotedesktop::CaptureBackendPreference::Dxgi;
         let dxgi_opt = if force_gdi {
             None
         } else {
             match crate::plugins::dxgi_capture::DxgiCapture::try_new(selected_idx, screen_w as u32, screen_h as u32) {
                 Ok(dxgi) => Some(dxgi),
                 Err(e) => {
-                    tracing::warn!("DXGI unavailable ({}), falling back to GDI capture", e);
+                    if force_dxgi_only {
+                        tracing::error!("DXGI forced but failed to initialize: {}", e);
+                    } else {
+                        tracing::warn!("DXGI unavailable ({}), falling back to GDI capture", e);
+                    }
                     None
                 }
             }
@@ -184,13 +181,16 @@ pub fn capture_loop(
             let mut local_physical_h = physical_h;
 
             if is_window_capture {
-                let hwnd = target_window.ok_or_else(|| anyhow::anyhow!("Target HWND not specified"))?;
-                let mut rect = windows::Win32::Foundation::RECT::default();
-                unsafe {
-                    let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rect);
+                #[cfg(windows)]
+                {
+                    let hwnd = target_window.ok_or_else(|| anyhow::anyhow!("Target HWND not specified"))?;
+                    let mut rect = windows::Win32::Foundation::RECT::default();
+                    unsafe {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rect);
+                    }
+                    local_physical_w = ((rect.right - rect.left) as u32) & !1;
+                    local_physical_h = ((rect.bottom - rect.top) as u32) & !1;
                 }
-                local_physical_w = ((rect.right - rect.left) as u32) & !1;
-                local_physical_h = ((rect.bottom - rect.top) as u32) & !1;
             } else {
                 let rects = get_gdi_monitor_rects();
                 if let Some(&rect) = rects.get(selected_idx as usize) {
@@ -210,64 +210,21 @@ pub fn capture_loop(
             physical_w = local_physical_w;
             physical_h = local_physical_h;
 
-            unsafe {
-                let target_hwnd_capture = if is_window_capture { target_window.ok_or_else(|| anyhow::anyhow!("Target HWND not specified"))? } else { GetDesktopWindow() };
-                let hdc_screen = if is_window_capture {
-                    windows::Win32::Graphics::Gdi::GetWindowDC(target_hwnd_capture)
-                } else {
-                    GetDC(target_hwnd_capture)
-                };
-                if hdc_screen.is_invalid() {
-                    anyhow::bail!("GetDC/GetWindowDC failed");
-                }
-                let hdc_mem = CreateCompatibleDC(hdc_screen);
-                if hdc_mem.is_invalid() {
-                    windows::Win32::Graphics::Gdi::ReleaseDC(target_hwnd_capture, hdc_screen);
-                    anyhow::bail!("CreateCompatibleDC failed");
-                }
-                let bmi = BITMAPINFO {
-                    bmiHeader: BITMAPINFOHEADER {
-                        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                        biWidth: physical_w as i32,
-                        biHeight: -(physical_h as i32),
-                        biPlanes: 1,
-                        biBitCount: 32,
-                        biCompression: BI_RGB.0,
-                        biSizeImage: 0,
-                        biXPelsPerMeter: 0,
-                        biYPelsPerMeter: 0,
-                        biClrUsed: 0,
-                        biClrImportant: 0,
-                    },
-                    bmiColors: [RGBQUAD::default()],
-                };
-                let mut pixel_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-                let hbm = match CreateDIBSection(
-                    hdc_screen,
-                    &bmi,
-                    DIB_RGB_COLORS,
-                    &mut pixel_ptr,
-                    windows::Win32::Foundation::HANDLE::default(),
-                    0,
-                ) {
-                    Ok(h) if !h.is_invalid() && !pixel_ptr.is_null() => h,
-                    _ => {
-                        let _ = DeleteDC(hdc_mem);
-                        windows::Win32::Graphics::Gdi::ReleaseDC(target_hwnd_capture, hdc_screen);
-                        anyhow::bail!("CreateDIBSection failed");
-                    }
-                };
-                let old_bm = SelectObject(hdc_mem, hbm);
-                CaptureBackend::Gdi {
-                    hwnd: target_hwnd_capture,
-                    hdc_screen,
-                    hdc_mem,
-                    hbm,
-                    old_bm,
-                    pixel_ptr,
+            #[cfg(windows)]
+            {
+                gdi::init_gdi(
+                    state.clone(),
+                    is_window_capture,
+                    target_window,
                     monitor_left,
                     monitor_top,
-                }
+                    physical_w,
+                    physical_h,
+                )?
+            }
+            #[cfg(not(windows))]
+            {
+                anyhow::bail!("Screen capture only supported on Windows")
             }
         }
     };
@@ -276,37 +233,19 @@ pub fn capture_loop(
     let initial_fps = f32::from(state.fps.load(Ordering::Acquire));
     let initial_bitrate = quality_to_bitrate(initial_quality, screen_w, screen_h);
 
-    #[cfg(windows)]
-    let mut encoder = MfEncoder::try_new(
+    let mut encoder = UniversalEncoder::try_new(
         screen_w as u32,
         screen_h as u32,
         initial_fps as u32,
         initial_bitrate,
     )?;
 
-    #[cfg(not(windows))]
-    let mut encoder = {
-        let threads = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4)
-            .min(8) as u16;
-        let config = openh264::encoder::EncoderConfig::new()
-            .set_bitrate_bps(initial_bitrate)
-            .max_frame_rate(initial_fps)
-            .rate_control_mode(openh264::encoder::RateControlMode::Timestamp)
-            .usage_type(openh264::encoder::UsageType::ScreenContentRealTime)
-            .enable_skip_frame(true)
-            .set_multiple_thread_idc(threads);
-        let api = openh264::OpenH264API::from_source();
-        openh264::encoder::Encoder::with_api_config(api, config)?
-    };
-
     let start_time = std::time::Instant::now();
     let mut frame_count: u64 = 0;
     let mut last_quality = initial_quality;
     let mut last_effective_fps = initial_fps as u8;
 
-    let use_dxgi = matches!(capture_backend, CaptureBackend::Dxgi(_));
+    let mut use_dxgi = matches!(capture_backend, CaptureBackend::Dxgi(_));
 
     let mut physical_pixel_count = (physical_w * physical_h) as usize;
     let mut needs_scaling = (physical_w as i32 != screen_w) || (physical_h as i32 != screen_h);
@@ -319,6 +258,12 @@ pub fn capture_loop(
     let mut yuv_planes = Yuv420Planes::new(screen_w as usize, screen_h as usize);
     let mut last_encode_time = std::time::Instant::now();
     let mut consecutive_dxgi_errors = 0;
+
+    // Trigger initial GDI capture if using GDI
+    #[cfg(windows)]
+    if let CaptureBackend::Gdi(gdi_cap) = &capture_backend {
+        gdi_cap.capture_async_trigger();
+    }
 
     while state.capturing.load(Ordering::Acquire) {
         let frame_start = std::time::Instant::now();
@@ -333,19 +278,7 @@ pub fn capture_loop(
         let effective_quality = current_user_quality;
         let current_effective_fps = current_user_fps;
         if effective_quality != last_quality || current_effective_fps != last_effective_fps {
-            let new_bitrate = quality_to_bitrate(effective_quality, screen_w, screen_h);
-            #[cfg(windows)]
-            {
-                let _ = encoder.set_bitrate(new_bitrate);
-            }
-            #[cfg(not(windows))]
-            unsafe {
-                let raw = encoder.raw_api();
-                let mut bitrate_val: i32 = new_bitrate as i32;
-                let _ = raw.set_option(8, std::ptr::addr_of_mut!(bitrate_val).cast());
-                let mut fps_val: f32 = f32::from(current_effective_fps);
-                let _ = raw.set_option(6, std::ptr::addr_of_mut!(fps_val).cast());
-            }
+            encoder.update_params(effective_quality, current_effective_fps, screen_w as u32, screen_h as u32)?;
             last_quality = effective_quality;
             last_effective_fps = current_effective_fps;
         }
@@ -376,49 +309,9 @@ pub fn capture_loop(
             let curr_h = ((rect.bottom - rect.top) as u32) & !1;
             if curr_w >= 16 && curr_h >= 16 && (curr_w != physical_w || curr_h != physical_h) {
                 tracing::info!("Window resized from {}x{} to {}x{}. Recreating DIB section.", physical_w, physical_h, curr_w, curr_h);
-                use windows::Win32::Graphics::Gdi::{SelectObject, DeleteObject, CreateDIBSection, DIB_RGB_COLORS, BITMAPINFO, BITMAPINFOHEADER, RGBQUAD, BI_RGB};
-                let mut success = true;
-                if let CaptureBackend::Gdi { hdc_mem, hbm, old_bm, pixel_ptr, hdc_screen, .. } = &mut capture_backend {
-                    unsafe {
-                        let bmi = BITMAPINFO {
-                            bmiHeader: BITMAPINFOHEADER {
-                                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                                biWidth: curr_w as i32,
-                                biHeight: -(curr_h as i32),
-                                biPlanes: 1,
-                                biBitCount: 32,
-                                biCompression: BI_RGB.0,
-                                biSizeImage: 0,
-                                biXPelsPerMeter: 0,
-                                biYPelsPerMeter: 0,
-                                biClrUsed: 0,
-                                biClrImportant: 0,
-                            },
-                            bmiColors: [RGBQUAD::default()],
-                        };
-                        let mut new_pixel_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-                        match CreateDIBSection(
-                            *hdc_screen,
-                            &bmi,
-                            DIB_RGB_COLORS,
-                            &mut new_pixel_ptr,
-                            windows::Win32::Foundation::HANDLE::default(),
-                            0,
-                        ) {
-                            Ok(new_hbm) if !new_hbm.is_invalid() && !new_pixel_ptr.is_null() => {
-                                SelectObject(*hdc_mem, *old_bm);
-                                let _ = DeleteObject(*hbm);
-                                
-                                *hbm = new_hbm;
-                                *pixel_ptr = new_pixel_ptr;
-                                *old_bm = SelectObject(*hdc_mem, *hbm);
-                            }
-                            err => {
-                                tracing::error!("Recreating DIB section failed: {:?}", err);
-                                success = false;
-                            }
-                        }
-                    }
+                let mut success = false;
+                if let CaptureBackend::Gdi(gdi_cap) = &mut capture_backend {
+                    success = gdi_cap.resize(curr_w, curr_h);
                 }
                 if success {
                     physical_w = curr_w;
@@ -468,95 +361,36 @@ pub fn capture_loop(
 
                             if consecutive_dxgi_errors >= 5 {
                                 tracing::warn!("DXGI capture failed consecutively 5 times. Transitioning to GDI fallback...");
-                                unsafe {
-                                    use windows::Win32::Graphics::Gdi::{
-                                        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
-                                        DIB_RGB_COLORS, DeleteDC, GetDC, RGBQUAD, ReleaseDC, SelectObject,
-                                    };
-                                    
-                                    let target_hwnd_capture = if is_window_capture { target_window.ok_or_else(|| anyhow::anyhow!("Target HWND not specified"))? } else { GetDesktopWindow() };
-                                    let hdc_screen = if is_window_capture {
-                                        windows::Win32::Graphics::Gdi::GetWindowDC(target_hwnd_capture)
-                                    } else {
-                                        GetDC(target_hwnd_capture)
-                                    };
-                                    if !hdc_screen.is_invalid() {
-                                        let hdc_mem = CreateCompatibleDC(hdc_screen);
-                                        if !hdc_mem.is_invalid() {
-                                            let mut monitor_left = 0;
-                                            let mut monitor_top = 0;
-                                            let mut local_physical_w = physical_w;
-                                            let mut local_physical_h = physical_h;
-                                            
-                                            let monitor_idx = match source {
-                                                CaptureSource::Monitor(idx) => idx,
-                                                CaptureSource::Window(_) => 0,
-                                            };
-                                            let rects = get_gdi_monitor_rects();
-                                            if let Some(&rect) = rects.get(monitor_idx as usize) {
-                                                monitor_left = rect.left;
-                                                monitor_top = rect.top;
-                                                local_physical_w = (rect.width as u32) & !1;
-                                                local_physical_h = (rect.height as u32) & !1;
-                                            }
-                                            
-                                            physical_w = local_physical_w;
-                                            physical_h = local_physical_h;
-                                            physical_pixel_count = (physical_w * physical_h) as usize;
-                                            needs_scaling = (physical_w as i32 != screen_w) || (physical_h as i32 != screen_h);
-                                            if needs_scaling {
-                                                scaled_bgra_buffer = vec![0u8; (screen_w * screen_h * 4) as usize];
-                                            }
-                                            
-                                            let bmi = BITMAPINFO {
-                                                bmiHeader: BITMAPINFOHEADER {
-                                                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                                                    biWidth: physical_w as i32,
-                                                    biHeight: -(physical_h as i32),
-                                                    biPlanes: 1,
-                                                    biBitCount: 32,
-                                                    biCompression: BI_RGB.0,
-                                                    biSizeImage: 0,
-                                                    biXPelsPerMeter: 0,
-                                                    biYPelsPerMeter: 0,
-                                                    biClrUsed: 0,
-                                                    biClrImportant: 0,
-                                                },
-                                                bmiColors: [RGBQUAD::default()],
-                                            };
-                                            let mut pixel_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-                                            if let Ok(hbm) = CreateDIBSection(
-                                                hdc_screen,
-                                                &bmi,
-                                                DIB_RGB_COLORS,
-                                                &mut pixel_ptr,
-                                                windows::Win32::Foundation::HANDLE::default(),
-                                                0,
-                                            ) {
-                                                if !hbm.is_invalid() && !pixel_ptr.is_null() {
-                                                    let old_bm = SelectObject(hdc_mem, hbm);
-                                                    capture_backend = CaptureBackend::Gdi {
-                                                        hwnd: target_hwnd_capture,
-                                                        hdc_screen,
-                                                        hdc_mem,
-                                                        hbm,
-                                                        old_bm,
-                                                        pixel_ptr,
-                                                        monitor_left,
-                                                        monitor_top,
-                                                    };
-                                                    tracing::info!("Successfully transitioned to GDI fallback.");
-                                                } else {
-                                                    ReleaseDC(target_hwnd_capture, hdc_screen);
-                                                    let _ = DeleteDC(hdc_mem);
-                                                }
-                                            } else {
-                                                ReleaseDC(target_hwnd_capture, hdc_screen);
-                                                let _ = DeleteDC(hdc_mem);
-                                            }
-                                        } else {
-                                            ReleaseDC(target_hwnd_capture, hdc_screen);
-                                        }
+                                let monitor_idx = match source {
+                                    CaptureSource::Monitor(idx) => idx,
+                                    CaptureSource::Window(_) => 0,
+                                };
+                                let rects = get_gdi_monitor_rects();
+                                let mut monitor_left = 0;
+                                let mut monitor_top = 0;
+                                let mut local_physical_w = physical_w;
+                                let mut local_physical_h = physical_h;
+                                if let Some(&rect) = rects.get(monitor_idx as usize) {
+                                    monitor_left = rect.left;
+                                    monitor_top = rect.top;
+                                    local_physical_w = (rect.width as u32) & !1;
+                                    local_physical_h = (rect.height as u32) & !1;
+                                }
+                                
+                                physical_w = local_physical_w;
+                                physical_h = local_physical_h;
+                                physical_pixel_count = (physical_w * physical_h) as usize;
+                                needs_scaling = (physical_w as i32 != screen_w) || (physical_h as i32 != screen_h);
+                                if needs_scaling {
+                                    scaled_bgra_buffer = vec![0u8; (screen_w * screen_h * 4) as usize];
+                                }
+                                
+                                if let Ok(fallback) = gdi::init_gdi(state.clone(), is_window_capture, target_window, monitor_left, monitor_top, physical_w, physical_h) {
+                                    capture_backend = fallback;
+                                    use_dxgi = false;
+                                    tracing::info!("Successfully transitioned to GDI fallback.");
+                                    if let CaptureBackend::Gdi(gdi_cap) = &capture_backend {
+                                        gdi_cap.capture_async_trigger();
                                     }
                                 }
                             }
@@ -569,262 +403,163 @@ pub fn capture_loop(
                         }
                     }
                 }
-                CaptureBackend::Gdi {
-                    hwnd,
-                    hdc_screen,
-                    hdc_mem,
-                    monitor_left,
-                    monitor_top,
-                    ..
-                } => {
-                    use windows::Win32::Graphics::Gdi::{BitBlt, SRCCOPY};
-                    
-                    let (src_x, src_y) = if is_window_capture {
-                        // Since we get the Window's DC, coordinate (0, 0) maps to the top-left of the window
-                        (0, 0)
+                CaptureBackend::Gdi(gdi_cap) => {
+                    if let Err(e) = gdi_cap.capture_async_wait() {
+                        tracing::warn!("GDI async capture wait failed: {}", e);
+                        let elapsed = frame_start.elapsed();
+                        if elapsed < frame_interval {
+                            std::thread::sleep(frame_interval - elapsed);
+                        }
+                        continue;
+                    }
+                    gdi_cap.capture_async_trigger();
+                }
+            }
+        }
+
+        #[cfg(not(windows))]
+        {
+            tracing::error!("Screen capture only supported on Windows");
+            break;
+        }
+
+        let capture_elapsed = capture_start.elapsed();
+
+        if tx.capacity() < 5 {
+            tracing::warn!("Network busy, skipping frame capture (capacity: {})", tx.capacity());
+            let elapsed = frame_start.elapsed();
+            if elapsed < frame_interval {
+                std::thread::sleep(frame_interval - elapsed);
+            }
+            continue;
+        }
+
+        let encode_start = std::time::Instant::now();
+        
+        #[cfg(windows)]
+        let bgra_slice = unsafe {
+            match &capture_backend {
+                CaptureBackend::Dxgi(_) => &[],
+                CaptureBackend::Gdi(gdi_cap) => {
+                    let ptr = gdi_cap.get_front_pixel_ptr();
+                    if ptr.is_null() {
+                        &[]
                     } else {
-                        (*monitor_left, *monitor_top)
+                        std::slice::from_raw_parts(ptr as *const u8, physical_pixel_count * 4)
+                    }
+                }
+            }
+        };
+        #[cfg(not(windows))]
+        let bgra_slice: &[u8] = &[];
+
+        if is_nv12 {
+            // Already NV12
+        } else if use_dxgi {
+            // DXGI unchanged frame under force_encode: keep previous YUV planes
+        } else if needs_scaling {
+            nearest_neighbor_scale(
+                bgra_slice,
+                physical_w as usize,
+                physical_h as usize,
+                &mut scaled_bgra_buffer,
+                screen_w as usize,
+                screen_h as usize,
+            );
+            yuv_planes.from_bgra(&scaled_bgra_buffer);
+        } else {
+            yuv_planes.from_bgra(bgra_slice);
+        }
+        let yuv_elapsed = encode_start.elapsed();
+
+        let is_keyframe = force_keyframe || frame_count == 0 || frame_count.is_multiple_of(effective_fps * 2);
+
+        let actual_encode_start = std::time::Instant::now();
+        let encode_res = encoder.encode(&yuv_planes, is_keyframe);
+
+        match encode_res {
+            Ok((bytes, actual_is_keyframe)) => {
+                let encode_elapsed = actual_encode_start.elapsed();
+                let seq = state.sequence.fetch_add(1, Ordering::Relaxed);
+                let timestamp_ms = start_time.elapsed().as_millis() as u64;
+
+                let mut serialization_buf = Vec::with_capacity(256 * 1024);
+                serialization_buf.push(1);
+                let mut flag = u8::from(actual_is_keyframe);
+                if !use_dxgi {
+                    flag |= 2;
+                }
+                serialization_buf.push(flag);
+                serialization_buf.extend_from_slice(&timestamp_ms.to_le_bytes());
+                serialization_buf.extend_from_slice(&seq.to_le_bytes());
+                serialization_buf.extend_from_slice(&(screen_w as u16).to_le_bytes());
+                serialization_buf.extend_from_slice(&(screen_h as u16).to_le_bytes());
+
+                serialization_buf.extend_from_slice(&bytes);
+                let nal_buf_len = bytes.len();
+
+                if nal_buf_len > 0 {
+                    let client_response = ClientResponse {
+                        origin_plugin_id: shared::protocol::command::PLUGIN_REMOTE_DESKTOP,
+                        status: ResponseStatus::Success,
+                        message: None,
+                        data: Some(serialization_buf),
                     };
 
-                    unsafe {
-                        let mut capture_ok = false;
-                        if is_window_capture {
-                            #[link(name = "user32")]
-                            unsafe extern "system" {
-                                fn PrintWindow(
-                                    hwnd: windows::Win32::Foundation::HWND,
-                                    hdcBlt: windows::Win32::Graphics::Gdi::HDC,
-                                    nFlags: u32,
-                                ) -> windows::Win32::Foundation::BOOL;
-                            }
-                            if PrintWindow(*hwnd, *hdc_mem, 2).as_bool() {
-                                capture_ok = true;
-                            } else {
-                                tracing::warn!("PrintWindow failed on target window capture");
-                            }
-                        }
+                    if tx.blocking_send(client_response).is_err() {
+                        tracing::warn!("Response channel closed, stopping capture");
+                        break;
+                    }
+                    last_encode_time = std::time::Instant::now();
 
-                        if !capture_ok
-                            && let Err(e) = BitBlt(
-                                *hdc_mem,
-                                0,
-                                0,
-                                physical_w as i32,
-                                physical_h as i32,
-                                *hdc_screen,
-                                src_x,
-                                src_y,
-                                SRCCOPY,
-                             ) {
-                                tracing::warn!("BitBlt failed: {}", e);
-                                let elapsed = frame_start.elapsed();
-                                if elapsed < frame_interval {
-                                    std::thread::sleep(frame_interval - elapsed);
-                                }
-                                continue;
-                            }
-                        
-                        // Draw GDI cursor if visible
-                        if is_window_capture {
-                            if state.cursor_visible.load(Ordering::Acquire) {
-                                let mut cursor_info = CURSORINFO::default();
-                                cursor_info.cbSize = std::mem::size_of::<CURSORINFO>() as u32;
-                                let h_cursor = if GetCursorInfo(&raw mut cursor_info).is_ok()
-                                    && cursor_info.flags == CURSOR_SHOWING
-                                {
-                                    cursor_info.hCursor
-                                } else {
-                                    windows::Win32::UI::WindowsAndMessaging::LoadCursorW(
-                                        None,
-                                        windows::Win32::UI::WindowsAndMessaging::IDC_ARROW,
-                                    )
-                                    .unwrap_or_default()
-                                };
-                                if h_cursor.0 != 0 {
-                                    let virt_x = (f64::from(state.cursor_x.load(Ordering::Acquire)) / 65536.0 * f64::from(physical_w)) as i32;
-                                    let virt_y = (f64::from(state.cursor_y.load(Ordering::Acquire)) / 65536.0 * f64::from(physical_h)) as i32;
-                                    let _ = DrawIconEx(
-                                        *hdc_mem,
-                                        virt_x,
-                                        virt_y,
-                                        h_cursor,
-                                        0,
-                                        0,
-                                        0,
-                                        windows::Win32::Graphics::Gdi::HBRUSH::default(),
-                                        DI_NORMAL,
-                                    );
-                                }
-                            }
-                        } else {
-                            let mut cursor_info = CURSORINFO::default();
-                            cursor_info.cbSize = std::mem::size_of::<CURSORINFO>() as u32;
-                            if GetCursorInfo(&raw mut cursor_info).is_ok()
-                                && cursor_info.flags == CURSOR_SHOWING
-                            {
-                                let _ = DrawIconEx(
-                                    *hdc_mem,
-                                    cursor_info.ptScreenPos.x - *monitor_left,
-                                    cursor_info.ptScreenPos.y - *monitor_top,
-                                    cursor_info.hCursor,
-                                    0,
-                                    0,
-                                    0,
-                                    windows::Win32::Graphics::Gdi::HBRUSH::default(),
-                                    DI_NORMAL,
-                                );
-                              }
-                          }
-                      }
-                  }
-              }
-          }
+                    if seq.is_multiple_of(30) {
+                        tracing::debug!(
+                            "Capture #{} | cap: {}ms, yuv: {}ms, enc: {}ms | size: {}B",
+                            seq,
+                            capture_elapsed.as_millis(),
+                            yuv_elapsed.as_millis(),
+                            encode_elapsed.as_millis(),
+                            nal_buf_len
+                        );
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::error!("H.264 encode error: {}", e);
+            }
+        }
 
-          #[cfg(not(windows))]
-          {
-              tracing::error!("Screen capture only supported on Windows");
-              break;
-          }
+        frame_count += 1;
 
-          let capture_elapsed = capture_start.elapsed();
+        let elapsed = frame_start.elapsed();
+        if elapsed < frame_interval {
+            std::thread::sleep(frame_interval - elapsed);
+        }
+    }
 
-          if tx.capacity() < 5 {
-              tracing::warn!("Network busy, skipping frame capture (capacity: {})", tx.capacity());
-              let elapsed = frame_start.elapsed();
-              if elapsed < frame_interval {
-                  std::thread::sleep(frame_interval - elapsed);
-              }
-              continue;
-          }
+    state.target_hwnd.store(0, Ordering::Release);
 
-          let encode_start = std::time::Instant::now();
-          let bgra_slice = unsafe {
-              match &capture_backend {
-                  CaptureBackend::Dxgi(_) => &[],
-                  CaptureBackend::Gdi { pixel_ptr, .. } => {
-                      std::slice::from_raw_parts(*pixel_ptr as *const u8, physical_pixel_count * 4)
-                  }
-              }
-          };
+    tracing::info!("Capture loop ended after {} frames", frame_count);
 
-          if is_nv12 {
-              // Already NV12
-          } else if use_dxgi {
-              // DXGI unchanged frame under force_encode: keep previous YUV planes
-          } else if needs_scaling {
-              nearest_neighbor_scale(
-                  bgra_slice,
-                  physical_w as usize,
-                  physical_h as usize,
-                  &mut scaled_bgra_buffer,
-                  screen_w as usize,
-                  screen_h as usize,
-              );
-              yuv_planes.from_bgra(&scaled_bgra_buffer);
-          } else {
-              yuv_planes.from_bgra(bgra_slice);
-          }
-          let yuv_elapsed = encode_start.elapsed();
+    let status_resp = RemoteDesktopResponse::Status {
+        capturing: false,
+        fps: 0.0,
+        bitrate_kbps: 0,
+        resolution: (screen_w as u16, screen_h as u16),
+    };
+    if let Ok(encoded) = bincode::serialize(&status_resp) {
+        let _ = tx.blocking_send(ClientResponse {
+            origin_plugin_id: shared::protocol::command::PLUGIN_REMOTE_DESKTOP,
+            status: ResponseStatus::Success,
+            message: None,
+            data: Some(encoded),
+        });
+    }
 
-          let is_keyframe = force_keyframe || frame_count == 0 || frame_count.is_multiple_of(effective_fps * 2);
+    #[cfg(windows)]
+    unsafe {
+        let _ = timeEndPeriod(1);
+    }
 
-          let actual_encode_start = std::time::Instant::now();
-          #[cfg(windows)]
-          let encode_res = encoder.encode(&yuv_planes, is_keyframe);
-          #[cfg(not(windows))]
-          let encode_res = {
-              if is_keyframe {
-                  encoder.force_intra_frame();
-              }
-              encoder.encode(&yuv_planes).map(|bitstream| {
-                  let actual_frame_type = bitstream.frame_type();
-                  let actual_is_keyframe = actual_frame_type == openh264::encoder::FrameType::IDR
-                      || actual_frame_type == openh264::encoder::FrameType::I;
-                  let mut temp_buf = Vec::new();
-                  bitstream.write_vec(&mut temp_buf);
-                  (temp_buf, actual_is_keyframe)
-              })
-          };
-
-          match encode_res {
-              Ok((bytes, actual_is_keyframe)) => {
-                  let encode_elapsed = actual_encode_start.elapsed();
-                  let seq = state.sequence.fetch_add(1, Ordering::Relaxed);
-                  let timestamp_ms = start_time.elapsed().as_millis() as u64;
-
-                  let mut serialization_buf = Vec::with_capacity(256 * 1024);
-                  serialization_buf.push(1);
-                  serialization_buf.push(u8::from(actual_is_keyframe));
-                  serialization_buf.extend_from_slice(&timestamp_ms.to_le_bytes());
-                  serialization_buf.extend_from_slice(&seq.to_le_bytes());
-                  serialization_buf.extend_from_slice(&(screen_w as u16).to_le_bytes());
-                  serialization_buf.extend_from_slice(&(screen_h as u16).to_le_bytes());
-
-                  serialization_buf.extend_from_slice(&bytes);
-                  let nal_buf_len = bytes.len();
-
-                  if nal_buf_len > 0 {
-                      let client_response = ClientResponse {
-                          origin_plugin_id: shared::protocol::command::PLUGIN_REMOTE_DESKTOP,
-                          status: ResponseStatus::Success,
-                          message: None,
-                          data: Some(serialization_buf),
-                      };
-
-                      if tx.blocking_send(client_response).is_err() {
-                          tracing::warn!("Response channel closed, stopping capture");
-                          break;
-                      }
-                      last_encode_time = std::time::Instant::now();
-
-                      if seq.is_multiple_of(30) {
-                          tracing::debug!(
-                              "Capture #{} | cap: {}ms, yuv: {}ms, enc: {}ms | size: {}B",
-                              seq,
-                              capture_elapsed.as_millis(),
-                              yuv_elapsed.as_millis(),
-                              encode_elapsed.as_millis(),
-                              nal_buf_len
-                          );
-                      }
-                  }
-              }
-              Err(e) => {
-                  tracing::error!("H.264 encode error: {}", e);
-              }
-          }
-
-          frame_count += 1;
-
-          let elapsed = frame_start.elapsed();
-          if elapsed < frame_interval {
-              std::thread::sleep(frame_interval - elapsed);
-          }
-      }
-
-      state.target_hwnd.store(0, Ordering::Release);
-
-      tracing::info!("Capture loop ended after {} frames", frame_count);
-
-      let status_resp = RemoteDesktopResponse::Status {
-          capturing: false,
-          fps: 0.0,
-          bitrate_kbps: 0,
-          resolution: (screen_w as u16, screen_h as u16),
-      };
-      if let Ok(encoded) = bincode::serialize(&status_resp) {
-          let _ = tx.blocking_send(ClientResponse {
-              origin_plugin_id: shared::protocol::command::PLUGIN_REMOTE_DESKTOP,
-              status: ResponseStatus::Success,
-              message: None,
-              data: Some(encoded),
-          });
-      }
-
-      #[cfg(windows)]
-      unsafe {
-          let _ = timeEndPeriod(1);
-      }
-
-      Ok(())
+    Ok(())
 }

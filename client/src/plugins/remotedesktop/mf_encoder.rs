@@ -55,7 +55,7 @@ fn startup_media_foundation() -> Result<(), windows::core::Error> {
             MFStartup(0x00020070, 0)?;
         }
         MF_INITIALIZED.store(true, Ordering::Release);
-        tracing::info!("Media Foundation initialized successfully");
+        tracing::debug!("Media Foundation initialized successfully");
     }
     Ok(())
 }
@@ -92,13 +92,13 @@ impl MfEncoder {
             let aligned_height = (height + 15) & !15;
 
             // Unlock asynchronous processing for hardware MFTs to bypass MF_E_TRANSFORM_ASYNC_LOCKED (0xC00D6D77)
-            tracing::info!("[setup_transform] Step 1: Unlock async processing");
+            tracing::debug!("[setup_transform] Step 1: Unlock async processing");
             if let Ok(attributes) = transform.GetAttributes() {
                 let _ = attributes.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1);
             }
  
             // Query ICodecAPI and set settings
-            tracing::info!("[setup_transform] Step 2: Query ICodecAPI");
+            tracing::debug!("[setup_transform] Step 2: Query ICodecAPI");
             if let Ok(codec_api) = transform.cast::<ICodecAPI>() {
                 // Enable Low Latency mode
                 let mut low_latency = VARIANT::default();
@@ -126,10 +126,10 @@ impl MfEncoder {
             }
  
             // Negotiate media types
-            tracing::info!("[setup_transform] Step 3: Create clean output type from scratch");
+            tracing::debug!("[setup_transform] Step 3: Create clean output type from scratch");
             let output_type: IMFMediaType = MFCreateMediaType()?;
  
-            tracing::info!("[setup_transform] Step 4: Set attributes on output_type");
+            tracing::debug!("[setup_transform] Step 4: Set attributes on output_type");
             output_type.SetGUID(&MF_MT_MAJOR_TYPE, &MFMEDIA_TYPE_VIDEO)?;
             output_type.SetGUID(&MF_MT_SUBTYPE, &MFVIDEO_FORMAT_H264)?;
             output_type.SetUINT64(&MF_MT_FRAME_SIZE, ((aligned_width as u64) << 32) | (aligned_height as u64))?;
@@ -140,7 +140,7 @@ impl MfEncoder {
             output_type.SetUINT32(&MF_MT_MPEG2_PROFILE, 66)?; // 66 = eAVEncH264VProfile_Base (Baseline Profile)
  
             let input_type: IMFMediaType = MFCreateMediaType()?;
-            tracing::info!("[setup_transform] Step 5: Set attributes on input_type");
+            tracing::debug!("[setup_transform] Step 5: Set attributes on input_type");
             input_type.SetGUID(&MF_MT_MAJOR_TYPE, &MFMEDIA_TYPE_VIDEO)?;
             input_type.SetGUID(&MF_MT_SUBTYPE, &MFVIDEO_FORMAT_NV12)?;
             input_type.SetUINT64(&MF_MT_FRAME_SIZE, ((aligned_width as u64) << 32) | (aligned_height as u64))?;
@@ -150,13 +150,13 @@ impl MfEncoder {
             input_type.SetUINT32(&MF_MT_DEFAULT_STRIDE, aligned_width)?;
  
             // Negotiate media types in the standard recommended order (OutputType first, then InputType)
-            tracing::info!("[setup_transform] Step 6: SetOutputType");
+            tracing::debug!("[setup_transform] Step 6: SetOutputType");
             if let Err(e) = transform.SetOutputType(0, &output_type, 0) {
                 tracing::error!("[setup_transform] SetOutputType failed: HRESULT 0x{:08X}", e.code().0);
                 return Err(e);
             }
              
-            tracing::info!("[setup_transform] Step 7: SetInputType");
+            tracing::debug!("[setup_transform] Step 7: SetInputType");
             if let Err(e) = transform.SetInputType(0, &input_type, 0) {
                 tracing::error!("[setup_transform] SetInputType failed: HRESULT 0x{:08X}", e.code().0);
                 return Err(e);
@@ -166,7 +166,7 @@ impl MfEncoder {
             let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
             let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
         }
-        tracing::info!("[setup_transform] Success!");
+        tracing::debug!("[setup_transform] Success!");
         Ok(())
     }
 
@@ -221,10 +221,10 @@ impl MfEncoder {
                                 CoTaskMemFree(Some(pwsz.0 as *const _));
                             }
 
-                        tracing::info!("Enumerated H.264 Encoder: {} | async={}", friendly_name, is_async);
+                        tracing::debug!("Enumerated H.264 Encoder: {} | async={}", friendly_name, is_async);
 
                         if is_async {
-                            tracing::info!("Skipping asynchronous hardware encoder: {}", friendly_name);
+                            tracing::debug!("Skipping asynchronous hardware encoder: {}", friendly_name);
                             continue;
                         }
 
@@ -246,13 +246,13 @@ impl MfEncoder {
 
         // Try to configure and use the enumerated encoders
         for mft_t in enumerated_transforms {
-            tracing::info!("Attempting to configure H.264 MFT from system enumeration...");
+            tracing::debug!("Attempting to configure H.264 MFT from system enumeration...");
             match Self::setup_transform(&mft_t, width, height, fps, bitrate) {
                 Ok(()) => {
-                    tracing::info!("Successfully configured H.264 MFT!");
+                    tracing::debug!("Successfully configured H.264 MFT!");
                     let mut stream_info = MFT_INPUT_STREAM_INFO::default();
                     if unsafe { mft_t.GetInputStreamInfo(0, &mut stream_info) }.is_ok() {
-                        tracing::info!("MFT INPUT STREAM REQUIREMENTS: cbSize={}, cbAlignment={}", stream_info.cbSize, stream_info.cbAlignment);
+                        tracing::debug!("MFT INPUT STREAM REQUIREMENTS: cbSize={}, cbAlignment={}", stream_info.cbSize, stream_info.cbAlignment);
                     }
                     transform = Some(mft_t);
                     break;
@@ -279,7 +279,7 @@ impl MfEncoder {
                     Ok(sw_t) => {
                         match Self::setup_transform(&sw_t, width, height, fps, bitrate) {
                             Ok(()) => {
-                                tracing::info!("Successfully configured Microsoft H.264 software MFT fallback.");
+                                tracing::debug!("Successfully configured Microsoft H.264 software MFT fallback.");
                                 Some(sw_t)
                             }
                             Err(e) => {
@@ -321,7 +321,7 @@ impl MfEncoder {
             let api = openh264::OpenH264API::from_source();
             let encoder = openh264::encoder::Encoder::with_api_config(api, config)?;
             
-            tracing::info!("Successfully initialized software OpenH264 CPU encoder fallback.");
+            tracing::debug!("Successfully initialized software OpenH264 CPU encoder fallback.");
             Ok(Self::OpenH264 {
                 encoder: Box::new(encoder),
                 width,

@@ -15,6 +15,7 @@ pub async fn handle_benchmark_args(args: &[String]) -> Result<bool> {
         let mut width: u32 = 0;
         let mut height: u32 = 0;
         let mut force = false;
+        let mut gdi = false;
 
         let mut i = 1;
         while i < args.len() {
@@ -64,6 +65,9 @@ pub async fn handle_benchmark_args(args: &[String]) -> Result<bool> {
                 "--force" => {
                     force = true;
                 }
+                "--gdi" => {
+                    gdi = true;
+                }
                 _ => {}
             }
             i += 1;
@@ -77,6 +81,7 @@ pub async fn handle_benchmark_args(args: &[String]) -> Result<bool> {
             width,
             height,
             force,
+            gdi,
         )?;
         return Ok(true);
     }

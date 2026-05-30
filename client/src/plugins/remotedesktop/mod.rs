@@ -1,6 +1,6 @@
 use anyhow::Result;
 use async_trait::async_trait;
-use shared::models::remotedesktop::{RemoteDesktopAction, RemoteDesktopResponse};
+use shared::models::remotedesktop::{RemoteDesktopAction, RemoteDesktopResponse, CaptureBackendPreference};
 use shared::protocol::response::{ClientResponse, ResponseStatus};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
@@ -94,6 +94,7 @@ impl Plugin for RemoteDesktopPlugin {
                 width,
                 height,
                 monitor_index,
+                preferred_backend,
             } => {
                 if self.state.capturing.swap(true, Ordering::AcqRel) {
                     tracing::warn!("Remote desktop capture already running, ignoring start");
@@ -109,9 +110,10 @@ impl Plugin for RemoteDesktopPlugin {
                 self.streaming_active.desktop.store(true, Ordering::Release);
 
                 tracing::info!(
-                    "Starting remote desktop capture (fps={}, quality={})",
+                    "Starting remote desktop capture (fps={}, quality={}, preferred_backend={:?})",
                     fps,
-                    quality
+                    quality,
+                    preferred_backend
                 );
 
                 let state = self.state.clone();
@@ -126,6 +128,7 @@ impl Plugin for RemoteDesktopPlugin {
                         CaptureSource::Monitor(monitor_index),
                         u32::from(width),
                         u32::from(height),
+                        preferred_backend,
                     ) {
                         tracing::error!("Capture loop error: {}", e);
                     }
@@ -187,6 +190,7 @@ impl Plugin for RemoteDesktopPlugin {
                         CaptureSource::Window(hwnd_raw),
                         u32::from(width),
                         u32::from(height),
+                        CaptureBackendPreference::Gdi,
                     ) {
                         tracing::error!("aVNC capture loop error: {}", e);
                     }

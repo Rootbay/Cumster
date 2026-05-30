@@ -51,6 +51,7 @@ pub fn run_benchmark(
     target_width: u32,
     target_height: u32,
     force_continuous: bool,
+    force_gdi: bool,
 ) -> Result<()> {
     println!("\x1b[1;36m============================================================\x1b[0m");
     println!("\x1b[1;35m      CUMSTER REMOTE DESKTOP HEADLESS PERFORMANCE BENCHMARK \x1b[0m");
@@ -114,7 +115,13 @@ pub fn run_benchmark(
             DIB_RGB_COLORS, DeleteDC, GetDC, RGBQUAD, ReleaseDC, SelectObject,
         };
 
-        match crate::plugins::dxgi_capture::DxgiCapture::try_new(selected_idx, screen_w as u32, screen_h as u32) {
+        let dxgi_result = if force_gdi {
+            Err(anyhow::anyhow!("GDI forced by command line"))
+        } else {
+            crate::plugins::dxgi_capture::DxgiCapture::try_new(selected_idx, screen_w as u32, screen_h as u32)
+        };
+
+        match dxgi_result {
             Ok(dxgi) => {
                 physical_w = dxgi.width() & !1;
                 physical_h = dxgi.height() & !1;
