@@ -349,7 +349,11 @@ impl TaskManagerPlugin {
 
                     for (interface_name, data) in networks.iter() {
                         let mac_clean = data.mac_address().to_string().replace("-", ":").to_lowercase();
-                        let ips = adapter_ips.get(&mac_clean).cloned().unwrap_or_else(|| fallback_ips.clone());
+                        let ips = adapter_ips
+                            .get(&mac_clean)
+                            .or_else(|| adapter_ips.get(interface_name))
+                            .cloned()
+                            .unwrap_or_else(|| fallback_ips.clone());
 
                         interfaces.push(NetworkInterfaceInfo {
                             name: interface_name.clone(),
@@ -658,6 +662,83 @@ fn get_adapter_ips() -> std::collections::HashMap<String, Vec<String>> {
                     curr = (*curr).next;
                 }
             }
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::ffi::CStr;
+        let mut interface_ips: HashMap<String, Vec<String>> = HashMap::new();
+        let mut interface_macs: HashMap<String, String> = HashMap::new();
+
+        let mut ifaddr: *mut libc::ifaddrs = std::ptr::null_mut();
+        if unsafe { libc::getifaddrs(&mut ifaddr) } == 0 {
+            let mut curr = ifaddr;
+            while !curr.is_null() {
+                unsafe {
+                    if !(*curr).ifa_name.is_null() && !(*curr).ifa_addr.is_null() {
+                        if let Ok(name_str) = CStr::from_ptr((*curr).ifa_name).to_str() {
+                            let name = name_str.to_string();
+                            let family = (*(*curr).ifa_addr).sa_family as i32;
+                            
+                            if family == libc::AF_INET {
+                                let addr_in = (*curr).ifa_addr as *const libc::sockaddr_in;
+                                let bytes = (*addr_in).sin_addr.s_addr.to_ne_bytes();
+                                let ip = format!("{}.{}.{}.{}", bytes[0], bytes[1], bytes[2], bytes[3]);
+                                interface_ips.entry(name).or_default().push(ip);
+                            } else if family == libc::AF_INET6 {
+                                let addr_in6 = (*curr).ifa_addr as *const libc::sockaddr_in6;
+                                let bytes = (*addr_in6).sin6_addr.s6_addr;
+                                let mut parts = Vec::new();
+                                for chunk in bytes.chunks(2) {
+                                    parts.push(format!("{:x}", ((chunk[0] as u16) << 8) | chunk[1] as u16));
+                                }
+                                let ip = parts.join(":");
+                                interface_ips.entry(name).or_default().push(ip);
+                            } else {
+                                #[cfg(target_os = "linux")]
+                                if family == libc::AF_PACKET {
+                                    let sockaddr_ll = (*curr).ifa_addr as *const libc::sockaddr_ll;
+                                    let halen = (*sockaddr_ll).sll_halen as usize;
+                                    if halen == 6 {
+                                        let addr = (*sockaddr_ll).sll_addr;
+                                        let mac = format!(
+                                            "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+                                            addr[0], addr[1], addr[2], addr[3], addr[4], addr[5]
+                                        );
+                                        interface_macs.insert(name, mac.to_lowercase());
+                                    }
+                                }
+                                
+                                #[cfg(target_os = "macos")]
+                                if family == libc::AF_LINK {
+                                    let sdl = (*curr).ifa_addr as *const libc::sockaddr_dl;
+                                    let sdl_alen = (*sdl).sdl_alen as usize;
+                                    let sdl_nlen = (*sdl).sdl_nlen as usize;
+                                    if sdl_alen == 6 {
+                                        let data_ptr = (*sdl).sdl_data.as_ptr() as *const u8;
+                                        let mac_bytes = std::slice::from_raw_parts(data_ptr.add(sdl_nlen), sdl_alen);
+                                        let mac = format!(
+                                            "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+                                            mac_bytes[0], mac_bytes[1], mac_bytes[2], mac_bytes[3], mac_bytes[4], mac_bytes[5]
+                                        );
+                                        interface_macs.insert(name, mac.to_lowercase());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    curr = (*curr).ifa_next;
+                }
+            }
+            unsafe { libc::freeifaddrs(ifaddr) };
+        }
+
+        for (name, ips) in interface_ips {
+            if let Some(mac) = interface_macs.get(&name) {
+                map.insert(mac.clone(), ips.clone());
+            }
+            map.insert(name, ips);
         }
     }
 
