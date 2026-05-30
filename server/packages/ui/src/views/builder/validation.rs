@@ -24,10 +24,45 @@ pub fn validate_ip_or_domain(v: &str) -> Option<&'static str> {
     None
 }
 
+pub fn validate_optional_ip_or_domain(v: &str) -> Option<&'static str> {
+    let trimmed = v.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.parse::<std::net::IpAddr>().is_ok() {
+        return None;
+    }
+    if trimmed == "localhost" {
+        return None;
+    }
+    if trimmed.len() < 3 {
+        return Some("Domain name is too short");
+    }
+    let has_valid_chars = trimmed.chars().all(|c| c.is_alphanumeric() || c == '.' || c == '-');
+    if !has_valid_chars {
+        return Some("Domain contains invalid characters");
+    }
+    if !trimmed.contains('.') || trimmed.starts_with('.') || trimmed.ends_with('.') || trimmed.contains("..") {
+        return Some("Must be a valid IP address or domain name");
+    }
+    None
+}
+
 pub fn validate_port(v: &str) -> Option<&'static str> {
     let trimmed = v.trim();
     if trimmed.is_empty() {
         return Some("Port cannot be empty");
+    }
+    match trimmed.parse::<u16>() {
+        Ok(port) if port > 0 => None,
+        _ => Some("Must be a valid port number (1-65535)"),
+    }
+}
+
+pub fn validate_optional_port(v: &str) -> Option<&'static str> {
+    let trimmed = v.trim();
+    if trimmed.is_empty() {
+        return None;
     }
     match trimmed.parse::<u16>() {
         Ok(port) if port > 0 => None,

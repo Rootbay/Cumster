@@ -120,7 +120,7 @@ fn get_locale() -> String {
     }
 }
 
-fn get_fallback_country() -> String {
+pub fn get_fallback_country() -> String {
     // 1. Try GetUserDefaultGeoName
     unsafe {
         let mut buf = [0u16; 16];

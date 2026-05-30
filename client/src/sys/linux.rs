@@ -14,7 +14,7 @@ fn get_locale() -> String {
         .unwrap_or_else(|_| "en_US.UTF-8".to_string())
 }
 
-fn get_fallback_country() -> String {
+pub fn get_fallback_country() -> String {
     let locale = get_locale();
     if let Some(pos) = locale.find('_') {
         let country = &locale[pos + 1..];
