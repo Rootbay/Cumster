@@ -855,6 +855,7 @@ dependencies = [
  "escapi",
  "flate2",
  "futures-util",
+ "libc",
  "libloading 0.8.9",
  "microseh",
  "netstat2",
@@ -879,6 +880,7 @@ dependencies = [
  "windows 0.52.0",
  "winreg",
  "winresource",
+ "x11-dl",
 ]
 
 [[package]]

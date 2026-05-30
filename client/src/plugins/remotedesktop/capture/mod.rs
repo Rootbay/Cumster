@@ -2,11 +2,20 @@ pub mod scale;
 pub mod utils;
 pub mod backend;
 pub mod encoder;
+#[cfg(windows)]
 pub mod gdi;
+#[cfg(target_os = "linux")]
+pub mod x11;
 
 use scale::nearest_neighbor_scale;
 use backend::CaptureBackend;
-use utils::{COMGuard, quality_to_bitrate, get_screen_dimensions, get_gdi_monitor_rects};
+use utils::quality_to_bitrate;
+use utils::get_screen_dimensions;
+
+#[cfg(windows)]
+use utils::COMGuard;
+#[cfg(windows)]
+use utils::get_gdi_monitor_rects;
 
 use anyhow::Result;
 use shared::models::remotedesktop::RemoteDesktopResponse;
@@ -80,11 +89,15 @@ pub fn capture_loop(
     #[cfg(windows)]
     let _com_guard = COMGuard::new();
 
+    #[cfg(windows)]
     let target_window: Option<windows::Win32::Foundation::HWND> = match source {
         CaptureSource::Window(hwnd_raw) => Some(windows::Win32::Foundation::HWND(hwnd_raw as isize)),
         CaptureSource::Monitor(_) => None,
     };
+    #[cfg(windows)]
     let is_window_capture = target_window.is_some();
+    #[cfg(not(windows))]
+    let is_window_capture = false;
 
     let mut selected_idx = match source {
         CaptureSource::Monitor(idx) => idx,
@@ -93,6 +106,7 @@ pub fn capture_loop(
     let mut physical_w_i32 = 0;
     let mut physical_h_i32 = 0;
 
+    #[cfg(windows)]
     if !is_window_capture {
         let mut populated_state = false;
         if let Ok(monitors) = crate::plugins::dxgi_capture::enumerate_monitors() {
@@ -124,7 +138,6 @@ pub fn capture_loop(
             }
         }
     } else {
-        #[cfg(windows)]
         {
             let hwnd = target_window.ok_or_else(|| anyhow::anyhow!("Target HWND not specified"))?;
             let mut local_physical_w = 0;
@@ -157,6 +170,17 @@ pub fn capture_loop(
         }
     }
 
+    #[cfg(target_os = "linux")]
+    if !is_window_capture {
+        let (vw, vh) = get_screen_dimensions();
+        physical_w_i32 = vw;
+        physical_h_i32 = vh;
+        state.monitor_left.store(0, Ordering::Relaxed);
+        state.monitor_top.store(0, Ordering::Relaxed);
+        state.monitor_width.store(vw, Ordering::Relaxed);
+        state.monitor_height.store(vh, Ordering::Relaxed);
+    }
+
     if physical_w_i32 == 0 || physical_h_i32 == 0 {
         let (vw, vh) = get_screen_dimensions();
         physical_w_i32 = vw;
@@ -176,6 +200,7 @@ pub fn capture_loop(
     screen_w &= !1;
     screen_h &= !1;
 
+    #[cfg(windows)]
     let mut capture_backend = {
         let force_gdi = is_window_capture || preferred_backend == shared::models::remotedesktop::CaptureBackendPreference::Gdi;
         let force_dxgi_only = preferred_backend == shared::models::remotedesktop::CaptureBackendPreference::Dxgi;
@@ -217,7 +242,6 @@ pub fn capture_loop(
             let mut local_physical_h = physical_h;
 
             if is_window_capture {
-                #[cfg(windows)]
                 {
                     let hwnd = target_window.ok_or_else(|| anyhow::anyhow!("Target HWND not specified"))?;
                     let mut rect = windows::Win32::Foundation::RECT::default();
@@ -246,23 +270,32 @@ pub fn capture_loop(
             physical_w = local_physical_w;
             physical_h = local_physical_h;
 
-            #[cfg(windows)]
-            {
-                gdi::init_gdi(
-                    state.clone(),
-                    is_window_capture,
-                    target_window,
-                    monitor_left,
-                    monitor_top,
-                    physical_w,
-                    physical_h,
-                )?
-            }
-            #[cfg(not(windows))]
-            {
-                anyhow::bail!("Screen capture only supported on Windows")
-            }
+            gdi::init_gdi(
+                state.clone(),
+                is_window_capture,
+                target_window,
+                monitor_left,
+                monitor_top,
+                physical_w,
+                physical_h,
+            )?
         }
+    };
+
+    #[cfg(target_os = "linux")]
+    let mut capture_backend = {
+        let x11_cap = x11::init_x11(state.clone(), physical_w, physical_h)?;
+        tracing::info!(
+            "Using SOTA X11 capture, target dimensions: {}x{}",
+            screen_w,
+            screen_h
+        );
+        CaptureBackend::X11(x11_cap)
+    };
+
+    #[cfg(all(not(windows), not(target_os = "linux")))]
+    let mut capture_backend = {
+        anyhow::bail!("Screen capture only supported on Windows and Linux")
     };
 
     let initial_quality = state.quality.load(Ordering::Acquire);
@@ -298,10 +331,14 @@ pub fn capture_loop(
     #[cfg(windows)]
     let mut gdi_grid_state: Option<GdiGridState> = None;
 
-    // Trigger initial GDI capture if using GDI
+    // Trigger initial capture if using GDI or X11
     #[cfg(windows)]
     if let CaptureBackend::Gdi(gdi_cap) = &capture_backend {
         gdi_cap.capture_async_trigger();
+    }
+    #[cfg(target_os = "linux")]
+    if let CaptureBackend::X11(x11_cap) = &capture_backend {
+        x11_cap.capture_async_trigger();
     }
 
     while state.capturing.load(Ordering::Acquire) {
@@ -456,9 +493,26 @@ pub fn capture_loop(
             }
         }
 
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         {
-            tracing::error!("Screen capture only supported on Windows");
+            match &mut capture_backend {
+                CaptureBackend::X11(x11_cap) => {
+                    if let Err(e) = x11_cap.capture_async_wait() {
+                        tracing::warn!("X11 async capture wait failed: {}", e);
+                        let elapsed = frame_start.elapsed();
+                        if elapsed < frame_interval {
+                            std::thread::sleep(frame_interval - elapsed);
+                        }
+                        continue;
+                    }
+                    x11_cap.capture_async_trigger();
+                }
+            }
+        }
+
+        #[cfg(all(not(windows), not(target_os = "linux")))]
+        {
+            tracing::error!("Screen capture only supported on Windows and Linux");
             break;
         }
 
@@ -489,7 +543,20 @@ pub fn capture_loop(
                 }
             }
         };
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        let bgra_slice = unsafe {
+            match &capture_backend {
+                CaptureBackend::X11(x11_cap) => {
+                    let ptr = x11_cap.get_front_pixel_ptr();
+                    if ptr.is_null() {
+                        &[]
+                    } else {
+                        std::slice::from_raw_parts(ptr as *const u8, physical_pixel_count * 4)
+                    }
+                }
+            }
+        };
+        #[cfg(all(not(windows), not(target_os = "linux")))]
         let bgra_slice: &[u8] = &[];
 
         let mut force_encode_frame = force_keyframe
@@ -582,7 +649,7 @@ pub fn capture_loop(
         };
 
         #[cfg(not(windows))]
-        let bgra_to_process: &[u8] = &[];
+        let bgra_to_process = bgra_slice;
 
         if !use_dxgi && !has_changes {
             frame_count += 1;

@@ -9,6 +9,7 @@ impl Default for COMGuard {
     }
 }
 
+#[cfg(windows)]
 impl COMGuard {
     pub fn new() -> Self {
         unsafe {
@@ -29,6 +30,7 @@ impl Drop for COMGuard {
         }
     }
 }
+
 
 /// Map quality slider (0-51 QP-like) to a target bitrate in bits/sec.
 /// 0 = highest quality (high bitrate), 51 = lowest (low bitrate).

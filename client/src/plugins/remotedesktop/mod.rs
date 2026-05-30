@@ -18,7 +18,7 @@ pub mod mf_encoder;
 use capture::{capture_loop, CaptureSource};
 
 // Re-export input functions if needed
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub use input::{inject_key_input, inject_mouse_input};
 pub use yuv::Yuv420Planes;
 
@@ -220,7 +220,7 @@ impl Plugin for RemoteDesktopPlugin {
                 button,
                 action,
             } => {
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "linux"))]
                 {
                     let hwnd = self.state.target_hwnd.load(Ordering::Relaxed);
                     if x >= 0.0 && y >= 0.0 {
@@ -238,7 +238,7 @@ impl Plugin for RemoteDesktopPlugin {
             }
 
             RemoteDesktopAction::KeyInput { vk_code, action } => {
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "linux"))]
                 {
                     let hwnd = self.state.target_hwnd.load(Ordering::Relaxed);
                     inject_key_input(vk_code, action, hwnd);
@@ -269,6 +269,29 @@ impl Plugin for RemoteDesktopPlugin {
                     let plugin_id = self.id();
                     tokio::task::spawn_blocking(move || {
                         match crate::plugins::dxgi_capture::enumerate_monitors() {
+                            Ok(monitors) => {
+                                let resp = RemoteDesktopResponse::Monitors { monitors };
+                                if let Ok(encoded) = bincode::serialize(&resp) {
+                                    let _ = tx.blocking_send(ClientResponse {
+                                        origin_plugin_id: plugin_id,
+                                        status: ResponseStatus::Success,
+                                        message: None,
+                                        data: Some(encoded),
+                                    });
+                                }
+                            }
+                            Err(e) => {
+                                tracing::error!("Failed to enumerate monitors: {}", e);
+                            }
+                        }
+                    });
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    let tx = self.response_tx.clone();
+                    let plugin_id = self.id();
+                    tokio::task::spawn_blocking(move || {
+                        match crate::plugins::remotedesktop::capture::x11::enumerate_monitors() {
                             Ok(monitors) => {
                                 let resp = RemoteDesktopResponse::Monitors { monitors };
                                 if let Ok(encoded) = bincode::serialize(&resp) {
