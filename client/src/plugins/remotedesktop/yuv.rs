@@ -531,6 +531,90 @@ impl Yuv420Planes {
             }
         }
     }
+
+    pub fn convert_block_bgra(
+        &mut self,
+        bgra: &[u8],
+        bgra_w: usize,
+        bx: usize,
+        by: usize,
+        block_w: usize,
+        block_h: usize,
+    ) {
+        let x_start = bx * 64;
+        let y_start = by * 64;
+        let stride = bgra_w * 4;
+        let uv_w = self.width / 2;
+        
+        let bgra_ptr = bgra.as_ptr();
+        let y_ptr = self.y.as_mut_ptr();
+        let u_ptr = self.u.as_mut_ptr();
+        let v_ptr = self.v.as_mut_ptr();
+        
+        unsafe {
+            for r in (0..block_h).step_by(2) {
+                let curr_y = y_start + r;
+                let mut p0 = bgra_ptr.add(curr_y * stride + x_start * 4);
+                let mut p1 = p0.add(stride);
+                
+                let mut py0 = y_ptr.add(curr_y * self.width + x_start);
+                let mut py1 = py0.add(self.width);
+                
+                let mut pu = u_ptr.add((curr_y / 2) * uv_w + x_start / 2);
+                let mut pv = v_ptr.add((curr_y / 2) * uv_w + x_start / 2);
+                
+                for _ in 0..(block_w / 2) {
+                    let px00 = p0.cast::<u32>().read_unaligned();
+                    let px01 = p0.add(4).cast::<u32>().read_unaligned();
+                    let px10 = p1.cast::<u32>().read_unaligned();
+                    let px11 = p1.add(4).cast::<u32>().read_unaligned();
+                    
+                    let b00 = px00 & 0xFF;
+                    let g00 = (px00 >> 8) & 0xFF;
+                    let r00 = (px00 >> 16) & 0xFF;
+                    
+                    let b01 = px01 & 0xFF;
+                    let g01 = (px01 >> 8) & 0xFF;
+                    let r01 = (px01 >> 16) & 0xFF;
+                    
+                    let b10 = px10 & 0xFF;
+                    let g10 = (px10 >> 8) & 0xFF;
+                    let r10 = (px10 >> 16) & 0xFF;
+                    
+                    let b11 = px11 & 0xFF;
+                    let g11 = (px11 >> 8) & 0xFF;
+                    let r11 = (px11 >> 16) & 0xFF;
+                    
+                    let y00 = ((66 * r00 + 129 * g00 + 25 * b00 + 128) >> 8) + 16;
+                    let y01 = ((66 * r01 + 129 * g01 + 25 * b01 + 128) >> 8) + 16;
+                    let y10 = ((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16;
+                    let y11 = ((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16;
+                    
+                    *py0 = y00 as u8;
+                    *py0.add(1) = y01 as u8;
+                    *py1 = y10 as u8;
+                    *py1.add(1) = y11 as u8;
+                    
+                    let avg_r = ((r00 + r01 + r10 + r11) >> 2) as i32;
+                    let avg_g = ((g00 + g01 + g10 + g11) >> 2) as i32;
+                    let avg_b = ((b00 + b01 + b10 + b11) >> 2) as i32;
+                    
+                    let u_val = ((-38 * avg_r - 74 * avg_g + 112 * avg_b + 128) >> 8) + 128;
+                    let v_val = ((112 * avg_r - 94 * avg_g - 18 * avg_b + 128) >> 8) + 128;
+                    
+                    *pu = u_val as u8;
+                    *pv = v_val as u8;
+                    
+                    p0 = p0.add(8);
+                    p1 = p1.add(8);
+                    py0 = py0.add(2);
+                    py1 = py1.add(2);
+                    pu = pu.add(1);
+                    pv = pv.add(1);
+                }
+            }
+        }
+    }
 }
 
 /// openh264 0.6's `YUVSource` trait (dimensions + strides + y/u/v accessors).

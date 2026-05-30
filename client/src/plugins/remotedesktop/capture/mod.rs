@@ -28,6 +28,42 @@ pub enum CaptureSource {
     Window(usize),
 }
 
+#[cfg(windows)]
+struct GdiGridState {
+    width: usize,
+    height: usize,
+    persistent_bgra: Vec<u8>,
+    prev_hashes: Vec<u64>,
+}
+
+#[cfg(windows)]
+fn hash_block(bgra: &[u8], w: usize, h: usize, bx: usize, by: usize, block_w: usize, block_h: usize) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    let x_start = bx * 64;
+    let y_start = by * 64;
+    
+    for r in 0..block_h {
+        let row_offset = (y_start + r) * w * 4 + x_start * 4;
+        let row_slice = &bgra[row_offset..row_offset + block_w * 4];
+        
+        let chunks = row_slice.chunks_exact(8);
+        let remainder = chunks.remainder();
+        for chunk in chunks {
+            let val = u64::from_ne_bytes(chunk.try_into().unwrap());
+            hash ^= val;
+            hash = hash.wrapping_mul(0x100000001b3u64);
+        }
+        if !remainder.is_empty() {
+            let mut final_bytes = [0u8; 8];
+            final_bytes[..remainder.len()].copy_from_slice(remainder);
+            let val = u64::from_ne_bytes(final_bytes);
+            hash ^= val;
+            hash = hash.wrapping_mul(0x100000001b3u64);
+        }
+    }
+    hash
+}
+
 pub fn capture_loop(
     state: Arc<RemoteDesktopState>,
     tx: mpsc::Sender<ClientResponse>,
@@ -259,6 +295,9 @@ pub fn capture_loop(
     let mut last_encode_time = std::time::Instant::now();
     let mut consecutive_dxgi_errors = 0;
 
+    #[cfg(windows)]
+    let mut gdi_grid_state: Option<GdiGridState> = None;
+
     // Trigger initial GDI capture if using GDI
     #[cfg(windows)]
     if let CaptureBackend::Gdi(gdi_cap) = &capture_backend {
@@ -453,13 +492,119 @@ pub fn capture_loop(
         #[cfg(not(windows))]
         let bgra_slice: &[u8] = &[];
 
+        let mut force_encode_frame = force_keyframe
+            || frame_count == 0
+            || frame_start.duration_since(last_encode_time).as_secs() >= 2;
+        let mut has_changes = true;
+        let mut skip_full_yuv = false;
+        let mut changed_blocks_list = Vec::new();
+
+        #[cfg(windows)]
+        let bgra_to_process = if !use_dxgi {
+            if bgra_slice.is_empty() {
+                bgra_slice
+            } else {
+                let pw = physical_w as usize;
+                let ph = physical_h as usize;
+                
+                if gdi_grid_state.as_ref().map_or(true, |s| s.width != pw || s.height != ph) {
+                    let grid_w = (pw + 63) / 64;
+                    let grid_h = (ph + 63) / 64;
+                    gdi_grid_state = Some(GdiGridState {
+                        width: pw,
+                        height: ph,
+                        persistent_bgra: vec![0u8; pw * ph * 4],
+                        prev_hashes: vec![0u64; grid_w * grid_h],
+                    });
+                    force_encode_frame = true;
+                }
+                
+                if let Some(state) = &mut gdi_grid_state {
+                    let grid_w = (pw + 63) / 64;
+                    let grid_h = (ph + 63) / 64;
+                    let total_blocks = grid_w * grid_h;
+                    
+                    let mut hashes = vec![0u64; total_blocks];
+                    use rayon::prelude::*;
+                    hashes.par_iter_mut().enumerate().for_each(|(idx, h)| {
+                        let by = idx / grid_w;
+                        let bx = idx % grid_w;
+                        let x_start = bx * 64;
+                        let y_start = by * 64;
+                        let block_w = std::cmp::min(64, pw - x_start);
+                        let block_h = std::cmp::min(64, ph - y_start);
+                        *h = hash_block(bgra_slice, pw, ph, bx, by, block_w, block_h);
+                    });
+                    
+                    for (idx, &hash) in hashes.iter().enumerate() {
+                        let by = idx / grid_w;
+                        let bx = idx % grid_w;
+                        
+                        if force_encode_frame || state.prev_hashes[idx] != hash {
+                            state.prev_hashes[idx] = hash;
+                            
+                            let x_start = bx * 64;
+                            let y_start = by * 64;
+                            let block_w = std::cmp::min(64, pw - x_start);
+                            let block_h = std::cmp::min(64, ph - y_start);
+                            
+                            changed_blocks_list.push((bx, by, block_w, block_h));
+                            
+                            if needs_scaling {
+                                for r in 0..block_h {
+                                    let offset = (y_start + r) * pw * 4 + x_start * 4;
+                                    let len = block_w * 4;
+                                    state.persistent_bgra[offset..offset + len]
+                                        .copy_from_slice(&bgra_slice[offset..offset + len]);
+                                }
+                            }
+                        }
+                    }
+                    
+                    let changed_blocks = changed_blocks_list.len();
+                    
+                    // Adaptive threshold: use block-level YUV only if few blocks changed and not forced keyframe
+                    if !needs_scaling && changed_blocks <= total_blocks * 15 / 100 && !force_encode_frame {
+                        skip_full_yuv = true;
+                    }
+                    
+                    if changed_blocks == 0 && !force_encode_frame {
+                        has_changes = false;
+                    }
+                    
+                    &state.persistent_bgra
+                } else {
+                    bgra_slice
+                }
+            }
+        } else {
+            bgra_slice
+        };
+
+        #[cfg(not(windows))]
+        let bgra_to_process: &[u8] = &[];
+
+        if !use_dxgi && !has_changes {
+            frame_count += 1;
+            let elapsed = frame_start.elapsed();
+            if elapsed < frame_interval {
+                std::thread::sleep(frame_interval - elapsed);
+            }
+            continue;
+        }
+
         if is_nv12 {
             // Already NV12
         } else if use_dxgi {
             // DXGI unchanged frame under force_encode: keep previous YUV planes
+        } else if skip_full_yuv {
+            // Convert only the changed blocks directly to YUV!
+            for (bx, by, block_w, block_h) in &changed_blocks_list {
+                yuv_planes.convert_block_bgra(bgra_slice, physical_w as usize, *bx, *by, *block_w, *block_h);
+            }
         } else if needs_scaling {
             nearest_neighbor_scale(
-                bgra_slice,
+                bgra_to_process,
                 physical_w as usize,
                 physical_h as usize,
                 &mut scaled_bgra_buffer,
