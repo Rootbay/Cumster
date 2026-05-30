@@ -26,7 +26,35 @@ pub fn get_screen_dimensions() -> (i32, i32) {
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        type CGDirectDisplayID = u32;
+        #[repr(C)]
+        struct CGPoint {
+            x: f64,
+            y: f64,
+        }
+        #[repr(C)]
+        struct CGSize {
+            width: f64,
+            height: f64,
+        }
+        #[repr(C)]
+        struct CGRect {
+            origin: CGPoint,
+            size: CGSize,
+        }
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGMainDisplayID() -> CGDirectDisplayID;
+            fn CGDisplayBounds(display: CGDirectDisplayID) -> CGRect;
+        }
+        unsafe {
+            let bounds = CGDisplayBounds(CGMainDisplayID());
+            (bounds.size.width as i32, bounds.size.height as i32)
+        }
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         (1920, 1080)
     }

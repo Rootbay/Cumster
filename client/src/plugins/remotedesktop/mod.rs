@@ -14,6 +14,8 @@ pub mod bench;
 pub mod windows;
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(target_os = "macos")]
+pub mod macos;
 
 // Re-export shared modules at root level
 pub use shared::scale;
@@ -61,7 +63,7 @@ fn hash_block(bgra: &[u8], w: usize, h: usize, bx: usize, by: usize, block_w: us
     hash
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub fn inject_mouse_input(
     x: f32,
     y: f32,
@@ -87,9 +89,16 @@ pub fn inject_mouse_input(
             monitor_left, monitor_top, monitor_width, monitor_height,
         );
     }
+    #[cfg(target_os = "macos")]
+    {
+        macos::input::inject_mouse_input(
+            x, y, button, action, target_hwnd_val,
+            monitor_left, monitor_top, monitor_width, monitor_height,
+        );
+    }
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub fn inject_key_input(vk_code: u16, action: ::shared::models::remotedesktop::KeyAction, target_hwnd_val: usize) {
     #[cfg(windows)]
     {
@@ -98,6 +107,10 @@ pub fn inject_key_input(vk_code: u16, action: ::shared::models::remotedesktop::K
     #[cfg(target_os = "linux")]
     {
         linux::input::inject_key_input(vk_code, action, target_hwnd_val);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos::input::inject_key_input(vk_code, action, target_hwnd_val);
     }
 }
 
@@ -299,7 +312,7 @@ impl Plugin for RemoteDesktopPlugin {
                 button,
                 action,
             } => {
-                #[cfg(any(windows, target_os = "linux"))]
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
                 {
                     let hwnd = self.state.target_hwnd.load(Ordering::Relaxed);
                     if x >= 0.0 && y >= 0.0 {
@@ -317,7 +330,7 @@ impl Plugin for RemoteDesktopPlugin {
             }
 
             RemoteDesktopAction::KeyInput { vk_code, action } => {
-                #[cfg(any(windows, target_os = "linux"))]
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
                 {
                     let hwnd = self.state.target_hwnd.load(Ordering::Relaxed);
                     inject_key_input(vk_code, action, hwnd);
@@ -371,6 +384,29 @@ impl Plugin for RemoteDesktopPlugin {
                     let plugin_id = self.id();
                     tokio::task::spawn_blocking(move || {
                         match linux::capture::enumerate_monitors() {
+                            Ok(monitors) => {
+                                let resp = RemoteDesktopResponse::Monitors { monitors };
+                                if let Ok(encoded) = bincode::serialize(&resp) {
+                                    let _ = tx.blocking_send(ClientResponse {
+                                        origin_plugin_id: plugin_id,
+                                        status: ResponseStatus::Success,
+                                        message: None,
+                                        data: Some(encoded),
+                                    });
+                                }
+                            }
+                            Err(e) => {
+                                tracing::error!("Failed to enumerate monitors: {}", e);
+                            }
+                        }
+                    });
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    let tx = self.response_tx.clone();
+                    let plugin_id = self.id();
+                    tokio::task::spawn_blocking(move || {
+                        match macos::capture::enumerate_monitors() {
                             Ok(monitors) => {
                                 let resp = RemoteDesktopResponse::Monitors { monitors };
                                 if let Ok(encoded) = bincode::serialize(&resp) {
@@ -522,6 +558,36 @@ pub fn capture_loop(
         }
     }
 
+    #[cfg(target_os = "macos")]
+    if !is_window_capture {
+        let mut populated_state = false;
+        if let Ok(monitors) = macos::capture::enumerate_monitors() {
+            let selected_monitor = monitors.iter().find(|m| m.id == selected_idx);
+            if selected_monitor.is_none() && !monitors.is_empty() {
+                tracing::warn!("Selected monitor #{} not found, defaulting to monitor #0", selected_idx);
+                selected_idx = 0;
+            }
+            if let Some(m) = monitors.iter().find(|m| m.id == selected_idx) {
+                physical_w_i32 = i32::from(m.width);
+                physical_h_i32 = i32::from(m.height);
+                state.monitor_left.store(m.left, Ordering::Relaxed);
+                state.monitor_top.store(m.top, Ordering::Relaxed);
+                state.monitor_width.store(i32::from(m.width), Ordering::Relaxed);
+                state.monitor_height.store(i32::from(m.height), Ordering::Relaxed);
+                populated_state = true;
+            }
+        }
+        if !populated_state {
+            let (vw, vh) = shared::utils::get_screen_dimensions();
+            physical_w_i32 = vw;
+            physical_h_i32 = vh;
+            state.monitor_left.store(0, Ordering::Relaxed);
+            state.monitor_top.store(0, Ordering::Relaxed);
+            state.monitor_width.store(vw, Ordering::Relaxed);
+            state.monitor_height.store(vh, Ordering::Relaxed);
+        }
+    }
+
     if physical_w_i32 == 0 || physical_h_i32 == 0 {
         let (vw, vh) = shared::utils::get_screen_dimensions();
         physical_w_i32 = vw;
@@ -636,9 +702,22 @@ pub fn capture_loop(
         linux::CaptureBackend::X11(x11_cap)
     };
 
-    #[cfg(all(not(windows), not(target_os = "linux")))]
+    #[cfg(target_os = "macos")]
     let mut capture_backend = {
-        anyhow::bail!("Screen capture only supported on Windows and Linux")
+        let monitor_left = state.monitor_left.load(Ordering::Relaxed);
+        let monitor_top = state.monitor_top.load(Ordering::Relaxed);
+        let macos_cap = macos::capture::init_macos(state.clone(), selected_idx, monitor_left, monitor_top, physical_w, physical_h)?;
+        tracing::info!(
+            "Using SOTA macOS CoreGraphics capture, target dimensions: {}x{}",
+            screen_w,
+            screen_h
+        );
+        macos::CaptureBackend::Macos(macos_cap)
+    };
+
+    #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
+    let mut capture_backend = {
+        anyhow::bail!("Screen capture only supported on Windows, Linux, and macOS")
     };
 
     let initial_quality = state.quality.load(Ordering::Acquire);
@@ -676,7 +755,7 @@ pub fn capture_loop(
 
     let mut grid_state: Option<GridState> = None;
 
-    // Trigger initial capture if using GDI or X11
+    // Trigger initial capture if using GDI, X11 or MacOS
     #[cfg(windows)]
     if let windows::CaptureBackend::Gdi(gdi_cap) = &capture_backend {
         gdi_cap.capture_async_trigger();
@@ -684,6 +763,10 @@ pub fn capture_loop(
     #[cfg(target_os = "linux")]
     if let linux::CaptureBackend::X11(x11_cap) = &capture_backend {
         x11_cap.capture_async_trigger();
+    }
+    #[cfg(target_os = "macos")]
+    if let macos::CaptureBackend::Macos(macos_cap) = &capture_backend {
+        macos_cap.capture_async_trigger();
     }
 
     while state.capturing.load(Ordering::Acquire) {
@@ -855,9 +938,26 @@ pub fn capture_loop(
             }
         }
 
-        #[cfg(all(not(windows), not(target_os = "linux")))]
+        #[cfg(target_os = "macos")]
         {
-            tracing::error!("Screen capture only supported on Windows and Linux");
+            match &mut capture_backend {
+                macos::CaptureBackend::Macos(macos_cap) => {
+                    if let Err(e) = macos_cap.capture_async_wait() {
+                        tracing::warn!("macOS async capture wait failed: {}", e);
+                        let elapsed = frame_start.elapsed();
+                        if elapsed < frame_interval {
+                            std::thread::sleep(frame_interval - elapsed);
+                        }
+                        continue;
+                    }
+                    macos_cap.capture_async_trigger();
+                }
+            }
+        }
+
+        #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
+        {
+            tracing::error!("Screen capture only supported on Windows, Linux, and macOS");
             break;
         }
 
@@ -901,7 +1001,20 @@ pub fn capture_loop(
                 }
             }
         };
-        #[cfg(all(not(windows), not(target_os = "linux")))]
+        #[cfg(target_os = "macos")]
+        let bgra_slice = unsafe {
+            match &capture_backend {
+                macos::CaptureBackend::Macos(macos_cap) => {
+                    let ptr = macos_cap.get_front_pixel_ptr();
+                    if ptr.is_null() {
+                        &[]
+                    } else {
+                        std::slice::from_raw_parts(ptr as *const u8, physical_pixel_count * 4)
+                    }
+                }
+            }
+        };
+        #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
         let bgra_slice: &[u8] = &[];
 
         let mut force_encode_frame = force_keyframe

@@ -10,6 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 pub mod linux;
 pub mod win;
+pub mod macos;
 pub mod report;
 
 use crate::plugins::remotedesktop::shared::yuv::Yuv420Planes;
@@ -20,6 +21,8 @@ use crate::plugins::remotedesktop::bench::report::{FrameMetric, print_summary_re
 use crate::plugins::remotedesktop::bench::win::CaptureBackend;
 #[cfg(target_os = "linux")]
 use crate::plugins::remotedesktop::bench::linux::CaptureBackend;
+#[cfg(target_os = "macos")]
+use crate::plugins::remotedesktop::bench::macos::CaptureBackend;
 
 pub fn run_benchmark(
     monitor_index: u8,
@@ -47,7 +50,9 @@ pub fn run_benchmark(
     let monitors = crate::plugins::dxgi_capture::enumerate_monitors()?;
     #[cfg(target_os = "linux")]
     let monitors = crate::plugins::remotedesktop::linux::capture::enumerate_monitors()?;
-    #[cfg(all(not(windows), not(target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    let monitors = crate::plugins::remotedesktop::macos::capture::enumerate_monitors()?;
+    #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
     let monitors: Vec<shared::models::remotedesktop::MonitorInfo> = Vec::new();
     
     for m in &monitors {
@@ -238,7 +243,35 @@ pub fn run_benchmark(
         CaptureBackend::X11(x11_cap)
     };
 
-    #[cfg(all(not(windows), not(target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    let mut capture_backend = {
+        let macos_cap = crate::plugins::remotedesktop::macos::capture::init_macos(
+            std::sync::Arc::new(crate::plugins::remotedesktop::RemoteDesktopState {
+                capturing: std::sync::atomic::AtomicBool::new(true),
+                fps: std::sync::atomic::AtomicU8::new(target_fps),
+                quality: std::sync::atomic::AtomicU8::new(quality),
+                keyframe_requested: std::sync::atomic::AtomicBool::new(false),
+                sequence: std::sync::atomic::AtomicU64::new(0),
+                target_hwnd: std::sync::atomic::AtomicUsize::new(0),
+                cursor_x: std::sync::atomic::AtomicU32::new(0),
+                cursor_y: std::sync::atomic::AtomicU32::new(0),
+                cursor_visible: std::sync::atomic::AtomicBool::new(true),
+                monitor_left: std::sync::atomic::AtomicI32::new(0),
+                monitor_top: std::sync::atomic::AtomicI32::new(0),
+                monitor_width: std::sync::atomic::AtomicI32::new(screen_w),
+                monitor_height: std::sync::atomic::AtomicI32::new(screen_h),
+            }),
+            selected_idx,
+            0,
+            0,
+            physical_w,
+            physical_h,
+        )?;
+        println!("  -> \x1b[1;32mmacOS CoreGraphics Capture active\x1b[0m: {}x{}", screen_w, screen_h);
+        CaptureBackend::Macos(macos_cap)
+    };
+
+    #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
     let mut capture_backend = {
         anyhow::bail!("CLI Remote Desktop benchmark is not supported on this platform.");
     };
@@ -291,10 +324,14 @@ pub fn run_benchmark(
     #[cfg(windows)]
     let mut gdi_grid_state: Option<crate::plugins::remotedesktop::bench::win::GdiGridState> = None;
 
-    // Trigger initial capture if using Linux X11 SOTA
+    // Trigger initial capture if using Linux X11 or MacOS SOTA
     #[cfg(target_os = "linux")]
     if let CaptureBackend::X11(x11_cap) = &capture_backend {
         x11_cap.capture_async_trigger();
+    }
+    #[cfg(target_os = "macos")]
+    if let CaptureBackend::Macos(macos_cap) = &capture_backend {
+        macos_cap.capture_async_trigger();
     }
 
     while benchmark_start.elapsed() < duration {
@@ -394,6 +431,21 @@ pub fn run_benchmark(
             }
         }
 
+        #[cfg(target_os = "macos")]
+        match &mut capture_backend {
+            CaptureBackend::Macos(macos_cap) => {
+                if let Err(e) = macos_cap.capture_async_wait() {
+                    eprintln!("macOS Capture Wait Error: {}", e);
+                    let elapsed = frame_start.elapsed();
+                    if elapsed < frame_interval {
+                        std::thread::sleep(frame_interval - elapsed);
+                    }
+                    continue;
+                }
+                macos_cap.capture_async_trigger();
+            }
+        }
+
         let capture_elapsed = cap_start.elapsed();
 
         #[cfg(windows)]
@@ -420,7 +472,21 @@ pub fn run_benchmark(
             }
         };
 
-        #[cfg(all(not(windows), not(target_os = "linux")))]
+        #[cfg(target_os = "macos")]
+        let bgra_slice = unsafe {
+            match &capture_backend {
+                CaptureBackend::Macos(macos_cap) => {
+                    let ptr = macos_cap.get_front_pixel_ptr();
+                    if ptr.is_null() {
+                        &[]
+                    } else {
+                        std::slice::from_raw_parts(ptr as *const u8, physical_pixel_count * 4)
+                    }
+                }
+            }
+        };
+
+        #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
         let bgra_slice: &[u8] = &[];
 
         let mut force_encode_frame = is_keyframe

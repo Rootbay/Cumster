@@ -81,7 +81,9 @@ pub fn print_summary_report(
     let backend_str = if use_dxgi {
         "\x1b[1;32mDXGI Desktop Duplication (GPU-accelerated)\x1b[0m"
     } else {
-        if _is_linux {
+        if cfg!(target_os = "macos") {
+            "\x1b[1;32mCGDisplayCreateImage + Dynamic Cursor Blending (SOTA)\x1b[0m"
+        } else if _is_linux {
             "\x1b[1;32mX11 MIT-SHM + XFixes (SOTA)\x1b[0m"
         } else {
             "\x1b[1;33mGDI BitBlt (Fallback)\x1b[0m"

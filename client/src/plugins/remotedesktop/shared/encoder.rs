@@ -6,7 +6,9 @@ pub struct UniversalEncoder {
     inner: crate::plugins::remotedesktop::windows::mf_encoder::MfEncoder,
     #[cfg(target_os = "linux")]
     inner: LinuxEncoder,
-    #[cfg(all(not(windows), not(target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    inner: openh264::encoder::Encoder,
+    #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
     inner: (),
 }
 
@@ -55,9 +57,26 @@ impl UniversalEncoder {
                 }
             }
         }
-        #[cfg(all(not(windows), not(target_os = "linux")))]
+        #[cfg(target_os = "macos")]
         {
-            anyhow::bail!("Video encoding only supported on Windows and Linux")
+            let threads = std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4)
+                .min(8) as u16;
+            let config = openh264::encoder::EncoderConfig::new()
+                .set_bitrate_bps(bitrate)
+                .max_frame_rate(fps as f32)
+                .rate_control_mode(openh264::encoder::RateControlMode::Timestamp)
+                .usage_type(openh264::encoder::UsageType::ScreenContentRealTime)
+                .enable_skip_frame(true)
+                .set_multiple_thread_idc(threads);
+            let api = openh264::OpenH264API::from_source();
+            let openh264_enc = openh264::encoder::Encoder::with_api_config(api, config)?;
+            Ok(Self { inner: openh264_enc })
+        }
+        #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
+        {
+            anyhow::bail!("Video encoding only supported on Windows, Linux, and macOS")
         }
     }
 
@@ -84,7 +103,17 @@ impl UniversalEncoder {
                 }
             }
         }
-        #[cfg(all(not(windows), not(target_os = "linux")))]
+        #[cfg(target_os = "macos")]
+        {
+            unsafe {
+                let raw = self.inner.raw_api();
+                let mut bitrate_val: i32 = new_bitrate as i32;
+                let _ = raw.set_option(8, std::ptr::addr_of_mut!(bitrate_val).cast());
+                let mut fps_val: f32 = f32::from(fps);
+                let _ = raw.set_option(6, std::ptr::addr_of_mut!(fps_val).cast());
+            }
+        }
+        #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
         {
             let _ = new_bitrate;
             let _ = quality;
@@ -107,7 +136,11 @@ impl UniversalEncoder {
                 LinuxEncoder::OpenH264(_) => false,
             }
         }
-        #[cfg(all(not(windows), not(target_os = "linux")))]
+        #[cfg(target_os = "macos")]
+        {
+            false
+        }
+        #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
         {
             false
         }
@@ -139,11 +172,25 @@ impl UniversalEncoder {
                 }
             }
         }
-        #[cfg(all(not(windows), not(target_os = "linux")))]
+        #[cfg(target_os = "macos")]
+        {
+            if is_keyframe {
+                self.inner.force_intra_frame();
+            }
+            self.inner.encode(yuv_planes).map(|bitstream| {
+                let actual_frame_type = bitstream.frame_type();
+                let actual_is_keyframe = actual_frame_type == openh264::encoder::FrameType::IDR
+                    || actual_frame_type == openh264::encoder::FrameType::I;
+                let mut temp_buf = Vec::new();
+                bitstream.write_vec(&mut temp_buf);
+                (temp_buf, actual_is_keyframe)
+            })
+        }
+        #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
         {
             let _ = yuv_planes;
             let _ = is_keyframe;
-            anyhow::bail!("Video encoding only supported on Windows and Linux")
+            anyhow::bail!("Video encoding only supported on Windows, Linux, and macOS")
         }
     }
 }
