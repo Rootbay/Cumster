@@ -4,13 +4,11 @@ use anyhow::Result;
 use std::sync::{Arc, Mutex, Condvar};
 use std::sync::atomic::Ordering;
 use crate::plugins::remotedesktop::RemoteDesktopState;
+use screencapturekit::prelude::*;
+use screencapturekit::cv::{CVPixelBufferLockFlags};
 
 pub type CGDirectDisplayID = u32;
 pub type CGError = i32;
-pub type CGImageRef = *mut std::ffi::c_void;
-pub type CGContextRef = *mut std::ffi::c_void;
-pub type CGColorSpaceRef = *mut std::ffi::c_void;
-pub type CFStringRef = *mut std::ffi::c_void;
 pub type CGEventRef = *mut std::ffi::c_void;
 
 #[repr(C)]
@@ -34,8 +32,6 @@ pub struct CGRect {
     pub size: CGSize,
 }
 
-pub const kCGColorSpaceSRGB: &[u8] = b"kCGColorSpaceSRGB\0";
-
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
     pub fn CGMainDisplayID() -> CGDirectDisplayID;
@@ -46,29 +42,7 @@ extern "C" {
         display_count: *mut u32,
     ) -> CGError;
     
-    pub fn CGDisplayCreateImage(display: CGDirectDisplayID) -> CGImageRef;
-    
     pub fn CGDisplayBounds(display: CGDirectDisplayID) -> CGRect;
-    
-    pub fn CGImageRelease(image: CGImageRef);
-    
-    pub fn CGColorSpaceCreateWithName(name: CFStringRef) -> CGColorSpaceRef;
-    
-    pub fn CGColorSpaceRelease(space: CGColorSpaceRef);
-    
-    pub fn CGBitmapContextCreate(
-        data: *mut std::ffi::c_void,
-        width: usize,
-        height: usize,
-        bitsPerComponent: usize,
-        bytesPerRow: usize,
-        space: CGColorSpaceRef,
-        bitmapInfo: u32,
-    ) -> CGContextRef;
-    
-    pub fn CGContextDrawImage(c: CGContextRef, rect: CGRect, image: CGImageRef);
-    
-    pub fn CGContextRelease(c: CGContextRef);
     
     pub fn CGEventCreate(source: *mut std::ffi::c_void) -> CGEventRef;
     
@@ -118,11 +92,123 @@ pub struct MacosCaptureShared {
 
 pub struct MacosCapture {
     pub shared: Arc<MacosCaptureShared>,
-    pub worker_thread: Option<std::thread::JoinHandle<()>>,
+    pub stream: Option<SCStream>,
 }
 
 unsafe impl Send for MacosCapture {}
 unsafe impl Sync for MacosCapture {}
+
+struct SCKitOutputHandler {
+    shared: Arc<MacosCaptureShared>,
+    state_arc: Arc<RemoteDesktopState>,
+}
+
+impl SCStreamOutputTrait for SCKitOutputHandler {
+    fn did_output_sample_buffer(&self, sample: CMSampleBuffer, of_type: SCStreamOutputType) {
+        if of_type != SCStreamOutputType::Screen {
+            return;
+        }
+
+        let mut state = self.shared.state.lock().unwrap();
+        if state.stop_requested {
+            return;
+        }
+
+        if state.capture_requested {
+            if let Some(pixel_buffer) = sample.image_buffer() {
+                if let Ok(guard) = pixel_buffer.lock(CVPixelBufferLockFlags::READ_ONLY) {
+                    let back_idx = state.back_idx;
+                    if let Some(buffer) = &mut state.buffers[back_idx] {
+                        let src = guard.as_slice();
+                        let dest = &mut buffer.data;
+                        let row_len = (state.physical_w * 4) as usize;
+                        let bytes_per_row = guard.bytes_per_row() as usize;
+
+                        for r in 0..state.physical_h as usize {
+                            let src_offset = r * bytes_per_row;
+                            let dest_offset = r * row_len;
+                            if src_offset + row_len <= src.len() && dest_offset + row_len <= dest.len() {
+                                dest[dest_offset..dest_offset + row_len].copy_from_slice(&src[src_offset..src_offset + row_len]);
+                            }
+                        }
+
+                        // Premium Dynamic Cursor Blending
+                        let show_cursor = self.state_arc.cursor_visible.load(Ordering::Acquire);
+                        let event = unsafe { CGEventCreate(std::ptr::null_mut()) };
+                        if !event.is_null() {
+                            let cursor_pos = unsafe { CGEventGetLocation(event) };
+                            unsafe { CFRelease(event) };
+
+                            self.state_arc.cursor_x.store((cursor_pos.x * 65536.0) as u32, Ordering::Release);
+                            self.state_arc.cursor_y.store((cursor_pos.y * 65536.0) as u32, Ordering::Release);
+                            self.state_arc.cursor_visible.store(true, Ordering::Release);
+
+                            if show_cursor {
+                                let cx = cursor_pos.x as i32 - state.monitor_left;
+                                let cy = cursor_pos.y as i32 - state.monitor_top;
+
+                                // standard 12x20 arrow cursor
+                                const CURSOR_MASK: [[u8; 12]; 20] = [
+                                    [1,1,0,0,0,0,0,0,0,0,0,0],
+                                    [1,2,1,0,0,0,0,0,0,0,0,0],
+                                    [1,2,2,1,0,0,0,0,0,0,0,0],
+                                    [1,2,2,2,1,0,0,0,0,0,0,0],
+                                    [1,2,2,2,2,1,0,0,0,0,0,0],
+                                    [1,2,2,2,2,2,1,0,0,0,0,0],
+                                    [1,2,2,2,2,2,2,1,0,0,0,0],
+                                    [1,2,2,2,2,2,2,2,1,0,0,0],
+                                    [1,2,2,2,2,2,2,2,2,1,0,0],
+                                    [1,2,2,2,2,2,2,2,2,2,1,0],
+                                    [1,2,2,2,2,2,1,1,1,1,1,1],
+                                    [1,2,2,1,2,2,1,0,0,0,0,0],
+                                    [1,2,1,0,1,2,2,1,0,0,0,0],
+                                    [1,1,0,0,1,2,2,1,0,0,0,0],
+                                    [0,0,0,0,0,1,2,2,1,0,0,0],
+                                    [0,0,0,0,0,1,2,2,1,0,0,0],
+                                    [0,0,0,0,0,0,1,2,2,1,0,0],
+                                    [0,0,0,0,0,0,1,2,2,1,0,0],
+                                    [0,0,0,0,0,0,0,1,1,0,0,0],
+                                    [0,0,0,0,0,0,0,0,0,0,0,0],
+                                ];
+
+                                for y in 0..20 {
+                                    let dest_y = cy + y;
+                                    if dest_y < 0 || dest_y >= state.physical_h as i32 {
+                                        continue;
+                                    }
+                                    for x in 0..12 {
+                                        let dest_x = cx + x;
+                                        if dest_x < 0 || dest_x >= state.physical_w as i32 {
+                                            continue;
+                                        }
+
+                                        let color_type = CURSOR_MASK[y as usize][x as usize];
+                                        if color_type > 0 {
+                                            let dest_offset = ((dest_y * state.physical_w as i32 + dest_x) * 4) as usize;
+                                            if color_type == 1 {
+                                                dest[dest_offset] = 0;     // B
+                                                dest[dest_offset + 1] = 0; // G
+                                                dest[dest_offset + 2] = 0; // R
+                                            } else {
+                                                dest[dest_offset] = 255;     // B
+                                                dest[dest_offset + 1] = 255; // G
+                                                dest[dest_offset + 2] = 255; // R
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        state.frame_ready = true;
+                        state.capture_requested = false;
+                        self.shared.condvar.notify_all();
+                    }
+                }
+            }
+        }
+    }
+}
 
 impl MacosCapture {
     pub fn capture_async_trigger(&self) {
@@ -177,7 +263,7 @@ impl MacosCapture {
 
 impl Drop for MacosCapture {
     fn drop(&mut self) {
-        tracing::info!("MacosCapture: cleaning up resources and joining background thread");
+        tracing::info!("MacosCapture: cleaning up resources and stopping stream");
         
         {
             let mut state = self.shared.state.lock().unwrap();
@@ -186,8 +272,8 @@ impl Drop for MacosCapture {
             self.shared.condvar.notify_all();
         }
         
-        if let Some(handle) = self.worker_thread.take() {
-            let _ = handle.join();
+        if let Some(mut s) = self.stream.take() {
+            let _ = s.stop_capture();
         }
         
         tracing::info!("MacosCapture: resources cleaned up successfully");
@@ -245,197 +331,36 @@ pub fn init_macos(
         condvar: Condvar::new(),
     });
     
-    let shared_clone = shared.clone();
-    let worker_thread = std::thread::spawn(move || {
-        macos_worker_thread_loop(shared_clone, state_arc);
-    });
+    // Set up ScreenCaptureKit Stream
+    let content = SCShareableContent::get().map_err(|e| anyhow::anyhow!("SCShareableContent::get failed: {:?}", e))?;
+    let displays = content.displays();
+    let display = displays.iter().find(|d| d.display_id() == display_id)
+        .or_else(|| displays.first())
+        .ok_or_else(|| anyhow::anyhow!("No displays found for ScreenCaptureKit"))?;
+
+    let filter = SCContentFilter::create()
+        .with_display(display)
+        .build();
+
+    let config = SCStreamConfiguration::new()
+        .with_width(physical_w)
+        .with_height(physical_h)
+        .with_pixel_format(PixelFormat::BGRA)
+        .with_captures_audio(false);
+
+    let mut stream = SCStream::new(&filter, &config);
+    let handler = SCKitOutputHandler {
+        shared: shared.clone(),
+        state_arc: state_arc.clone(),
+    };
+    
+    stream.add_output_handler(handler, SCStreamOutputType::Screen);
+    stream.start_capture().map_err(|e| anyhow::anyhow!("start_capture failed: {:?}", e))?;
     
     Ok(MacosCapture {
         shared,
-        worker_thread: Some(worker_thread),
+        stream: Some(stream),
     })
-}
-
-fn macos_worker_thread_loop(shared: Arc<MacosCaptureShared>, state_arc: Arc<RemoteDesktopState>) {
-    loop {
-        let mut state = shared.state.lock().unwrap();
-        while !state.capture_requested && !state.stop_requested {
-            state = shared.condvar.wait(state).unwrap();
-        }
-        
-        if state.stop_requested {
-            break;
-        }
-        
-        let display_id = state.display_id;
-        let back_idx = state.back_idx;
-        
-        let buffer = match &state.buffers[back_idx] {
-            Some(b) => b,
-            None => {
-                state.capture_requested = false;
-                shared.condvar.notify_all();
-                continue;
-            }
-        };
-        
-        let pixel_ptr = buffer.pixel_ptr;
-        let monitor_left = state.monitor_left;
-        let monitor_top = state.monitor_top;
-        let physical_w = state.physical_w;
-        let physical_h = state.physical_h;
-        
-        drop(state);
-        
-        let result = capture_macos_frame(
-            display_id,
-            pixel_ptr,
-            monitor_left,
-            monitor_top,
-            physical_w,
-            physical_h,
-            &state_arc,
-        );
-        
-        let mut state = shared.state.lock().unwrap();
-        state.capture_requested = false;
-        if result.is_ok() {
-            state.frame_ready = true;
-        } else {
-            state.frame_ready = false;
-        }
-        shared.condvar.notify_all();
-    }
-    tracing::info!("MacosCapture background thread ended");
-}
-
-fn capture_macos_frame(
-    display_id: u32,
-    pixel_ptr: *mut u8,
-    monitor_left: i32,
-    monitor_top: i32,
-    physical_w: u32,
-    physical_h: u32,
-    state: &RemoteDesktopState,
-) -> Result<()> {
-    unsafe {
-        // 1. Capture the screen image
-        let image = CGDisplayCreateImage(display_id);
-        if image.is_null() {
-            anyhow::bail!("CGDisplayCreateImage failed");
-        }
-        
-        // 2. Draw into our bitmap context to convert/scale to BGRA
-        let color_space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB.as_ptr().cast());
-        let context = CGBitmapContextCreate(
-            pixel_ptr as *mut _,
-            physical_w as usize,
-            physical_h as usize,
-            8,
-            (physical_w * 4) as usize,
-            color_space,
-            8198, // kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little (BGRA)
-        );
-        
-        if context.is_null() {
-            CGImageRelease(image);
-            if !color_space.is_null() {
-                CGColorSpaceRelease(color_space);
-            }
-            anyhow::bail!("CGBitmapContextCreate failed");
-        }
-        
-        let rect = CGRect {
-            origin: CGPoint { x: 0.0, y: 0.0 },
-            size: CGSize {
-                width: physical_w as f64,
-                height: physical_h as f64,
-            },
-        };
-        
-        CGContextDrawImage(context, rect, image);
-        
-        // Cleanup context & image resources
-        CGContextRelease(context);
-        CGImageRelease(image);
-        if !color_space.is_null() {
-            CGColorSpaceRelease(color_space);
-        }
-        
-        // 3. Premium Dynamic Cursor Blending
-        let show_cursor = state.cursor_visible.load(Ordering::Acquire);
-        
-        let event = CGEventCreate(std::ptr::null_mut());
-        if !event.is_null() {
-            let cursor_pos = CGEventGetLocation(event);
-            CFRelease(event);
-            
-            // Track cursor coordinates globally in state
-            state.cursor_x.store((cursor_pos.x * 65536.0) as u32, Ordering::Release);
-            state.cursor_y.store((cursor_pos.y * 65536.0) as u32, Ordering::Release);
-            state.cursor_visible.store(true, Ordering::Release);
-            
-            if show_cursor {
-                let cx = cursor_pos.x as i32 - monitor_left;
-                let cy = cursor_pos.y as i32 - monitor_top;
-                
-                // standard 12x20 arrow cursor
-                // 1 = black, 2 = white, 0 = transparent
-                const CURSOR_MASK: [[u8; 12]; 20] = [
-                    [1,1,0,0,0,0,0,0,0,0,0,0],
-                    [1,2,1,0,0,0,0,0,0,0,0,0],
-                    [1,2,2,1,0,0,0,0,0,0,0,0],
-                    [1,2,2,2,1,0,0,0,0,0,0,0],
-                    [1,2,2,2,2,1,0,0,0,0,0,0],
-                    [1,2,2,2,2,2,1,0,0,0,0,0],
-                    [1,2,2,2,2,2,2,1,0,0,0,0],
-                    [1,2,2,2,2,2,2,2,1,0,0,0],
-                    [1,2,2,2,2,2,2,2,2,1,0,0],
-                    [1,2,2,2,2,2,2,2,2,2,1,0],
-                    [1,2,2,2,2,2,1,1,1,1,1,1],
-                    [1,2,2,1,2,2,1,0,0,0,0,0],
-                    [1,2,1,0,1,2,2,1,0,0,0,0],
-                    [1,1,0,0,1,2,2,1,0,0,0,0],
-                    [0,0,0,0,0,1,2,2,1,0,0,0],
-                    [0,0,0,0,0,1,2,2,1,0,0,0],
-                    [0,0,0,0,0,0,1,2,2,1,0,0],
-                    [0,0,0,0,0,0,1,2,2,1,0,0],
-                    [0,0,0,0,0,0,0,1,1,0,0,0],
-                    [0,0,0,0,0,0,0,0,0,0,0,0],
-                ];
-                
-                let bgra_buffer = std::slice::from_raw_parts_mut(pixel_ptr, (physical_w * physical_h * 4) as usize);
-                
-                for y in 0..20 {
-                    let dest_y = cy + y;
-                    if dest_y < 0 || dest_y >= physical_h as i32 {
-                        continue;
-                    }
-                    for x in 0..12 {
-                        let dest_x = cx + x;
-                        if dest_x < 0 || dest_x >= physical_w as i32 {
-                            continue;
-                        }
-                        
-                        let color_type = CURSOR_MASK[y as usize][x as usize];
-                        if color_type > 0 {
-                            let dest_offset = ((dest_y * physical_w as i32 + dest_x) * 4) as usize;
-                            if color_type == 1 {
-                                bgra_buffer[dest_offset] = 0;     // B
-                                bgra_buffer[dest_offset + 1] = 0; // G
-                                bgra_buffer[dest_offset + 2] = 0; // R
-                            } else {
-                                bgra_buffer[dest_offset] = 255;     // B
-                                bgra_buffer[dest_offset + 1] = 255; // G
-                                bgra_buffer[dest_offset + 2] = 255; // R
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
 }
 
 pub fn enumerate_monitors() -> Result<Vec<shared::models::remotedesktop::MonitorInfo>> {
