@@ -46,6 +46,8 @@ pub fn Shell(hwid: String) -> Element {
     let mut active_session_id = use_signal(String::new);
     let mut fast_polls_remaining = use_signal(|| 0u32);
     let mut is_spawning = use_signal(|| false);
+    let mut command_history = use_signal(Vec::<String>::new);
+    let mut history_index = use_signal(|| None::<usize>);
 
     let is_mounted = use_hook(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)));
 
@@ -326,6 +328,8 @@ pub fn Shell(hwid: String) -> Element {
         let mut terminal_output = terminal_output.clone();
         let mut input_val = input_val.clone();
         let mut fast_polls_remaining = fast_polls_remaining.clone();
+        let mut command_history = command_history.clone();
+        let mut history_index = history_index.clone();
         move || {
             let current_hwid = hwid_submit.clone();
             if current_hwid.is_empty() || input_val().trim().is_empty() {
@@ -334,6 +338,12 @@ pub fn Shell(hwid: String) -> Element {
             fast_polls_remaining.set(25);
 
             let cmd = input_val().clone();
+            command_history.with_mut(|h| {
+                if h.last() != Some(&cmd) {
+                    h.push(cmd.clone());
+                }
+            });
+            history_index.set(None);
             input_val.set(String::new());
 
             let session_id = active_session_id().clone();
@@ -474,11 +484,43 @@ pub fn Shell(hwid: String) -> Element {
 
     let handle_keydown = {
         let submit_command = submit_command.clone();
+        let command_history = command_history.clone();
+        let mut history_index = history_index.clone();
+        let mut input_val = input_val.clone();
         move |e: Event<KeyboardData>| {
             if e.key() == Key::Enter {
                 e.prevent_default();
                 let mut run_submit = submit_command.clone();
                 run_submit();
+            } else if e.key() == Key::ArrowUp {
+                e.prevent_default();
+                let history = command_history.read();
+                if !history.is_empty() {
+                    let current_idx = *history_index.peek();
+                    let next_idx = match current_idx {
+                        Some(idx) => if idx > 0 { Some(idx - 1) } else { Some(0) },
+                        None => Some(history.len() - 1),
+                    };
+                    if let Some(idx) = next_idx {
+                        history_index.set(Some(idx));
+                        input_val.set(history[idx].clone());
+                    }
+                }
+            } else if e.key() == Key::ArrowDown {
+                e.prevent_default();
+                let history = command_history.read();
+                if !history.is_empty() {
+                    let current_idx = *history_index.peek();
+                    if let Some(idx) = current_idx {
+                        if idx + 1 < history.len() {
+                            history_index.set(Some(idx + 1));
+                            input_val.set(history[idx + 1].clone());
+                        } else {
+                            history_index.set(None);
+                            input_val.set(String::new());
+                        }
+                    }
+                }
             }
         }
     };
