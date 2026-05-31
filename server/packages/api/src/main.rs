@@ -44,171 +44,11 @@ async fn main() -> Result<()> {
         .connect_with(connection_options)
         .await?;
 
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS clients (
-            hwid TEXT PRIMARY KEY,
-            info_json TEXT NOT NULL,
-            last_seen DATETIME DEFAULT CURRENT_TIMESTAMP
-        );",
-    )
-    .execute(&db)
-    .await?;
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS client_notes (
-            hwid TEXT PRIMARY KEY,
-            note TEXT NOT NULL,
-            FOREIGN KEY(hwid) REFERENCES clients(hwid) ON DELETE CASCADE
-        );",
-    )
-    .execute(&db)
-    .await?;
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS pending_tasks (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            hwid TEXT NOT NULL,
-            task_blob BLOB NOT NULL,
-            FOREIGN KEY(hwid) REFERENCES clients(hwid)
-        );",
-    )
-    .execute(&db)
-    .await?;
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS task_results (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            hwid TEXT NOT NULL,
-            plugin_id INTEGER NOT NULL,
-            status TEXT NOT NULL,
-            message TEXT,
-            data BLOB,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY(hwid) REFERENCES clients(hwid)
-        );",
-    )
-    .execute(&db)
-    .await?;
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS operators (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT UNIQUE NOT NULL,
-            password_hash TEXT NOT NULL,
-            role TEXT NOT NULL DEFAULT 'operator',
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        );",
-    )
-    .execute(&db)
-    .await?;
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS operator_sessions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            operator_id INTEGER NOT NULL,
-            token TEXT UNIQUE NOT NULL,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY(operator_id) REFERENCES operators(id) ON DELETE CASCADE
-        );",
-    )
-    .execute(&db)
-    .await?;
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS activity_log (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            hwid TEXT,
-            action TEXT NOT NULL,
-            plugin_id INTEGER,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        );",
-    )
-    .execute(&db)
-    .await?;
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS hwid_usernames (
-            hwid TEXT PRIMARY KEY,
-            username TEXT NOT NULL
-        );",
-    )
-    .execute(&db)
-    .await?;
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS settings (
-            key TEXT PRIMARY KEY,
-            value TEXT NOT NULL,
-            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        );",
-    )
-    .execute(&db)
-    .await?;
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS builds (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            target TEXT NOT NULL,
-            mode TEXT NOT NULL,
-            config_json TEXT NOT NULL,
-            artifact_path TEXT,
-            artifact_size INTEGER,
-            status TEXT NOT NULL DEFAULT 'success',
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        );",
-    )
-    .execute(&db)
-    .await?;
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS window_watcher_rules (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            hwid TEXT NOT NULL,
-            pattern TEXT NOT NULL,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        );",
-    )
-    .execute(&db)
-    .await?;
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS window_watcher_alerts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            hwid TEXT NOT NULL,
-            window_title TEXT NOT NULL,
-            matched_pattern TEXT NOT NULL,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY(hwid) REFERENCES clients(hwid) ON DELETE CASCADE
-        );",
-    )
-    .execute(&db)
-    .await?;
-
-    // Create performance indexes
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_pending_tasks ON pending_tasks(hwid);")
-        .execute(&db)
+    // Run versioned migrations from the migrations/ directory
+    sqlx::migrate!()
+        .run(&db)
         .await?;
-
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_task_results ON task_results(hwid);")
-        .execute(&db)
-        .await?;
-
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_ww_rules_hwid ON window_watcher_rules(hwid);")
-        .execute(&db)
-        .await?;
-
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_ww_alerts_hwid ON window_watcher_alerts(hwid);")
-        .execute(&db)
-        .await?;
-
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_activity_log ON activity_log(created_at DESC);")
-        .execute(&db)
-        .await?;
-
-    // Migration: add build_log to builds table if not exists
-    let _ = sqlx::query("ALTER TABLE builds ADD COLUMN build_log TEXT DEFAULT '';")
-        .execute(&db)
-        .await;
+    tracing::info!("Database migrations applied successfully");
 
     // Seed default operator if no operators exist
     {
@@ -218,14 +58,22 @@ async fn main() -> Result<()> {
             .await?
             .get("cnt");
         if count == 0 {
-            let default_hash = hash_password("changeme");
+            // Generate a secure random password instead of using a hardcoded default
+            let default_password = uuid::Uuid::new_v4().to_string().replace("-", "");
+            let default_password = &default_password[..16]; // Take first 16 chars
+            let default_hash = hash_password(default_password);
             sqlx::query("INSERT INTO operators (username, password_hash, role) VALUES (?, ?, ?)")
                 .bind("admin")
                 .bind(&default_hash)
                 .bind("admin")
                 .execute(&db)
                 .await?;
-            tracing::info!("Seeded default operator: admin / changeme");
+            tracing::warn!("══════════════════════════════════════════════════");
+            tracing::warn!("  DEFAULT OPERATOR CREATED");
+            tracing::warn!("  Username: admin");
+            tracing::warn!("  Password: {}", default_password);
+            tracing::warn!("  CHANGE THIS PASSWORD IMMEDIATELY!");
+            tracing::warn!("══════════════════════════════════════════════════");
         }
     }
 
@@ -237,13 +85,21 @@ async fn main() -> Result<()> {
             .await?
             .get("cnt");
         if count == 0 {
+            // Generate a random payload encryption key for this deployment
+            let random_payload_key = {
+                let key_uuid1 = uuid::Uuid::new_v4();
+                let key_uuid2 = uuid::Uuid::new_v4();
+                let combined = format!("{}{}", key_uuid1.as_simple(), key_uuid2.as_simple());
+                combined[..64].to_string() // 64 hex chars = 32 bytes
+            };
+
             for (k, v) in [
                 ("theme", "midnight"),
                 ("animations", "true"),
                 ("quic_port", "4433"),
                 ("two_factor", "false"),
                 ("notifications", "true"),
-                ("payload_key", "cumster-c2-payload-aes256-key!!_"),
+                ("payload_key", random_payload_key.as_str()),
                 ("stager_url", "http://127.0.0.1:8081/api/payload"),
             ] {
                 sqlx::query("INSERT INTO settings (key, value) VALUES (?, ?)")
@@ -339,6 +195,8 @@ async fn main() -> Result<()> {
 
     let active_clients_cache = state.active_clients.clone();
     let window_watcher_alerts_cache = state.window_watcher_alerts_cache.clone();
+    let session_cleanup_db = state.db.clone();
+    let session_cleanup_cache = state.operator_sessions.clone();
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
@@ -348,6 +206,28 @@ async fn main() -> Result<()> {
 
             // Prune alerts older than 5 minutes to keep memory footprint minimal
             window_watcher_alerts_cache.retain(|_, last_matched| last_matched.elapsed().as_secs() < 300);
+
+            // Prune expired operator sessions (older than 24 hours)
+            let expired_tokens: Vec<String> = {
+                let rows = sqlx::query(
+                    "DELETE FROM operator_sessions WHERE created_at < datetime('now', '-24 hours') RETURNING token"
+                )
+                .fetch_all(&session_cleanup_db)
+                .await;
+                
+                if let Ok(rows) = rows {
+                    use sqlx::Row;
+                    rows.iter().map(|r| r.get::<String, _>("token")).collect()
+                } else {
+                    Vec::new()
+                }
+            };
+            for token in &expired_tokens {
+                session_cleanup_cache.remove(token);
+            }
+            if !expired_tokens.is_empty() {
+                tracing::info!("Pruned {} expired operator sessions", expired_tokens.len());
+            }
         }
     });
 

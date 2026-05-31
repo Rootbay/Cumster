@@ -18,7 +18,7 @@ serde_json = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 bincode = { workspace = true }
 template-skill-server = { path = "../../../plugins/template-skill/server" }
-sqlx = { version = "0.8.6", features = ["sqlite", "runtime-tokio-rustls"] }
+sqlx = { version = "0.8.6", features = ["sqlite", "runtime-tokio-rustls", "migrate"] }
 aes-gcm = { workspace = true }
 blake3 = { workspace = true }
 base64 = { workspace = true }

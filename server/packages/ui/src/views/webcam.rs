@@ -1,5 +1,5 @@
 use crate::auth_state::AuthState;
-use crate::components::VideoCanvas;
+use crate::components::{VideoCanvas, dropdown::{Dropdown, DropdownOption}};
 use crate::tab_state::TabState;
 use dioxus::prelude::*;
 use lucide_dioxus::{Camera, Square, Video};
@@ -253,31 +253,43 @@ pub fn Webcam(
                 // Right Side (Controls)
                 div {
                     class: "flex items-center gap-2",
-                    select {
-                        class: "bg-transparent text-[10px] px-2 py-1 rounded border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
-                        onchange: move |evt| {
-                            if let Ok(val) = evt.value().parse::<u32>() {
-                                selected_device.set(val);
-                            }
-                        },
-                        if devices().is_empty() {
-                            option { value: "0", "No webcams found" }
+                    Dropdown {
+                        options: if devices().is_empty() {
+                            vec![DropdownOption::new("0", "No webcams found")]
                         } else {
-                            for device in devices().iter() {
-                                option { value: "{device.index}", "{device.name}" }
+                            devices().iter().map(|d| DropdownOption::new(d.index.to_string(), d.name.clone())).collect()
+                        },
+                        selected_id: selected_device().to_string(),
+                        button_class: "flex items-center justify-between min-w-[150px] max-w-[200px] h-[26px] bg-transparent text-[11px] px-2 rounded border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)] transition-colors".to_string(),
+                        menu_width: "250px".to_string(),
+                        disabled: devices().is_empty(),
+                        on_select: {
+                            let mut sd = selected_device;
+                            move |id: String| {
+                                if let Ok(val) = id.parse::<u32>() {
+                                    sd.set(val);
+                                }
                             }
                         }
                     }
-                    select {
-                        class: "bg-transparent text-[10px] px-2 py-1 rounded border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
-                        onchange: move |evt| {
-                            if let Ok(val) = evt.value().parse::<u32>() {
-                                target_fps.set(val);
+                    
+                    Dropdown {
+                        options: vec![
+                            DropdownOption::new("15", "15 FPS"),
+                            DropdownOption::new("30", "30 FPS"),
+                            DropdownOption::new("60", "60 FPS"),
+                        ],
+                        selected_id: target_fps().to_string(),
+                        button_class: "flex items-center justify-between min-w-[80px] h-[26px] bg-transparent text-[11px] px-2 rounded border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)] transition-colors".to_string(),
+                        menu_width: "100px".to_string(),
+                        on_select: {
+                            let mut tf = target_fps;
+                            move |id: String| {
+                                if let Ok(val) = id.parse::<u32>() {
+                                    tf.set(val);
+                                }
                             }
-                        },
-                        option { value: "15", "15 FPS" }
-                        option { value: "30", "30 FPS" }
-                        option { value: "60", "60 FPS" }
+                        }
                     }
                     
                     button {

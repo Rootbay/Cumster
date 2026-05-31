@@ -52,11 +52,16 @@ fn install_binary(install_path: &std::path::Path) -> Result<()> {
     }
 
     if install_path.exists() {
-        let src_meta = std::fs::metadata(&current_exe)?;
-        let dst_meta = std::fs::metadata(install_path)?;
-        if src_meta.len() == dst_meta.len() {
-            tracing::debug!("Install path already contains current binary, skipping copy.");
-            return Ok(());
+        // Compare by content hash rather than file size — two different binaries
+        // can have the same size, causing a stale binary to be kept.
+        if let (Ok(src_bytes), Ok(dst_bytes)) = (
+            std::fs::read(&current_exe),
+            std::fs::read(install_path),
+        ) {
+            if blake3::hash(&src_bytes) == blake3::hash(&dst_bytes) {
+                tracing::debug!("Install path already contains current binary, skipping copy.");
+                return Ok(());
+            }
         }
     }
 

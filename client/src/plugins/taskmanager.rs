@@ -8,6 +8,7 @@ use shared::models::taskmanager::{
 use shared::protocol::command::ACTION_TASK_MANAGER;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use sysinfo::{CpuRefreshKind, ProcessRefreshKind, System, Users};
 
@@ -26,6 +27,10 @@ pub struct TaskManagerPlugin {
     process_cache: Arc<Mutex<CachedData>>,
     #[allow(dead_code)]
     last_user_refresh: Arc<Mutex<Option<Instant>>>,
+    /// Flag to signal the background loop to stay alive. Reset after 60s of inactivity.
+    monitoring_active: Arc<AtomicBool>,
+    /// Whether the background loop task has been spawned.
+    loop_spawned: Arc<AtomicBool>,
 }
 
 impl Default for TaskManagerPlugin {
@@ -108,140 +113,164 @@ impl TaskManagerPlugin {
             user_cache: user_cache_clone.clone(),
             process_cache: process_cache_clone.clone(),
             last_user_refresh: last_user_refresh.clone(),
+            monitoring_active: Arc::new(AtomicBool::new(false)),
+            loop_spawned: Arc::new(AtomicBool::new(false)),
         };
 
-        // Spawn a background monitoring thread to continually refresh process lists and performance data
-        let system_bg = system_clone.clone();
-        let users_bg = users_clone.clone();
-        let user_cache_bg = user_cache_clone.clone();
-        let process_cache_bg = process_cache_clone.clone();
-        let last_user_refresh_bg = last_user_refresh.clone();
-
-        tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(Duration::from_secs(2)).await;
-                tracing::debug!("TaskManagerPlugin: background refresh starting...");
-
-                let system_bg = system_bg.clone();
-                let users_bg = users_bg.clone();
-                let user_cache_bg = user_cache_bg.clone();
-                let process_cache_bg = process_cache_bg.clone();
-                let last_user_refresh_bg = last_user_refresh_bg.clone();
-
-                let _ = tokio::task::spawn_blocking(move || {
-                    struct RawProcessData {
-                        pid: u32,
-                        parent_pid: Option<u32>,
-                        exe_path: Option<String>,
-                        cmdline: Vec<String>,
-                        name: String,
-                        cpu_usage: f32,
-                        memory_bytes: u64,
-                        user_id: Option<sysinfo::Uid>,
-                    }
-
-                    // 1. Lock and refresh System
-                    let (raw_processes, perf_info) = {
-                        let mut sys = system_bg.lock().unwrap_or_else(|e| e.into_inner());
-                        let refresh_kind = ProcessRefreshKind::new()
-                            .with_user(sysinfo::UpdateKind::Always)
-                            .with_cpu()
-                            .with_memory();
-                        sys.refresh_processes_specifics(refresh_kind);
-                        sys.refresh_cpu();
-                        sys.refresh_memory();
-
-                        let raw = sys.processes()
-                            .iter()
-                            .map(|(pid, process)| RawProcessData {
-                                pid: pid.as_u32(),
-                                parent_pid: process.parent().map(|p| p.as_u32()),
-                                exe_path: process.exe().map(|e| e.to_string_lossy().into_owned()),
-                                cmdline: process.cmd().to_vec(),
-                                name: process.name().to_string(),
-                                cpu_usage: process.cpu_usage(),
-                                memory_bytes: process.memory(),
-                                user_id: process.user_id().cloned(),
-                            })
-                            .collect::<Vec<_>>();
-
-                        let cpu_usage_total = sys.global_cpu_info().cpu_usage();
-                        let perf = PerformanceInfo {
-                            cpu_usage_total,
-                            memory_total_bytes: sys.total_memory(),
-                            memory_used_bytes: sys.used_memory(),
-                            swap_total_bytes: sys.total_swap(),
-                            swap_used_bytes: sys.used_swap(),
-                        };
-
-                        (raw, perf)
-                    };
-
-                    // 2. Perform user list queries and username lookups outside the system lock
-                    let mut users_list = users_bg.lock().unwrap_or_else(|e| e.into_inner());
-                    let mut uc = user_cache_bg.lock().unwrap_or_else(|e| e.into_inner());
-
-                    // Pre-scan for missing user IDs
-                    let mut missing_uids = std::collections::HashSet::new();
-                    for proc in &raw_processes {
-                        if let Some(uid) = &proc.user_id
-                            && !uc.contains_key(uid) {
-                                missing_uids.insert(uid.clone());
-                            }
-                    }
-
-                    if !missing_uids.is_empty() {
-                        let mut last_refresh = last_user_refresh_bg.lock().unwrap_or_else(|e| e.into_inner());
-                        let should_refresh = last_refresh
-                            .map(|inst| inst.elapsed() > Duration::from_secs(30))
-                            .unwrap_or(true);
-                        if should_refresh {
-                            users_list.refresh_list();
-                            *last_refresh = Some(Instant::now());
-                        }
-                    }
-
-                    let mut processes = Vec::new();
-                    for proc in raw_processes {
-                        let user_name = if let Some(uid) = &proc.user_id {
-                            if let Some(cached_name) = uc.get(uid) {
-                                cached_name.clone()
-                            } else if let Some(user) = users_list.get_user_by_id(uid) {
-                                let name = user.name().to_string();
-                                uc.insert(uid.clone(), name.clone());
-                                name
-                            } else {
-                                "Unknown".to_string()
-                            }
-                        } else {
-                            "Unknown".to_string()
-                        };
-
-                        processes.push(ProcessInfo {
-                            pid: proc.pid,
-                            parent_pid: proc.parent_pid,
-                            exe_path: proc.exe_path,
-                            cmdline: proc.cmdline,
-                            name: proc.name,
-                            cpu_usage: proc.cpu_usage,
-                            memory_bytes: proc.memory_bytes,
-                            user: user_name,
-                        });
-                    }
-
-                    let mut cache = process_cache_bg.lock().unwrap_or_else(|e| e.into_inner());
-                    cache.last_refresh = Some(Instant::now());
-                    cache.processes = processes;
-                    cache.performance = Some(perf_info);
-                    tracing::debug!("TaskManagerPlugin: background refresh finished successfully");
-                }).await;
-            }
-        });
+        // Background loop is now lazily started via ensure_monitoring_active()
 
         plugin
     }
 
+    /// Lazily starts the background monitoring loop if not already running.
+    /// The loop auto-stops after 60 seconds of inactivity (no new requests).
+    fn ensure_monitoring_active(&self) {
+        self.monitoring_active.store(true, Ordering::SeqCst);
+        
+        // Only spawn the loop once; it will exit and reset loop_spawned when inactive
+        if self.loop_spawned.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            let system_bg = self.system.clone();
+            let users_bg = self.users.clone();
+            let user_cache_bg = self.user_cache.clone();
+            let process_cache_bg = self.process_cache.clone();
+            let last_user_refresh_bg = self.last_user_refresh.clone();
+            let active_flag = self.monitoring_active.clone();
+            let loop_spawned_flag = self.loop_spawned.clone();
+
+            tokio::spawn(async move {
+                let mut idle_ticks = 0u32;
+                loop {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    
+                    // Check if anyone is still requesting data
+                    if active_flag.compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+                        idle_ticks = 0; // Reset idle counter — we got a request
+                    } else {
+                        idle_ticks += 1;
+                        if idle_ticks >= 30 { // 30 * 2s = 60s of no requests
+                            tracing::debug!("TaskManagerPlugin: no requests for 60s, stopping background refresh");
+                            loop_spawned_flag.store(false, Ordering::SeqCst);
+                            break;
+                        }
+                    }
+
+                    let system_bg = system_bg.clone();
+                    let users_bg = users_bg.clone();
+                    let user_cache_bg = user_cache_bg.clone();
+                    let process_cache_bg = process_cache_bg.clone();
+                    let last_user_refresh_bg = last_user_refresh_bg.clone();
+
+                    let _ = tokio::task::spawn_blocking(move || {
+                        struct RawProcessData {
+                            pid: u32,
+                            parent_pid: Option<u32>,
+                            exe_path: Option<String>,
+                            cmdline: Vec<String>,
+                            name: String,
+                            cpu_usage: f32,
+                            memory_bytes: u64,
+                            user_id: Option<sysinfo::Uid>,
+                        }
+
+                        let (raw_processes, perf_info) = {
+                            let mut sys = system_bg.lock().unwrap_or_else(|e| e.into_inner());
+                            let refresh_kind = ProcessRefreshKind::new()
+                                .with_user(sysinfo::UpdateKind::Always)
+                                .with_cpu()
+                                .with_memory();
+                            sys.refresh_processes_specifics(refresh_kind);
+                            sys.refresh_cpu();
+                            sys.refresh_memory();
+
+                            let raw = sys.processes()
+                                .iter()
+                                .map(|(pid, process)| RawProcessData {
+                                    pid: pid.as_u32(),
+                                    parent_pid: process.parent().map(|p| p.as_u32()),
+                                    exe_path: process.exe().map(|e| e.to_string_lossy().into_owned()),
+                                    cmdline: process.cmd().to_vec(),
+                                    name: process.name().to_string(),
+                                    cpu_usage: process.cpu_usage(),
+                                    memory_bytes: process.memory(),
+                                    user_id: process.user_id().cloned(),
+                                })
+                                .collect::<Vec<_>>();
+
+                            let cpu_usage_total = sys.global_cpu_info().cpu_usage();
+                            let perf = PerformanceInfo {
+                                cpu_usage_total,
+                                memory_total_bytes: sys.total_memory(),
+                                memory_used_bytes: sys.used_memory(),
+                                swap_total_bytes: sys.total_swap(),
+                                swap_used_bytes: sys.used_swap(),
+                            };
+
+                            (raw, perf)
+                        };
+
+                        let mut users_list = users_bg.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut uc = user_cache_bg.lock().unwrap_or_else(|e| e.into_inner());
+
+                        let mut missing_uids = std::collections::HashSet::new();
+                        for proc in &raw_processes {
+                            if let Some(uid) = &proc.user_id
+                                && !uc.contains_key(uid) {
+                                    missing_uids.insert(uid.clone());
+                                }
+                        }
+
+                        if !missing_uids.is_empty() {
+                            let mut last_refresh = last_user_refresh_bg.lock().unwrap_or_else(|e| e.into_inner());
+                            let should_refresh = last_refresh
+                                .map(|inst| inst.elapsed() > Duration::from_secs(30))
+                                .unwrap_or(true);
+                            if should_refresh {
+                                users_list.refresh_list();
+                                *last_refresh = Some(Instant::now());
+                            }
+                        }
+
+                        let mut processes = Vec::new();
+                        for proc in raw_processes {
+                            let user_name = if let Some(uid) = &proc.user_id {
+                                if let Some(cached_name) = uc.get(uid) {
+                                    cached_name.clone()
+                                } else if let Some(user) = users_list.get_user_by_id(uid) {
+                                    let name = user.name().to_string();
+                                    uc.insert(uid.clone(), name.clone());
+                                    name
+                                } else {
+                                    "Unknown".to_string()
+                                }
+                            } else {
+                                "Unknown".to_string()
+                            };
+
+                            processes.push(ProcessInfo {
+                                pid: proc.pid,
+                                parent_pid: proc.parent_pid,
+                                exe_path: proc.exe_path,
+                                cmdline: proc.cmdline,
+                                name: proc.name,
+                                cpu_usage: proc.cpu_usage,
+                                memory_bytes: proc.memory_bytes,
+                                user: user_name,
+                            });
+                        }
+
+                        let mut cache = process_cache_bg.lock().unwrap_or_else(|e| e.into_inner());
+                        cache.last_refresh = Some(Instant::now());
+                        cache.processes = processes;
+                        cache.performance = Some(perf_info);
+                    }).await;
+                }
+            });
+        }
+    }
+
     async fn handle_request(&self, req: TaskManagerRequest) -> Result<TaskManagerResponse> {
+        // Signal the background loop to keep running (or lazy-start it)
+        self.ensure_monitoring_active();
         tracing::info!("TaskManagerPlugin: handle_request received request: {:?}", req);
         match req {
             TaskManagerRequest::GetProcesses => {

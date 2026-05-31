@@ -1,6 +1,7 @@
 use crate::auth_state::AuthState;
+use crate::components::{Dropdown, DropdownOption};
 use dioxus::prelude::*;
-use lucide_dioxus::{Check, ChevronDown, Headphones, Mic};
+use lucide_dioxus::{ChevronDown, Headphones, Mic};
 use shared::models::audio::{AudioAction, AudioDevice};
 
 #[component]
@@ -12,8 +13,6 @@ pub fn AudioControls(hwid: String) -> Element {
     let mut active_audio_mode = use_signal(|| None::<bool>);
     let mut selected_audio_input = use_signal(|| None::<String>);
     let mut selected_audio_output = use_signal(|| None::<String>);
-    let mut show_audio_input_dropdown = use_signal(|| false);
-    let mut show_audio_output_dropdown = use_signal(|| false);
 
     let fetch_audio_devices = {
         let hwid = hwid.clone();
@@ -56,53 +55,6 @@ pub fn AudioControls(hwid: String) -> Element {
     use_effect({
         let fetch_fn = fetch_audio_devices.clone();
         move || { fetch_fn(); }
-    });
-
-    use_effect(move || {
-        let js = r#"
-            (function() {
-                setTimeout(() => {
-                    let listener = function(e) {
-                        let inputBtn = document.getElementById("audio-input-drop-btn");
-                        let inputBtn2 = document.getElementById("audio-input-btn");
-                        let inputMenu = document.getElementById("audio-input-menu");
-                        let outputBtn = document.getElementById("audio-output-drop-btn");
-                        let outputBtn2 = document.getElementById("audio-output-btn");
-                        let outputMenu = document.getElementById("audio-output-menu");
-
-                        let insideInput = (inputBtn && inputBtn.contains(e.target)) || 
-                                          (inputBtn2 && inputBtn2.contains(e.target)) || 
-                                          (inputMenu && inputMenu.contains(e.target));
-                        let insideOutput = (outputBtn && outputBtn.contains(e.target)) || 
-                                           (outputBtn2 && outputBtn2.contains(e.target)) || 
-                                           (outputMenu && outputMenu.contains(e.target));
-
-                        if (!insideInput && !insideOutput) {
-                            dioxus.send("close_audio_dropdowns");
-                        }
-                    };
-                    window.addEventListener("mousedown", listener);
-                    window.__audioMenuListener = listener;
-                }, 100);
-            })();
-        "#;
-        let mut ev = document::eval(js);
-        spawn(async move {
-            while let Ok(msg_val) = ev.recv::<serde_json::Value>().await {
-                if let Some(msg_str) = msg_val.as_str() {
-                    if msg_str == "close_audio_dropdowns" {
-                        show_audio_input_dropdown.set(false);
-                        show_audio_output_dropdown.set(false);
-                    }
-                }
-            }
-        });
-    });
-
-    use_drop(move || {
-        spawn(async move {
-            let _ = document::eval("if (window.__audioMenuListener) { window.removeEventListener('mousedown', window.__audioMenuListener); window.__audioMenuListener = null; }").await;
-        });
     });
 
     let start_audio_stream = {
@@ -252,14 +204,27 @@ window.__audioCleanup = () => {{
         format!("{} bg-[rgba(255,255,255,0.02)] border-t border-r border-b border-[rgba(255,255,255,0.1)] text-[var(--text-secondary)]", base_drop_style)
     };
 
+    let input_options = if audio_devices().iter().filter(|d| d.is_input).count() == 0 {
+        vec![DropdownOption::new("none", "No inputs found")]
+    } else {
+        audio_devices().iter().filter(|d| d.is_input).map(|d| DropdownOption::new(d.name.clone(), d.name.clone())).collect()
+    };
+
+    let output_options = if audio_devices().iter().filter(|d| !d.is_input).count() == 0 {
+        vec![DropdownOption::new("none", "No outputs found")]
+    } else {
+        audio_devices().iter().filter(|d| !d.is_input).map(|d| DropdownOption::new(d.name.clone(), d.name.clone())).collect()
+    };
+
     rsx! {
         div {
             class: "flex items-center gap-2",
+            
             // Input Split Button
-            div { style: "position: relative; display: flex;",
+            div { class: "flex items-center",
                 button {
                     id: "audio-input-btn",
-                    style: "{input_btn_style}",
+                    class: "{input_btn_style}",
                     onclick: {
                         let start_stream_input = start_audio_stream.clone();
                         let mut stop_stream_fn = stop_audio_stream.clone();
@@ -273,50 +238,27 @@ window.__audioCleanup = () => {{
                             }
                         }
                     },
-                    span { style: "display: flex; align-items: center; justify-content: center; width: 14px; height: 14px;",
-                        Mic {}
+                    span { class: "flex items-center justify-center w-3.5 h-3.5",
+                        Mic { size: 13 }
                     }
                 }
-                button {
-                    id: "audio-input-drop-btn",
-                    style: "{input_drop_style}",
-                    onclick: {
-                        let fetch_devices_fn = fetch_audio_devices.clone();
-                        move |_| {
-                            show_audio_input_dropdown.set(!show_audio_input_dropdown());
-                            show_audio_output_dropdown.set(false);
-                            fetch_devices_fn();
+                Dropdown {
+                    options: input_options,
+                    selected_id: selected_audio_input().unwrap_or_default(),
+                    button_class: "{input_drop_style}",
+                    custom_button_content: rsx! {
+                        div { class: "flex items-center justify-center w-3.5 h-3.5",
+                            ChevronDown { size: 12, class: "opacity-60" }
                         }
                     },
-                    span { style: "display: flex; align-items: center; justify-content: center; width: 14px; height: 14px;",
-                        ChevronDown {}
-                    }
-                }
-                if show_audio_input_dropdown() {
-                    div {
-                        id: "audio-input-menu",
-                        class: "absolute top-8 right-0 bg-[#1e293b] border border-white/10 rounded-md p-1 flex flex-col min-w-[200px] max-h-[200px] overflow-y-auto z-[100]",
-                        for dev in audio_devices().iter().filter(|d| d.is_input) {
-                            button {
-                                style: "padding: 8px 12px; background: transparent; border: none; color: #cbd5e1; text-align: left; cursor: pointer; border-radius: 4px; hover:background: rgba(255,255,255,0.05);",
-                                onclick: {
-                                    let name = dev.name.clone();
-                                    move |_| {
-                                        selected_audio_input.set(Some(name.clone()));
-                                        show_audio_input_dropdown.set(false);
-                                    }
-                                },
-                                "{dev.name}"
-                                if Some(dev.name.clone()) == selected_audio_input() {
-                                    span { style: "float: right; color: #34d399; display: flex; align-items: center; justify-content: center; width: 16px; height: 16px;",
-                                        Check {}
-                                    }
-                                }
-                            }
-                        }
-                        if audio_devices().iter().filter(|d| d.is_input).count() == 0 {
-                            span { style: "padding: 8px; color: #64748b; font-size: 0.85rem;",
-                                "No inputs found"
+                    menu_width: "220px",
+                    right_align: true,
+                    disabled: audio_devices().iter().filter(|d| d.is_input).count() == 0,
+                    on_select: {
+                        let mut selected_audio_input = selected_audio_input;
+                        move |id: String| {
+                            if id != "none" {
+                                selected_audio_input.set(Some(id));
                             }
                         }
                     }
@@ -324,10 +266,10 @@ window.__audioCleanup = () => {{
             }
 
             // Output Split Button
-            div { style: "position: relative; display: flex;",
+            div { class: "flex items-center",
                 button {
                     id: "audio-output-btn",
-                    style: "{output_btn_style}",
+                    class: "{output_btn_style}",
                     onclick: {
                         let start_stream_output = start_audio_stream.clone();
                         let mut stop_stream_fn = stop_audio_stream.clone();
@@ -341,50 +283,27 @@ window.__audioCleanup = () => {{
                             }
                         }
                     },
-                    span { style: "display: flex; align-items: center; justify-content: center; width: 14px; height: 14px;",
-                        Headphones {}
+                    span { class: "flex items-center justify-center w-3.5 h-3.5",
+                        Headphones { size: 13 }
                     }
                 }
-                button {
-                    id: "audio-output-drop-btn",
-                    style: "{output_drop_style}",
-                    onclick: {
-                        let fetch_devices_fn = fetch_audio_devices.clone();
-                        move |_| {
-                            show_audio_output_dropdown.set(!show_audio_output_dropdown());
-                            show_audio_input_dropdown.set(false);
-                            fetch_devices_fn();
+                Dropdown {
+                    options: output_options,
+                    selected_id: selected_audio_output().unwrap_or_default(),
+                    button_class: "{output_drop_style}",
+                    custom_button_content: rsx! {
+                        div { class: "flex items-center justify-center w-3.5 h-3.5",
+                            ChevronDown { size: 12, class: "opacity-60" }
                         }
                     },
-                    span { style: "display: flex; align-items: center; justify-content: center; width: 14px; height: 14px;",
-                        ChevronDown {}
-                    }
-                }
-                if show_audio_output_dropdown() {
-                    div {
-                        id: "audio-output-menu",
-                        class: "absolute top-8 right-0 bg-[#1e293b] border border-white/10 rounded-md p-1 flex flex-col min-w-[200px] max-h-[200px] overflow-y-auto z-[100]",
-                        for dev in audio_devices().iter().filter(|d| !d.is_input) {
-                            button {
-                                style: "padding: 8px 12px; background: transparent; border: none; color: #cbd5e1; text-align: left; cursor: pointer; border-radius: 4px; hover:background: rgba(255,255,255,0.05);",
-                                onclick: {
-                                    let name = dev.name.clone();
-                                    move |_| {
-                                        selected_audio_output.set(Some(name.clone()));
-                                        show_audio_output_dropdown.set(false);
-                                    }
-                                },
-                                "{dev.name}"
-                                if Some(dev.name.clone()) == selected_audio_output() {
-                                    span { style: "float: right; color: #34d399; display: flex; align-items: center; justify-content: center; width: 16px; height: 16px;",
-                                        Check {}
-                                    }
-                                }
-                            }
-                        }
-                        if audio_devices().iter().filter(|d| !d.is_input).count() == 0 {
-                            span { style: "padding: 8px; color: #64748b; font-size: 0.85rem;",
-                                "No outputs found"
+                    menu_width: "220px",
+                    right_align: true,
+                    disabled: audio_devices().iter().filter(|d| !d.is_input).count() == 0,
+                    on_select: {
+                        let mut selected_audio_output = selected_audio_output;
+                        move |id: String| {
+                            if id != "none" {
+                                selected_audio_output.set(Some(id));
                             }
                         }
                     }

@@ -1,8 +1,9 @@
 use super::audio::AudioControls;
 use crate::auth_state::AuthState;
 use crate::tab_state::TabState;
+use crate::components::{Dropdown, DropdownOption};
 use dioxus::prelude::*;
-use lucide_dioxus::{MousePointer2, Keyboard, Monitor, Zap, Cpu};
+use lucide_dioxus::{MousePointer2, Keyboard, Monitor, Zap, Cpu, ChevronDown};
 use shared::models::remotedesktop::*;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -39,11 +40,6 @@ pub fn Toolbar(
         })
         .unwrap_or_else(|| hwid.chars().take(8).collect::<String>());
 
-    let hwid_clone = hwid.clone();
-    let mut show_display_dropdown = use_signal(|| false);
-    let mut show_preset_dropdown = use_signal(|| false);
-    let mut show_backend_dropdown = use_signal(|| false);
-
     let current_preset = {
         let q = quality();
         let f = target_fps();
@@ -62,7 +58,7 @@ pub fn Toolbar(
     };
 
     let change_preset = {
-        let hwid_clone = hwid_clone.clone();
+        let hwid_clone = hwid.clone();
         let auth = auth.clone();
         let mut is_connected_sig = is_connected;
         let selected_monitor_sig = selected_monitor;
@@ -71,6 +67,7 @@ pub fn Toolbar(
         let mut fps_sig = target_fps;
         let mut scale_sig = scale_factor;
         let preferred_backend_sig = preferred_backend;
+        
         move |new_preset: Preset| {
             let (new_quality, new_fps, new_scale) = match new_preset {
                 Preset::HighFidelity => (10, 60, 1.0f32),
@@ -137,81 +134,86 @@ pub fn Toolbar(
         }
     };
 
-    use_effect(move || {
-        spawn(async move {
-            let js = r#"
-                let clickListener = function(e) {
-                    let dispBtn = document.getElementById("display-dropdown-btn");
-                    let dispMenu = document.getElementById("display-dropdown-menu");
-                    let presetBtn = document.getElementById("preset-dropdown-btn");
-                    let presetMenu = document.getElementById("preset-dropdown-menu");
-                    let backendBtn = document.getElementById("backend-dropdown-btn");
-                    let backendMenu = document.getElementById("backend-dropdown-menu");
- 
-                    let insideDisp = (dispBtn && dispBtn.contains(e.target)) || (dispMenu && dispMenu.contains(e.target));
-                    let insidePreset = (presetBtn && presetBtn.contains(e.target)) || (presetMenu && presetMenu.contains(e.target));
-                    let insideBackend = (backendBtn && backendBtn.contains(e.target)) || (backendMenu && backendMenu.contains(e.target));
- 
-                    if (!insideDisp && !insidePreset && !insideBackend) {
-                        dioxus.send("close_toolbar_dropdowns");
+    // Restart capture helper
+    let restart_capture = {
+        let hwid_clone = hwid.clone();
+        let auth = auth.clone();
+        let mut is_connected_sig = is_connected;
+        let selected_monitor_sig = selected_monitor;
+        let monitors_sig = monitors;
+        let scale_sig = scale_factor;
+        let preferred_backend_sig = preferred_backend;
+        let fps_sig = target_fps;
+        let quality_sig = quality;
+
+        move || {
+            is_connected_sig.set(false);
+            let hwid = hwid_clone.clone();
+            let auth = auth.clone();
+            spawn(async move {
+                let api_url = AuthState::api_url();
+                if let Some(client) = auth.api_client() {
+                    let _ = client
+                        .post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid))
+                        .json(&RemoteDesktopAction::StopCapture)
+                        .send()
+                        .await;
+                    let ns = "rd";
+                    let _ = document::eval(&format!("if (window['__{}Cleanup']) window['__{}Cleanup']();", ns, ns)).await;
+                    crate::sleep(std::time::Duration::from_millis(500)).await;
+                    
+                    let mut target_w = 0;
+                    let mut target_h = 0;
+                    let mon_idx = selected_monitor_sig();
+                    if let Some(m) = monitors_sig().iter().find(|m| m.id == mon_idx) {
+                        target_w = (m.width as f32 * scale_sig()) as u16;
+                        target_h = (m.height as f32 * scale_sig()) as u16;
                     }
-                };
-                window.addEventListener("mousedown", clickListener);
-                window.__toolbarMenuListener = clickListener;
-            "#;
-            let mut ev = document::eval(js);
-            while let Ok(msg_val) = ev.recv::<serde_json::Value>().await {
-                if let Some(msg_str) = msg_val.as_str() {
-                    if msg_str == "close_toolbar_dropdowns" {
-                        show_display_dropdown.set(false);
-                        show_preset_dropdown.set(false);
-                        show_backend_dropdown.set(false);
+                    
+                    let action = RemoteDesktopAction::StartCapture {
+                        fps: fps_sig(),
+                        quality: quality_sig(),
+                        width: target_w,
+                        height: target_h,
+                        monitor_index: mon_idx,
+                        preferred_backend: preferred_backend_sig(),
+                    };
+                    if let Ok(resp) = client.post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid)).json(&action).send().await {
+                        if resp.status().is_success() {
+                            is_connected_sig.set(true);
+                        }
                     }
                 }
-            }
-        });
-    });
+            });
+        }
+    };
 
-    use_drop(move || {
-        spawn(async move {
-            let _ = document::eval("if (window.__toolbarMenuListener) { window.removeEventListener('mousedown', window.__toolbarMenuListener); window.__toolbarMenuListener = null; }").await;
-        });
-    });
+    let display_options: Vec<DropdownOption> = if monitors().is_empty() {
+        vec![DropdownOption::new("0", "Primary Display")]
+    } else {
+        monitors().into_iter().enumerate().map(|(i, m)| {
+            DropdownOption::new(m.id.to_string(), format!("Display {}", i + 1))
+                .with_description(format!("{}x{}", m.width, m.height))
+        }).collect()
+    };
+
+    let preset_options = vec![
+        DropdownOption::new("HighFidelity", "High Fidelity").with_description("100% Quality • 60 FPS • Native"),
+        DropdownOption::new("Balanced", "Balanced").with_description("75% Scale • 30 FPS • Clean"),
+        DropdownOption::new("HighPerformance", "Performance").with_description("50% Scale • 30 FPS • Fast"),
+        DropdownOption::new("Eco", "Low Bandwidth").with_description("50% Scale • 15 FPS • Minimum"),
+    ];
+
+    let backend_options = vec![
+        DropdownOption::new("Auto", "Auto").with_description("DXGI Preferred • GDI Fallback"),
+        DropdownOption::new("Dxgi", "Hardware (DXGI)").with_description("GPU-Accelerated • 60+ FPS"),
+        DropdownOption::new("Gdi", "Software (GDI)").with_description("Double-Buffered CPU Fallback"),
+    ];
 
     rsx! {
         div {
             class: "flex items-center justify-between px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)]",
             
-            style {
-                "
-                .display-item {{
-                    padding: 8px 12px;
-                    background: transparent;
-                    border: none;
-                    border-left: 3px solid transparent;
-                    color: #cbd5e1;
-                    text-align: left;
-                    cursor: pointer;
-                    font-size: 0.8rem;
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    transition: all 0.2s;
-                    border-radius: 4px;
-                    width: 100%;
-                }}
-                .display-item:hover {{
-                    background: rgba(255,255,255,0.05);
-                    color: #fff;
-                }}
-                .display-item.active {{
-                    border-left: 3px solid #34d399;
-                    background: rgba(255,255,255,0.05);
-                    color: #fff;
-                }}
-                "
-            }
-
             // Left side (Client ID/Host)
             div {
                 class: "flex items-center gap-3",
@@ -225,484 +227,102 @@ pub fn Toolbar(
             div {
                 class: "flex items-center gap-2",
                 
-                // Monitor dropdown button
-                div {
-                    class: "relative flex items-center",
-                    button {
-                        id: "display-dropdown-btn",
-                        class: if show_display_dropdown() || is_connected() {
-                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)]"
-                        } else {
-                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)]"
-                        },
-                        title: "Select Display",
-                        onclick: move |_| {
-                            show_display_dropdown.set(!show_display_dropdown());
-                        },
-                        Monitor { size: 13 }
-                    }
-                    if show_display_dropdown() {
-                        div {
-                            id: "display-dropdown-menu",
-                            class: "absolute top-8 left-0 bg-[#1e293b] border border-white/10 rounded-md p-1 flex flex-col min-w-[220px] max-h-[240px] overflow-y-auto z-[100]",
-                            if monitors().is_empty() {
-                                button {
-                                    class: if selected_monitor() == 0 { "display-item active" } else { "display-item" },
-                                    onclick: {
-                                        let hwid_clone = hwid_clone.clone();
-                                        let mut is_connected_sig = is_connected;
-                                        let mut selected_monitor_sig = selected_monitor;
-                                        let mut show_dropdown_sig = show_display_dropdown;
-                                        let is_active = selected_monitor() == 0 && is_connected();
-                                        move |_| {
-                                            show_dropdown_sig.set(false);
-                                            selected_monitor_sig.set(0);
-                                            is_connected_sig.set(false);
-                                            let hwid = hwid_clone.clone();
-                                            if is_active {
-                                                spawn(async move {
-                                                    let api_url = AuthState::api_url();
-                                                    if let Some(client) = auth.api_client() {
-                                                        let _ = client
-                                                            .post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid))
-                                                            .json(&RemoteDesktopAction::StopCapture)
-                                                            .send()
-                                                            .await;
-                                                    }
-                                                    let ns = "rd";
-                                                    let _ = document::eval(&format!("if (window['__{}Cleanup']) window['__{}Cleanup']();", ns, ns)).await;
-                                                });
-                                            } else {
-                                                spawn(async move {
-                                                    let api_url = AuthState::api_url();
-                                                    if let Some(client) = auth.api_client() {
-                                                        let _ = client
-                                                            .post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid))
-                                                            .json(&RemoteDesktopAction::StopCapture)
-                                                            .send()
-                                                            .await;
-                                                    }
-                                                    let ns = "rd";
-                                                    let _ = document::eval(&format!("if (window['__{}Cleanup']) window['__{}Cleanup']();", ns, ns)).await;
-                                                    crate::sleep(std::time::Duration::from_millis(500)).await;
-                                                    let api_url = AuthState::api_url();
-                                                    if let Some(client) = auth.api_client() {
-                                                        let target_w = 0;
-                                                        let target_h = 0;
-                                                        let action = RemoteDesktopAction::StartCapture {
-                                                            fps: target_fps(),
-                                                            quality: quality(),
-                                                            width: target_w,
-                                                            height: target_h,
-                                                            monitor_index: 0,
-                                                            preferred_backend: preferred_backend(),
-                                                        };
-                                                        if let Ok(resp) = client
-                                                            .post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid))
-                                                            .json(&action)
-                                                            .send()
-                                                            .await
-                                                        {
-                                                            if resp.status().is_success() {
-                                                                is_connected_sig.set(true);
-                                                            }
-                                                        }
-                                                    }
-                                                });
-                                            }
-                                        }
-                                    },
-                                    "Primary Display"
-                                }
-                            } else {
-                                for (i, m) in monitors().into_iter().enumerate() {
-                                    button {
-                                        key: "{m.id}",
-                                        class: if selected_monitor() == m.id { "display-item active" } else { "display-item" },
-                                        onclick: {
-                                            let hwid_clone = hwid_clone.clone();
-                                            let mut is_connected_sig = is_connected;
-                                            let mut selected_monitor_sig = selected_monitor;
-                                            let mut show_dropdown_sig = show_display_dropdown;
-                                            let idx = m.id;
-                                            let is_active = selected_monitor() == idx && is_connected();
-                                            move |_| {
-                                                show_dropdown_sig.set(false);
-                                                selected_monitor_sig.set(idx);
-                                                is_connected_sig.set(false);
-                                                let hwid = hwid_clone.clone();
-                                                if is_active {
-                                                    spawn(async move {
-                                                        let api_url = AuthState::api_url();
-                                                        if let Some(client) = auth.api_client() {
-                                                            let _ = client
-                                                                .post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid))
-                                                                .json(&RemoteDesktopAction::StopCapture)
-                                                                .send()
-                                                                .await;
-                                                        }
-                                                        let ns = "rd";
-                                                    let _ = document::eval(&format!("if (window['__{}Cleanup']) window['__{}Cleanup']();", ns, ns)).await;
-                                                    });
-                                                } else {
-                                                    spawn(async move {
-                                                        let api_url = AuthState::api_url();
-                                                        if let Some(client) = auth.api_client() {
-                                                            let _ = client
-                                                                .post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid))
-                                                                .json(&RemoteDesktopAction::StopCapture)
-                                                                .send()
-                                                                .await;
-                                                        }
-                                                        let ns = "rd";
-                                                    let _ = document::eval(&format!("if (window['__{}Cleanup']) window['__{}Cleanup']();", ns, ns)).await;
-                                                        crate::sleep(std::time::Duration::from_millis(500)).await;
-                                                        let api_url = AuthState::api_url();
-                                                        if let Some(client) = auth.api_client() {
-                                                            let mut target_w = 0;
-                                                            let mut target_h = 0;
-                                                            if let Some(mon) = monitors().iter().find(|mon| mon.id == idx) {
-                                                                target_w = (mon.width as f32 * scale_factor()) as u16;
-                                                                target_h = (mon.height as f32 * scale_factor()) as u16;
-                                                            }
-                                                            let action = RemoteDesktopAction::StartCapture {
-                                                                fps: target_fps(),
-                                                                quality: quality(),
-                                                                width: target_w,
-                                                                height: target_h,
-                                                                monitor_index: idx,
-                                                                preferred_backend: preferred_backend(),
-                                                            };
-                                                            if let Ok(resp) = client
-                                                                .post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid))
-                                                                .json(&action)
-                                                                .send()
-                                                                .await
-                                                            {
-                                                                if resp.status().is_success() {
-                                                                    is_connected_sig.set(true);
-                                                                }
-                                                            }
-                                                        }
-                                                    });
-                                                }
-                                            }
-                                        },
-                                        span { "Display {i + 1}" }
-                                        span { style: "font-size: 0.75rem; color: #64748b;", "({m.width}x{m.height})" }
-                                    }
-                                }
+                // Display Dropdown
+                Dropdown {
+                    options: display_options,
+                    selected_id: selected_monitor().to_string(),
+                    button_class: "flex items-center justify-center h-6 px-1.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)]".to_string(),
+                    custom_button_content: rsx! { 
+                        div { class: "flex items-center gap-1",
+                            Monitor { size: 13 }
+                            ChevronDown { size: 12, class: "opacity-60" }
+                        }
+                    },
+                    menu_width: "220px".to_string(),
+                    on_select: {
+                        let mut selected_monitor_sig = selected_monitor;
+                        let mut restart_capture = restart_capture.clone();
+                        move |id: String| {
+                            let idx = id.parse::<u8>().unwrap_or(0);
+                            if selected_monitor_sig() != idx {
+                                selected_monitor_sig.set(idx);
+                                restart_capture();
                             }
                         }
                     }
                 }
 
-                // Presets Dropdown
-                div {
-                    class: "relative flex items-center",
-                    button {
-                        id: "preset-dropdown-btn",
-                        class: if show_preset_dropdown() {
-                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)]"
-                        } else {
-                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)]"
-                        },
-                        title: "Select Performance/Quality Preset",
-                        onclick: move |_| {
-                            show_preset_dropdown.set(!show_preset_dropdown());
-                        },
-                        Zap { size: 13 }
-                    }
-                    if show_preset_dropdown() {
-                        div {
-                            id: "preset-dropdown-menu",
-                            class: "absolute top-8 left-0 bg-[#1e293b] border border-white/10 rounded-md p-1 flex flex-col min-w-[220px] max-h-[240px] overflow-y-auto z-[100]",
-                            
-                            // Preset HighFidelity
-                            button {
-                                class: if current_preset == Preset::HighFidelity { "display-item active" } else { "display-item" },
-                                onclick: {
-                                    let mut show_sig = show_preset_dropdown;
-                                    let mut change_preset_fn = change_preset.clone();
-                                    move |_| {
-                                        show_sig.set(false);
-                                        change_preset_fn(Preset::HighFidelity);
-                                    }
-                                },
-                                div { class: "flex flex-col items-start gap-0.5",
-                                    span { class: "font-semibold text-white", "💎 High Fidelity" }
-                                    span { class: "text-[0.7rem] text-[#64748b]", "100% Quality • 60 FPS • Native" }
-                                }
-                            }
-                            
-                            // Preset Balanced
-                            button {
-                                class: if current_preset == Preset::Balanced { "display-item active" } else { "display-item" },
-                                onclick: {
-                                    let mut show_sig = show_preset_dropdown;
-                                    let mut change_preset_fn = change_preset.clone();
-                                    move |_| {
-                                        show_sig.set(false);
-                                        change_preset_fn(Preset::Balanced);
-                                    }
-                                },
-                                div { class: "flex flex-col items-start gap-0.5",
-                                    span { class: "font-semibold text-white", "⚡ Balanced" }
-                                    span { class: "text-[0.7rem] text-[#64748b]", "75% Scale • 30 FPS • Clean" }
-                                }
-                            }
-
-                            // Preset HighPerformance
-                            button {
-                                class: if current_preset == Preset::HighPerformance { "display-item active" } else { "display-item" },
-                                onclick: {
-                                    let mut show_sig = show_preset_dropdown;
-                                    let mut change_preset_fn = change_preset.clone();
-                                    move |_| {
-                                        show_sig.set(false);
-                                        change_preset_fn(Preset::HighPerformance);
-                                    }
-                                },
-                                div { class: "flex flex-col items-start gap-0.5",
-                                    span { class: "font-semibold text-white", "🏎️ High Performance" }
-                                    span { class: "text-[0.7rem] text-[#64748b]", "50% Scale • 30 FPS • Ultra Fast" }
-                                }
-                            }
-
-                            // Preset Eco
-                            button {
-                                class: if current_preset == Preset::Eco { "display-item active" } else { "display-item" },
-                                onclick: {
-                                    let mut show_sig = show_preset_dropdown;
-                                    let mut change_preset_fn = change_preset.clone();
-                                    move |_| {
-                                        show_sig.set(false);
-                                        change_preset_fn(Preset::Eco);
-                                    }
-                                },
-                                div { class: "flex flex-col items-start gap-0.5",
-                                    span { class: "font-semibold text-white", "📶 Eco Speed" }
-                                    span { class: "text-[0.7rem] text-[#64748b]", "50% Scale • 15 FPS • Low Bandwidth" }
-                                }
+                // Preset Dropdown
+                Dropdown {
+                    options: preset_options,
+                    selected_id: format!("{:?}", current_preset),
+                    button_class: "flex items-center justify-center h-6 px-1.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)]".to_string(),
+                    custom_button_content: rsx! { 
+                        div { class: "flex items-center gap-1",
+                            Zap { size: 13 }
+                            ChevronDown { size: 12, class: "opacity-60" }
+                        }
+                    },
+                    menu_width: "220px".to_string(),
+                    on_select: {
+                        let mut change_preset = change_preset.clone();
+                        move |id: String| {
+                            let preset = match id.as_str() {
+                                "HighFidelity" => Preset::HighFidelity,
+                                "Balanced" => Preset::Balanced,
+                                "HighPerformance" => Preset::HighPerformance,
+                                "Eco" => Preset::Eco,
+                                _ => Preset::Balanced,
+                            };
+                            if current_preset != preset {
+                                change_preset(preset);
                             }
                         }
                     }
                 }
- 
-                // Backend Selection Dropdown
-                div {
-                    class: "relative flex items-center",
-                    button {
-                        id: "backend-dropdown-btn",
-                        class: if show_backend_dropdown() {
-                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)]"
-                        } else {
-                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)]"
-                        },
-                        title: "Select Capture Backend",
-                        onclick: move |_| {
-                            show_backend_dropdown.set(!show_backend_dropdown());
-                        },
-                        Cpu { size: 13 }
+
+                // Backend Dropdown
+                Dropdown {
+                    options: backend_options,
+                    selected_id: match preferred_backend() {
+                        CaptureBackendPreference::Auto => "Auto",
+                        CaptureBackendPreference::Dxgi => "Dxgi",
+                        CaptureBackendPreference::Gdi => "Gdi",
+                    }.to_string(),
+                    button_class: "flex items-center justify-center h-6 px-1.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)]".to_string(),
+                    custom_button_content: rsx! { 
+                        div { class: "flex items-center gap-1",
+                            Cpu { size: 13 }
+                            ChevronDown { size: 12, class: "opacity-60" }
+                        }
+                    },
+                    menu_width: "240px".to_string(),
+                    on_select: {
+                        let mut preferred_backend_sig = preferred_backend;
+                        let mut restart_capture = restart_capture.clone();
+                        move |id: String| {
+                            let backend = match id.as_str() {
+                                "Auto" => CaptureBackendPreference::Auto,
+                                "Dxgi" => CaptureBackendPreference::Dxgi,
+                                "Gdi" => CaptureBackendPreference::Gdi,
+                                _ => CaptureBackendPreference::Auto,
+                            };
+                            if preferred_backend_sig() != backend {
+                                preferred_backend_sig.set(backend);
+                                restart_capture();
+                            }
+                        }
                     }
-                    if show_backend_dropdown() {
-                        div {
-                            id: "backend-dropdown-menu",
-                            class: "absolute top-8 left-0 bg-[#1e293b] border border-white/10 rounded-md p-1 flex flex-col min-w-[240px] max-h-[240px] overflow-y-auto z-[100]",
-                            
-                            // Auto Selection
-                            button {
-                                class: if preferred_backend() == CaptureBackendPreference::Auto { "display-item active" } else { "display-item" },
-                                onclick: {
-                                    let hwid_clone = hwid_clone.clone();
-                                    let mut show_sig = show_backend_dropdown;
-                                    let mut pref_sig = preferred_backend;
-                                    let mut is_connected_sig = is_connected;
-                                    let mon_sig = selected_monitor;
-                                    let monitors_sig = monitors;
-                                    let scale_sig = scale_factor;
-                                    move |_| {
-                                        show_sig.set(false);
-                                        pref_sig.set(CaptureBackendPreference::Auto);
-                                        
-                                        // Re-trigger StartCapture
-                                        is_connected_sig.set(false);
-                                        let hwid = hwid_clone.clone();
-                                        spawn(async move {
-                                            let api_url = AuthState::api_url();
-                                            if let Some(client) = auth.api_client() {
-                                                let _ = client
-                                                    .post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid))
-                                                    .json(&RemoteDesktopAction::StopCapture)
-                                                    .send()
-                                                    .await;
-                                                let ns = "rd";
-                                                let _ = document::eval(&format!("if (window['__{}Cleanup']) window['__{}Cleanup']();", ns, ns)).await;
-                                                crate::sleep(std::time::Duration::from_millis(500)).await;
-                                                
-                                                let mut target_w = 0;
-                                                let mut target_h = 0;
-                                                if let Some(m) = monitors_sig().iter().find(|m| m.id == mon_sig()) {
-                                                    target_w = (m.width as f32 * scale_sig()) as u16;
-                                                    target_h = (m.height as f32 * scale_sig()) as u16;
-                                                }
-                                                
-                                                let action = RemoteDesktopAction::StartCapture {
-                                                    fps: target_fps(),
-                                                    quality: quality(),
-                                                    width: target_w,
-                                                    height: target_h,
-                                                    monitor_index: mon_sig(),
-                                                    preferred_backend: CaptureBackendPreference::Auto,
-                                                };
-                                                if let Ok(resp) = client.post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid)).json(&action).send().await {
-                                                    if resp.status().is_success() {
-                                                        is_connected_sig.set(true);
-                                                     }
-                                                 }
-                                             }
-                                         });
-                                     }
-                                 },
-                                 div { class: "flex flex-col items-start gap-0.5",
-                                     span { class: "font-semibold text-white", "🧠 Auto-Select" }
-                                     span { class: "text-[0.7rem] text-[#64748b]", "DXGI Preferred • GDI Fallback" }
-                                 }
-                             }
-                             
-                             // DXGI selection
-                             button {
-                                 class: if preferred_backend() == CaptureBackendPreference::Dxgi { "display-item active" } else { "display-item" },
-                                 // Disable DXGI if currently reported active backend is GDI AND GDI was forced due to failure
-                                 disabled: active_backend() == "GDI" && preferred_backend() == CaptureBackendPreference::Dxgi,
-                                 onclick: {
-                                     let hwid_clone = hwid_clone.clone();
-                                     let mut show_sig = show_backend_dropdown;
-                                     let mut pref_sig = preferred_backend;
-                                     let mut is_connected_sig = is_connected;
-                                     let mon_sig = selected_monitor;
-                                     let monitors_sig = monitors;
-                                     let scale_sig = scale_factor;
-                                     move |_| {
-                                         show_sig.set(false);
-                                         pref_sig.set(CaptureBackendPreference::Dxgi);
-                                         
-                                         // Re-trigger StartCapture
-                                         is_connected_sig.set(false);
-                                         let hwid = hwid_clone.clone();
-                                         spawn(async move {
-                                             let api_url = AuthState::api_url();
-                                             if let Some(client) = auth.api_client() {
-                                                 let _ = client
-                                                     .post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid))
-                                                     .json(&RemoteDesktopAction::StopCapture)
-                                                     .send()
-                                                     .await;
-                                                 let ns = "rd";
-                                                 let _ = document::eval(&format!("if (window['__{}Cleanup']) window['__{}Cleanup']();", ns, ns)).await;
-                                                 crate::sleep(std::time::Duration::from_millis(500)).await;
-                                                 
-                                                 let mut target_w = 0;
-                                                 let mut target_h = 0;
-                                                 if let Some(m) = monitors_sig().iter().find(|m| m.id == mon_sig()) {
-                                                     target_w = (m.width as f32 * scale_sig()) as u16;
-                                                     target_h = (m.height as f32 * scale_sig()) as u16;
-                                                 }
-                                                 
-                                                 let action = RemoteDesktopAction::StartCapture {
-                                                     fps: target_fps(),
-                                                     quality: quality(),
-                                                     width: target_w,
-                                                     height: target_h,
-                                                     monitor_index: mon_sig(),
-                                                     preferred_backend: CaptureBackendPreference::Dxgi,
-                                                 };
-                                                 if let Ok(resp) = client.post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid)).json(&action).send().await {
-                                                     if resp.status().is_success() {
-                                                         is_connected_sig.set(true);
-                                                     }
-                                                 }
-                                             }
-                                         });
-                                     }
-                                 },
-                                 div { class: "flex flex-col items-start gap-0.5",
-                                     span { class: "font-semibold text-white", "⚡ Force DXGI" }
-                                     span { class: "text-[0.7rem] text-[#64748b]", "GPU-Accelerated • 60+ FPS" }
-                                 }
-                             }
-                             
-                             // GDI selection
-                             button {
-                                 class: if preferred_backend() == CaptureBackendPreference::Gdi { "display-item active" } else { "display-item" },
-                                 onclick: {
-                                     let hwid_clone = hwid_clone.clone();
-                                     let mut show_sig = show_backend_dropdown;
-                                     let mut pref_sig = preferred_backend;
-                                     let mut is_connected_sig = is_connected;
-                                     let mon_sig = selected_monitor;
-                                     let monitors_sig = monitors;
-                                     let scale_sig = scale_factor;
-                                     move |_| {
-                                         show_sig.set(false);
-                                         pref_sig.set(CaptureBackendPreference::Gdi);
-                                         
-                                         // Re-trigger StartCapture
-                                         is_connected_sig.set(false);
-                                         let hwid = hwid_clone.clone();
-                                         spawn(async move {
-                                             let api_url = AuthState::api_url();
-                                             if let Some(client) = auth.api_client() {
-                                                 let _ = client
-                                                     .post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid))
-                                                     .json(&RemoteDesktopAction::StopCapture)
-                                                     .send()
-                                                     .await;
-                                                 let ns = "rd";
-                                                 let _ = document::eval(&format!("if (window['__{}Cleanup']) window['__{}Cleanup']();", ns, ns)).await;
-                                                 crate::sleep(std::time::Duration::from_millis(500)).await;
-                                                 
-                                                 let mut target_w = 0;
-                                                 let mut target_h = 0;
-                                                 if let Some(m) = monitors_sig().iter().find(|m| m.id == mon_sig()) {
-                                                     target_w = (m.width as f32 * scale_sig()) as u16;
-                                                     target_h = (m.height as f32 * scale_sig()) as u16;
-                                                 }
-                                                 
-                                                 let action = RemoteDesktopAction::StartCapture {
-                                                     fps: target_fps(),
-                                                     quality: quality(),
-                                                     width: target_w,
-                                                     height: target_h,
-                                                     monitor_index: mon_sig(),
-                                                     preferred_backend: CaptureBackendPreference::Gdi,
-                                                 };
-                                                 if let Ok(resp) = client.post(format!("{}/api/clients/{}/remote-desktop", api_url, hwid)).json(&action).send().await {
-                                                     if resp.status().is_success() {
-                                                         is_connected_sig.set(true);
-                                                     }
-                                                 }
-                                             }
-                                         });
-                                     }
-                                 },
-                                 div { class: "flex flex-col items-start gap-0.5",
-                                     span { class: "font-semibold text-white", "🖥️ Force GDI" }
-                                     span { class: "text-[0.7rem] text-[#64748b]", "Double-Buffered CPU Fallback" }
-                                 }
-                             }
-                         }
-                     }
-                 }
+                }
 
                 div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
 
                 // Mouse Control Toggle
                 button {
                     class: if mouse_input_enabled() {
-                        "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)]"
+                        "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)] bg-[var(--surface-hover)]"
                     } else {
-                        "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)]"
+                        "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
                     },
                     title: if mouse_input_enabled() { "Disable Mouse Control" } else { "Enable Mouse Control" },
                     onclick: move |_| {
@@ -714,9 +334,9 @@ pub fn Toolbar(
                 // Keyboard Control Toggle
                 button {
                     class: if keyboard_input_enabled() {
-                        "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)]"
+                        "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)] bg-[var(--surface-hover)]"
                     } else {
-                        "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)]"
+                        "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
                     },
                     title: if keyboard_input_enabled() { "Disable Keyboard Control" } else { "Enable Keyboard Control" },
                     onclick: move |_| {

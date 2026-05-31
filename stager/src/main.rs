@@ -326,7 +326,7 @@ fn decrypt_payload(encrypted: &[u8], key: &[u8]) -> Result<Vec<u8>, Box<dyn std:
     }
 
     let nonce_bytes = &encrypted[..NONCE_LEN];
-    // We skip the hash here, as it's meant for future integrity checking
+    let expected_hash = &encrypted[NONCE_LEN..TOTAL_HEADER_LEN];
     let ciphertext = &encrypted[TOTAL_HEADER_LEN..];
 
     let cipher =
@@ -335,6 +335,12 @@ fn decrypt_payload(encrypted: &[u8], key: &[u8]) -> Result<Vec<u8>, Box<dyn std:
     let plaintext = cipher
         .decrypt(nonce, ciphertext)
         .map_err(|_| obf_macro::obf!("Decryption failed — wrong key or corrupted payload"))?;
+
+    // Verify integrity: blake3 hash of the plaintext must match the embedded hash
+    let actual_hash = blake3::hash(&plaintext);
+    if actual_hash.as_bytes() != expected_hash {
+        return Err(obf_macro::obf!("Integrity check failed — payload hash mismatch").into());
+    }
 
     Ok(plaintext)
 }
@@ -424,6 +430,12 @@ fn main() {
         let key_bytes = config.key.as_bytes();
         let len = key_bytes.len().min(32);
         final_key[..len].copy_from_slice(&key_bytes[..len]);
+    }
+
+    // Refuse to run with an all-zero key — it means config was never patched
+    if final_key.iter().all(|&b| b == 0) {
+        debug_print!("FATAL: Encryption key is all zeros — config block was never patched. Aborting.");
+        return;
     }
 
     let payload = match decrypt_payload(&encrypted, &final_key) {

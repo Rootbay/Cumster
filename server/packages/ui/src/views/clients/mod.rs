@@ -1,7 +1,6 @@
 pub mod components;
 #[cfg(feature = "desktop")]
 pub mod desktop;
-#[cfg(feature = "desktop")]
 pub mod sysinfo;
 pub mod utils;
 
@@ -174,6 +173,7 @@ pub fn Clients() -> Element {
                 view_modal_type,
                 view_modal_title,
                 show_view_modal,
+                clients,
             }
         }
 
@@ -205,6 +205,7 @@ pub fn Clients() -> Element {
                 view_modal_title,
                 view_modal_hwid,
                 view_modal_type,
+                selected_client_info,
             }
         }
     }

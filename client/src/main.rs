@@ -314,10 +314,10 @@ async fn run_main() -> Result<()> {
 
         let jitter_pct = if cfg.jitter_percentage > 0 {
             rng_state = rng_state.wrapping_mul(6364136223846793005).wrapping_add(1);
-            let rand_val = (rng_state >> 32) as u32;
+            let rand_val = (rng_state >> 32) as u64;
 
-            let range = cfg.jitter_percentage * 2;
-            let offset = f64::from(rand_val % (range * 1000).max(1)) / 1000.0;
+            let range = cfg.jitter_percentage as u64 * 2;
+            let offset = (rand_val % (range * 1000).max(1)) as f64 / 1000.0;
             (offset - f64::from(cfg.jitter_percentage)) / 100.0
         } else {
             0.0

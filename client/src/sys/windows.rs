@@ -1,4 +1,5 @@
 use shared::models::client::{ClientInfo, DiskInfo, NetworkInfo};
+use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
 use sysinfo::System;
 
@@ -252,13 +253,27 @@ pub fn gather_info() -> ClientInfo {
         })
         .collect();
 
-    let hwid_raw = format!(
-        "{}-{}-{}-{}",
-        hostname,
-        os_version,
-        total_memory,
-        cpu_brand
-    );
+    // HWID must be derived from stable system identifiers that don't change across
+    // OS updates, reboots, or minor hardware changes. Read the unique MachineGuid
+    // from the Windows Registry, falling back to CPU/RAM/Hostname if unavailable.
+    let mut hwid_raw = String::new();
+    let hk_local_machine = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
+    if let Ok(crypto) = hk_local_machine.open_subkey("SOFTWARE\\Microsoft\\Cryptography") {
+        if let Ok(guid) = crypto.get_value::<String, _>("MachineGuid") {
+            hwid_raw = guid;
+        }
+    }
+
+    if hwid_raw.is_empty() {
+        hwid_raw = format!(
+            "{}-{}-{}-{}",
+            hostname,
+            cpu_brand,
+            cpu_cores,
+            total_memory
+        );
+    }
+    
     let hash = blake3::hash(hwid_raw.as_bytes());
     let hwid = hash.to_hex().to_string()[..16].to_uppercase();
 
@@ -267,8 +282,7 @@ pub fn gather_info() -> ClientInfo {
         if recent.is_empty() {
             None
         } else {
-            let drained = recent.clone();
-            recent.clear();
+            let drained: Vec<String> = recent.drain(..).collect();
             Some(drained)
         }
     };
@@ -333,8 +347,7 @@ pub fn gather_heartbeat(hwid: String) -> shared::models::client::HeartbeatData {
         if recent.is_empty() {
             None
         } else {
-            let drained = recent.clone();
-            recent.clear();
+            let drained: Vec<String> = recent.drain(..).collect();
             Some(drained)
         }
     };
@@ -348,7 +361,7 @@ pub fn gather_heartbeat(hwid: String) -> shared::models::client::HeartbeatData {
     }
 }
 
-static RECENT_WINDOWS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static RECENT_WINDOWS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 static LAST_WINDOW_TITLE: Mutex<Option<String>> = Mutex::new(None);
 
 pub static SLEEP_PAUSE: Mutex<()> = Mutex::new(());
@@ -366,10 +379,10 @@ pub fn start_window_watcher() {
                     *last = Some(title.clone());
 
                     let mut recent = RECENT_WINDOWS.lock().unwrap();
-                    if !recent.contains(&title) {
-                        recent.push(title);
+                    if !recent.iter().any(|w| w == &title) {
+                        recent.push_back(title);
                         if recent.len() > 100 {
-                            recent.remove(0); // Cap memory usage
+                            recent.pop_front(); // O(1) with VecDeque
                         }
                     }
                 }

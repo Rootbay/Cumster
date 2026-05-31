@@ -39,6 +39,10 @@ impl Plugin for TrollPlugin {
 
     async fn handle_message(&self, action_id: u16, payload: &[u8]) -> Result<Option<Vec<u8>>> {
         match action_id {
+            ACTION_SET_OVERLAY => {
+                tracing::warn!("ACTION_SET_OVERLAY received but not yet implemented ({}B payload)", payload.len());
+                Ok(None)
+            }
             ACTION_SET_TASKBAR => {
                 let req: TaskbarRequest = deserialize(payload)?;
                 #[cfg(windows)]

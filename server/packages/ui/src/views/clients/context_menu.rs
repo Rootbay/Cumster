@@ -1,8 +1,7 @@
 use crate::auth_state::AuthState;
 use crate::views::clients::utils::is_client_online;
 use crate::tab_state::TabState;
-#[cfg(feature = "desktop")]
-use crate::views::clients::desktop::spawn_sub_window;
+
 use dioxus::prelude::*;
 use lucide_dioxus::{
     Activity, Camera, Clipboard, Database, FileTerminal, FolderOpen, Globe, Info, Keyboard, LogOut,
@@ -33,37 +32,18 @@ pub fn ContextMenu(
     mut view_modal_type: Signal<String>,
     mut view_modal_title: Signal<String>,
     mut show_view_modal: Signal<bool>,
+    mut clients: Signal<Option<Vec<ClientInfo>>>,
 ) -> Element {
     let auth = use_context::<AuthState>();
     let tab_state = use_context::<TabState>();
     let is_online_selected = selected_client_info().is_some_and(|info| is_client_online(&info.last_seen));
 
     // Tool window/modal spawning helper (overridden to use tab state)
-    let open_tool = move |tool_type: &'static str, title: &str, width: f64, height: f64, sysinfo: Option<ClientInfo>| {
+    let open_tool = move |tool_type: &'static str, _title: &str, _width: f64, _height: f64, _sysinfo: Option<ClientInfo>| {
         let hwid = selected_hwid();
         let hostname = selected_client_info().map_or("".to_string(), |info| info.hostname.clone());
         let username = selected_client_info().map_or("".to_string(), |info| info.username.clone());
-        
-        // We handle sysinfo or other local tools with fallback to sub-windows if needed, but tabs is preferred
-        if tool_type == "sysinfo" {
-            #[cfg(feature = "desktop")]
-            {
-                let title_formatted = format!("Cumster - {}", title);
-                spawn_sub_window(
-                    hwid,
-                    auth.token.read().clone(),
-                    tool_type,
-                    &title_formatted,
-                    width,
-                    height,
-                    sysinfo,
-                    Some(username),
-                    Some(hostname),
-                );
-            }
-        } else {
-            tab_state.open_client_tool(&hwid, &username, &hostname, tool_type);
-        }
+        tab_state.open_client_tool(&hwid, &username, &hostname, tool_type);
     };
 
     // Remote client execute command helper
@@ -126,12 +106,21 @@ pub fn ContextMenu(
                         let hwids: Vec<String> = selected_clients().iter().cloned().collect();
                         let api_url = AuthState::api_url();
                         if let Some(client) = auth.api_client() {
+                            let mut clients_sig = clients;
+                            let hwids_to_remove = hwids.clone();
                             spawn(async move {
-                                for hwid in hwids {
-                                    let _ = client
-                                        .delete(format!("{}/api/clients/{}", api_url, hwid))
+                                for hwid in hwids_to_remove {
+                                    let hwid_to_remove = hwid.clone();
+                                    if let Ok(resp) = client
+                                        .delete(format!("{}/api/clients/{}", api_url, hwid_to_remove))
                                         .send()
-                                        .await;
+                                        .await {
+                                        if resp.status().is_success() {
+                                            let mut list = clients_sig.read().clone().unwrap_or_default();
+                                            list.retain(|c| c.hwid != hwid_to_remove);
+                                            clients_sig.set(Some(list));
+                                        }
+                                    }
                                 }
                             });
                         }
@@ -146,7 +135,10 @@ pub fn ContextMenu(
                     class: "w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)] text-left transition-colors border-none bg-transparent cursor-pointer outline-none",
                     onclick: move |_| {
                         show_menu.set(false);
-                        open_tool("sysinfo", "System Info", 950.0, 600.0, selected_client_info());
+                        view_modal_hwid.set(selected_hwid());
+                        view_modal_type.set("sysinfo".to_string());
+                        view_modal_title.set("System Intelligence".to_string());
+                        show_view_modal.set(true);
                     },
                     Info { size: 14 }
                     "System Info"
@@ -155,57 +147,13 @@ pub fn ContextMenu(
                     class: "w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)] text-left transition-colors border-none bg-transparent cursor-pointer outline-none",
                     onclick: move |_| {
                         show_menu.set(false);
-
-                        #[cfg(feature = "desktop")]
-                        {
-                            let hwid = selected_hwid();
-                            let hostname = selected_client_info().map(|info| info.hostname.clone());
-                            let username = selected_client_info().map(|info| info.username.clone());
-                            spawn_sub_window(
-                                hwid,
-                                auth.token.read().clone(),
-                                "notes",
-                                "Cumster - Notes",
-                                620.0,
-                                500.0,
-                                None,
-                                username,
-                                hostname,
-                            );
-                        }
-
-                        #[cfg(not(feature = "desktop"))]
-                        {
-                            let hwid = selected_hwid();
-                            let hostname = selected_client_info()
-                                .map_or("".to_string(), |info| info.hostname.clone());
-                            notes_modal_hwid.set(hwid.clone());
-                            notes_modal_hostname.set(hostname);
-                            notes_modal_text.set(String::new());
-                            notes_modal_loading.set(true);
-                            show_notes_modal.set(true);
-                            let api_url = AuthState::api_url();
-                            if let Some(client) = auth.api_client() {
-                                spawn(async move {
-                                    if let Ok(resp) = client
-                                        .get(format!("{}/api/clients/{}/notes", api_url, hwid))
-                                        .send()
-                                        .await
-                                    {
-                                        #[derive(serde::Deserialize)]
-                                        struct NoteResponse {
-                                            note: String,
-                                        }
-                                        if let Ok(res) = resp.json::<NoteResponse>().await {
-                                            notes_modal_text.set(res.note);
-                                        }
-                                    }
-                                    notes_modal_loading.set(false);
-                                });
-                            } else {
-                                notes_modal_loading.set(false);
-                            }
-                        }
+                        let hwid = selected_hwid();
+                        let hostname = selected_client_info()
+                            .map_or("".to_string(), |info| info.hostname.clone());
+                        notes_modal_hwid.set(hwid);
+                        notes_modal_hostname.set(hostname);
+                        notes_modal_text.set(String::new());
+                        show_notes_modal.set(true);
                     },
                     Notebook { size: 14 }
                     "Notes"
@@ -444,11 +392,19 @@ pub fn ContextMenu(
                                 let hwid = selected_hwid();
                                 let api_url = AuthState::api_url();
                                 if let Some(client) = auth.api_client() {
+                                    let mut clients_sig = clients;
+                                    let hwid_to_remove = hwid.clone();
                                     spawn(async move {
-                                        let _ = client
-                                            .delete(format!("{}/api/clients/{}", api_url, hwid))
+                                        if let Ok(resp) = client
+                                            .delete(format!("{}/api/clients/{}", api_url, hwid_to_remove))
                                             .send()
-                                            .await;
+                                            .await {
+                                            if resp.status().is_success() {
+                                                let mut list = clients_sig.read().clone().unwrap_or_default();
+                                                list.retain(|c| c.hwid != hwid_to_remove);
+                                                clients_sig.set(Some(list));
+                                            }
+                                        }
                                     });
                                 }
                             },

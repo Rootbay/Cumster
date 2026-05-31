@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 memexec = "0.2.0"
 aes-gcm = { workspace = true }
+blake3 = { version = "1", default-features = false }
 obf_macro = { version = "0.1.0", path = "../obf_macro" }
 
 

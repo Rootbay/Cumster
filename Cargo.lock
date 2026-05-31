@@ -7355,6 +7355,7 @@ name = "stager"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "blake3",
  "memexec",
  "obf_macro",
  "winresource",

