@@ -502,17 +502,12 @@ pub fn FileManager(hwid: String) -> Element {
             onclick: move |_| {
                 ctx_show.set(false);
             },
-            prevent_default: "ondragover ondrop",
             ondragover: move |e| {
                 e.prevent_default();
             },
             ondragenter: move |e| {
                 e.prevent_default();
                 is_dragging.set(true);
-            },
-            ondragleave: move |e| {
-                e.prevent_default();
-                is_dragging.set(false);
             },
             ondrop: {
                 let up = handle_upload.clone();
@@ -543,9 +538,43 @@ pub fn FileManager(hwid: String) -> Element {
 
             if is_dragging() {
                 div {
-                    style: "position:absolute;inset:0;background:rgba(10,11,14,0.65);backdrop-filter:blur(8px);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999;pointer-events:none;border:2px dashed var(--accent);border-radius:8px;margin:8px;transition:all 0.25s ease-in-out;box-shadow:inset 0 0 40px rgba(0,0,0,0.5);",
+                    style: "position:absolute;inset:0;background:rgba(10,11,14,0.65);backdrop-filter:blur(8px);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999;border:2px dashed var(--accent);border-radius:8px;margin:8px;transition:all 0.25s ease-in-out;box-shadow:inset 0 0 40px rgba(0,0,0,0.5);",
+                    ondragover: move |e| {
+                        e.prevent_default();
+                    },
+                    ondragenter: move |e| {
+                        e.prevent_default();
+                    },
+                    ondragleave: move |e| {
+                        e.prevent_default();
+                        is_dragging.set(false);
+                    },
+                    ondrop: {
+                        let up = handle_upload.clone();
+                        move |e: DragEvent| {
+                            e.prevent_default();
+                            is_dragging.set(false);
+                            let files = e.files();
+                            let mut upload_cb = up.clone();
+                            spawn(async move {
+                                for file in files {
+                                    let name = file.name();
+                                    if let Ok(bytes) = file.read_bytes().await {
+                                        let filename = if let Some(idx) = name.rfind('/') {
+                                            name[idx + 1..].to_string()
+                                        } else if let Some(idx) = name.rfind('\\') {
+                                            name[idx + 1..].to_string()
+                                        } else {
+                                            name.clone()
+                                        };
+                                        upload_cb(filename, bytes.to_vec());
+                                    }
+                                }
+                            });
+                        }
+                    },
                     div {
-                        style: "display:flex;flex-direction:column;align-items:center;gap:16px;animation: premium-bounce 1.5s infinite ease-in-out;",
+                        style: "display:flex;flex-direction:column;align-items:center;gap:16px;pointer-events:none;animation: premium-bounce 1.5s infinite ease-in-out;",
                         span {
                             style: "font-size:4rem;text-shadow:0 0 20px rgba(255,123,36,0.3);",
                             "📥"
