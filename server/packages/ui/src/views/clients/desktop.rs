@@ -250,6 +250,7 @@ pub fn spawn_sub_window(
             },
         ),
         Config::new()
+            .with_disable_drag_drop_handler(true)
             .with_window(
                 WindowBuilder::new()
                     .with_title(title)

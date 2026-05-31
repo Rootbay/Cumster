@@ -7,6 +7,7 @@ mod toolbar;
 use crate::auth_state::AuthState;
 use crate::tab_state::TabState;
 use dioxus::prelude::*;
+use dioxus::html::HasFileData;
 use shared::models::filemanager::{FileAction, FileEntry, FileResponse};
 use shared::models::task::TaskResult;
 use std::collections::HashMap;
@@ -155,6 +156,7 @@ pub fn FileManager(hwid: String) -> Element {
     let mut upload_file_path = use_signal(String::new);
     let mut upload_data = use_signal(Vec::<u8>::new);
     let mut upload_offset = use_signal(|| 0u64);
+    let mut is_dragging = use_signal(|| false);
 
     let hwid_clone = hwid.clone();
 
@@ -431,12 +433,134 @@ pub fn FileManager(hwid: String) -> Element {
         );
     };
 
+    let handle_upload = {
+        let auth = auth.clone();
+        let path_input = path_input.clone();
+        let mut upload_file_path = upload_file_path.clone();
+        let mut upload_data = upload_data.clone();
+        let mut upload_offset = upload_offset.clone();
+        let is_loading = is_loading.clone();
+        let mut status_msg = status_msg.clone();
+        let h_hwid = h.clone();
+        move |name: String, data: Vec<u8>| {
+            let current_path = path_input();
+            let is_slash = current_path.contains('/');
+            let path = if current_path.ends_with('\\') || current_path.ends_with('/') {
+                format!("{}{}", current_path, name)
+            } else if is_slash {
+                format!("{}/{}", current_path, name)
+            } else {
+                format!("{}\\{}", current_path, name)
+            };
+            if data.len() > 10 * 1024 * 1024 {
+                upload_file_path.set(path.clone());
+                upload_data.set(data.clone());
+                upload_offset.set(0);
+                
+                let chunk_size = 4 * 1024 * 1024;
+                let chunk_data = data[0..chunk_size.min(data.len())].to_vec();
+                let is_last = chunk_data.len() == data.len();
+                
+                status_msg.set(format!("Uploading chunk 1 (0 / {} bytes)...", data.len()));
+                do_dispatch(
+                    auth.clone(),
+                    h_hwid(),
+                    FileAction::WriteFileChunk {
+                        path,
+                        offset: 0,
+                        data: chunk_data,
+                        is_last,
+                    },
+                    is_loading,
+                    status_msg,
+                );
+            } else {
+                do_dispatch(
+                    auth.clone(),
+                    h_hwid(),
+                    FileAction::WriteFile {
+                        path,
+                        data,
+                    },
+                    is_loading,
+                    status_msg,
+                );
+            }
+        }
+    };
+
+    let bounce_style = r#"
+        @keyframes premium-bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+    "#;
+
     rsx! {
         div {
             style: "display:flex;flex-direction:column;height:100%;width:100%;background:transparent;color:var(--text);font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif;font-size:14px;border-radius:8px;overflow:hidden;position:relative;",
             onclick: move |_| {
                 ctx_show.set(false);
             },
+            prevent_default: "ondragover ondrop",
+            ondragover: move |e| {
+                e.prevent_default();
+            },
+            ondragenter: move |e| {
+                e.prevent_default();
+                is_dragging.set(true);
+            },
+            ondragleave: move |e| {
+                e.prevent_default();
+                is_dragging.set(false);
+            },
+            ondrop: {
+                let up = handle_upload.clone();
+                move |e: DragEvent| {
+                    e.prevent_default();
+                    is_dragging.set(false);
+                    let files = e.files();
+                    let mut upload_cb = up.clone();
+                    spawn(async move {
+                        for file in files {
+                            let name = file.name();
+                            if let Ok(bytes) = file.read_bytes().await {
+                                let filename = if let Some(idx) = name.rfind('/') {
+                                    name[idx + 1..].to_string()
+                                } else if let Some(idx) = name.rfind('\\') {
+                                    name[idx + 1..].to_string()
+                                } else {
+                                    name.clone()
+                                };
+                                upload_cb(filename, bytes.to_vec());
+                            }
+                        }
+                    });
+                }
+            },
+
+            style { "{bounce_style}" }
+
+            if is_dragging() {
+                div {
+                    style: "position:absolute;inset:0;background:rgba(10,11,14,0.65);backdrop-filter:blur(8px);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999;pointer-events:none;border:2px dashed var(--accent);border-radius:8px;margin:8px;transition:all 0.25s ease-in-out;box-shadow:inset 0 0 40px rgba(0,0,0,0.5);",
+                    div {
+                        style: "display:flex;flex-direction:column;align-items:center;gap:16px;animation: premium-bounce 1.5s infinite ease-in-out;",
+                        span {
+                            style: "font-size:4rem;text-shadow:0 0 20px rgba(255,123,36,0.3);",
+                            "📥"
+                        }
+                        span {
+                            style: "font-size:18px;font-weight:700;color:var(--text-primary);letter-spacing:1px;text-transform:uppercase;text-align:center;",
+                            "Drop files here to upload"
+                        }
+                        span {
+                            style: "font-size:12px;color:var(--text-muted);opacity:0.8;",
+                            "Upload directly to the current directory"
+                        }
+                    }
+                }
+            }
 
             Toolbar {
                 display_name,
@@ -481,50 +605,9 @@ pub fn FileManager(hwid: String) -> Element {
                     let mut on_nav = on_navigate.clone();
                     move |p| on_nav(p)
                 },
-                on_upload: move |(name, data): (String, Vec<u8>)| {
-                    let current_path = path_input();
-                    let is_slash = current_path.contains('/');
-                    let path = if current_path.ends_with('\\') || current_path.ends_with('/') {
-                        format!("{}{}", current_path, name)
-                    } else if is_slash {
-                        format!("{}/{}", current_path, name)
-                    } else {
-                        format!("{}\\{}", current_path, name)
-                    };
-                    if data.len() > 10 * 1024 * 1024 {
-                        upload_file_path.set(path.clone());
-                        upload_data.set(data.clone());
-                        upload_offset.set(0);
-                        
-                        let chunk_size = 4 * 1024 * 1024;
-                        let chunk_data = data[0..chunk_size.min(data.len())].to_vec();
-                        let is_last = chunk_data.len() == data.len();
-                        
-                        status_msg.set(format!("Uploading chunk 1 (0 / {} bytes)...", data.len()));
-                        do_dispatch(
-                            auth,
-                            h(),
-                            FileAction::WriteFileChunk {
-                                path,
-                                offset: 0,
-                                data: chunk_data,
-                                is_last,
-                            },
-                            is_loading,
-                            status_msg,
-                        );
-                    } else {
-                        do_dispatch(
-                            auth,
-                            h(),
-                            FileAction::WriteFile {
-                                path,
-                                data,
-                            },
-                            is_loading,
-                            status_msg,
-                        );
-                    }
+                on_upload: {
+                    let mut up = handle_upload.clone();
+                    move |(name, data)| up(name, data)
                 },
             }
 

@@ -42,7 +42,15 @@ pub fn TrollingTab(
         }
     };
 
+    let fade_style = r#"
+        @keyframes premium-fade {
+            0%, 100% { opacity: 0.4; }
+            50% { opacity: 0.95; }
+        }
+    "#;
+
     rsx! {
+        style { "{fade_style}" }
         h3 { style: "margin: 0 0 1rem 0; font-size: 1.1rem; font-weight: 600; color: #f8fafc; border-bottom: 1px solid rgba(255, 255, 255, 0.05); padding-bottom: 0.4rem;",
             "Trolling & Mischief Tools"
         }
@@ -253,7 +261,14 @@ pub fn TrollingTab(
             // Row 6: Infinite Loops
             div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
                 div { style: "display: flex; align-items: center; gap: 10px;",
-                    span { style: "color: #d97706; display: flex;", Play { size: 16 } }
+                    if loop_active() {
+                        span {
+                            class: "w-1.5 h-1.5 rounded-full bg-[#d97706] self-center mx-1.5",
+                            style: "box-shadow: 0 0 8px #d97706; animation: premium-fade 1.2s infinite ease-in-out;"
+                        }
+                    } else {
+                        span { style: "color: #d97706; display: flex;", Play { size: 16 } }
+                    }
                     span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "Infinite Loops Preset" }
                     span { 
                         style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",

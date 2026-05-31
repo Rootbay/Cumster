@@ -18,6 +18,7 @@ fn main() {
         dioxus::LaunchBuilder::desktop()
             .with_cfg(
                 Config::new()
+                    .with_disable_drag_drop_handler(true)
                     .with_window(
                         WindowBuilder::new()
                             .with_title("Cumster")
