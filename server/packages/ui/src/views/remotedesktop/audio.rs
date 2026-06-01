@@ -11,8 +11,8 @@ pub fn AudioControls(hwid: String) -> Element {
     let mut audio_devices = use_signal(Vec::<AudioDevice>::new);
     let mut is_listening_audio = use_signal(|| false);
     let mut active_audio_mode = use_signal(|| None::<bool>);
-    let mut selected_audio_input = use_signal(|| None::<String>);
-    let mut selected_audio_output = use_signal(|| None::<String>);
+    let selected_audio_input = use_signal(|| None::<String>);
+    let selected_audio_output = use_signal(|| None::<String>);
 
     let fetch_audio_devices = {
         let hwid = hwid.clone();

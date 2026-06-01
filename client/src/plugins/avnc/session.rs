@@ -62,20 +62,10 @@ impl AvncSession {
             }
         }
 
-        let mut target_hwnd: Option<HWND> = None;
-        // Wait for the window to spawn and find it on the virtual desktop
-        for _ in 0..100 {
-            if let Some(hwnd) = find_avnc_window(target_pid) {
-                target_hwnd = Some(hwnd);
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-
-        let hwnd = target_hwnd.ok_or_else(|| {
-            tracing::error!("aVNC: Could not find application window on virtual desktop");
-            anyhow::anyhow!("aVNC window not found")
-        })?;
+        let hwnd = find_avnc_window(target_pid).unwrap_or_else(|| {
+            tracing::warn!("aVNC: Specific application window not found, falling back to full desktop capture");
+            unsafe { windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow() }
+        });
 
         Ok(Self {
             hwnd,

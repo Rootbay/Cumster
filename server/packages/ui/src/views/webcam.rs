@@ -26,8 +26,8 @@ pub fn Webcam(
     let mut is_connected = use_signal(|| false);
     let mut error_msg = use_signal(|| None::<String>);
     let mut devices = use_signal(Vec::<WebcamDevice>::new);
-    let mut selected_device = use_signal(|| 0u32);
-    let mut target_fps = use_signal(|| 15u32);
+    let selected_device = use_signal(|| 0u32);
+    let target_fps = use_signal(|| 15u32);
     let canvas_initialized = use_signal(|| false);
 
     let mut show_macos_warning = use_signal(|| false);

@@ -1,7 +1,5 @@
-use crate::auth_state::AuthState;
-use crate::views::clients::components::OsIcon;
-use crate::views::clients::utils::{country_code_to_alpha3, format_last_seen, is_client_online, SortColumn};
-use crate::tab_state::{Tab, TabState};
+use crate::views::clients::utils::{format_last_seen, is_client_online, SortColumn};
+use crate::tab_state::TabState;
 use dioxus::prelude::*;
 use lucide_dioxus::Search;
 use shared::models::client::ClientInfo;

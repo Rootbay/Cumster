@@ -17,6 +17,8 @@ pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
 
+
+
 // Re-export shared modules at root level
 pub use shared::scale;
 pub use shared::yuv;
@@ -276,6 +278,18 @@ impl Plugin for RemoteDesktopPlugin {
                     let hwnd_raw = avnc_session.hwnd_raw();
                     state.target_hwnd.store(hwnd_raw, Ordering::Release);
 
+                    // Resize the target window to the stream resolution to prevent border clipping
+                    #[cfg(windows)]
+                    {
+                        use ::windows::Win32::UI::WindowsAndMessaging::MoveWindow;
+                        use ::windows::Win32::Foundation::{HWND, BOOL};
+                        let hwnd = HWND(hwnd_raw as isize);
+                        unsafe {
+                            let _ = MoveWindow(hwnd, 0, 0, width as i32, height as i32, BOOL(1));
+                        }
+                        tracing::info!("aVNC: Resized target window {:?} to {}x{}", hwnd, width, height);
+                    }
+
                     if let Err(e) = capture_loop(
                         state,
                         tx,
@@ -504,9 +518,7 @@ pub fn capture_loop(
             // Defensive first-frame check: retry up to 20 times (2 seconds max) for window to become validly sized
             for attempt in 0..20 {
                 let mut rect = ::windows::Win32::Foundation::RECT::default();
-                unsafe {
-                    let _ = ::windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rect);
-                }
+                let _ = self::windows::get_physical_window_rect(hwnd, &mut rect);
                 let w = ((rect.right - rect.left) as u32) & !1;
                 let h = ((rect.bottom - rect.top) as u32) & !1;
                 if w >= 16 && h >= 16 {
@@ -652,9 +664,7 @@ pub fn capture_loop(
                 {
                     let hwnd = target_window.ok_or_else(|| anyhow::anyhow!("Target HWND not specified"))?;
                     let mut rect = ::windows::Win32::Foundation::RECT::default();
-                    unsafe {
-                        let _ = ::windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rect);
-                    }
+                    let _ = self::windows::get_physical_window_rect(hwnd, &mut rect);
                     local_physical_w = ((rect.right - rect.left) as u32) & !1;
                     local_physical_h = ((rect.bottom - rect.top) as u32) & !1;
                 }
@@ -806,11 +816,22 @@ pub fn capture_loop(
 
             // Handle window resize dynamically
             let mut rect = ::windows::Win32::Foundation::RECT::default();
-            unsafe {
-                let _ = ::windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rect);
+            let _ = self::windows::get_physical_window_rect(hwnd, &mut rect);
+            let mut curr_w = ((rect.right - rect.left) as u32) & !1;
+            let mut curr_h = ((rect.bottom - rect.top) as u32) & !1;
+
+            // For window capture (aVNC), continuously enforce that the target window matches the stream resolution
+            if is_window_capture && (curr_w != screen_w as u32 || curr_h != screen_h as u32) {
+                unsafe {
+                    use ::windows::Win32::UI::WindowsAndMessaging::MoveWindow;
+                    use ::windows::Win32::Foundation::BOOL;
+                    let _ = MoveWindow(hwnd, 0, 0, screen_w, screen_h, BOOL(1));
+                    let _ = self::windows::get_physical_window_rect(hwnd, &mut rect);
+                }
+                curr_w = ((rect.right - rect.left) as u32) & !1;
+                curr_h = ((rect.bottom - rect.top) as u32) & !1;
+                tracing::info!("aVNC: Enforced target window size to match stream resolution: {}x{}", curr_w, curr_h);
             }
-            let curr_w = ((rect.right - rect.left) as u32) & !1;
-            let curr_h = ((rect.bottom - rect.top) as u32) & !1;
             if curr_w >= 16 && curr_h >= 16 && (curr_w != physical_w || curr_h != physical_h) {
                 tracing::info!("Window resized from {}x{} to {}x{}. Recreating DIB section.", physical_w, physical_h, curr_w, curr_h);
                 let mut success = false;

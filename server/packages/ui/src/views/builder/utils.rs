@@ -1,3 +1,4 @@
+#[allow(dead_code)]
 pub fn fmt_size(b: u64) -> String {
     if b < 1024 {
         format!("{} B", b)

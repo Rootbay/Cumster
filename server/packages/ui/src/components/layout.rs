@@ -8,7 +8,7 @@ use crate::components::tabbar::TabBar;
 use crate::views::{
     Dashboard, Clients, Builder, Settings, Shell, TaskManager, Webcam,
     FileManager, RemoteDesktop, Notes, Options, RegistryManager, ClipboardManager,
-    AudioManager, OpenUrl, Chat, EnvManager, WindowWatcher, Recovery, Avnc, Keylogger,
+    AudioManager, OpenUrl, EnvManager, WindowWatcher, Recovery, Avnc, Keylogger,
     PremiumStyles
 };
 use dioxus::prelude::*;

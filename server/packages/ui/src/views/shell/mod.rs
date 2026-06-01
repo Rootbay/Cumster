@@ -23,7 +23,7 @@ pub fn Shell(hwid: String) -> Element {
         .unwrap_or_else(|| hwid.chars().take(8).collect::<String>());
 
     let clients = use_resource({
-        let hwid = hwid.clone();
+        let _hwid = hwid.clone();
         move || {
             let auth = auth;
             async move {
@@ -38,16 +38,16 @@ pub fn Shell(hwid: String) -> Element {
         }
     });
 
-    let mut selected_shell = use_signal(|| ShellType::Powershell);
-    let mut input_val = use_signal(String::new);
-    let mut terminal_output = use_signal(String::new);
-    let mut is_executing = use_signal(|| false);
-    let mut last_result_id = use_signal(|| 0i64);
-    let mut active_session_id = use_signal(String::new);
-    let mut fast_polls_remaining = use_signal(|| 0u32);
-    let mut is_spawning = use_signal(|| false);
-    let mut command_history = use_signal(Vec::<String>::new);
-    let mut history_index = use_signal(|| None::<usize>);
+    let selected_shell = use_signal(|| ShellType::Powershell);
+    let input_val = use_signal(String::new);
+    let terminal_output = use_signal(String::new);
+    let is_executing = use_signal(|| false);
+    let last_result_id = use_signal(|| 0i64);
+    let active_session_id = use_signal(String::new);
+    let fast_polls_remaining = use_signal(|| 0u32);
+    let is_spawning = use_signal(|| false);
+    let command_history = use_signal(Vec::<String>::new);
+    let history_index = use_signal(|| None::<usize>);
 
     let is_mounted = use_hook(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)));
 

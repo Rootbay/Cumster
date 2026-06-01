@@ -1,8 +1,153 @@
 #![cfg(windows)]
 
 use shared::models::remotedesktop::{KeyAction, MouseAction, MouseButton};
+use std::sync::OnceLock;
+use std::sync::mpsc::{channel, Sender};
 
-pub fn inject_mouse_input(x: f32, y: f32, button: MouseButton, action: MouseAction, target_hwnd_val: usize, monitor_left: i32, monitor_top: i32, monitor_width: i32, monitor_height: i32) {
+pub enum InputEvent {
+    Mouse {
+        x: f32,
+        y: f32,
+        button: MouseButton,
+        action: MouseAction,
+        hwnd: usize,
+        monitor_left: i32,
+        monitor_top: i32,
+        monitor_width: i32,
+        monitor_height: i32,
+    },
+    Key {
+        vk_code: u16,
+        action: KeyAction,
+        hwnd: usize,
+    },
+}
+
+static INPUT_SENDER: OnceLock<Sender<InputEvent>> = OnceLock::new();
+
+fn get_input_sender() -> &'static Sender<InputEvent> {
+    INPUT_SENDER.get_or_init(|| {
+        let (tx, rx) = channel::<InputEvent>();
+        std::thread::spawn(move || {
+            tracing::info!("Starting dedicated OS thread for remote desktop input injection");
+            while let Ok(event) = rx.recv() {
+                match event {
+                    InputEvent::Mouse {
+                        x,
+                        y,
+                        button,
+                        action,
+                        hwnd,
+                        monitor_left,
+                        monitor_top,
+                        monitor_width,
+                        monitor_height,
+                    } => {
+                        inject_mouse_input_internal(
+                            x,
+                            y,
+                            button,
+                            action,
+                            hwnd,
+                            monitor_left,
+                            monitor_top,
+                            monitor_width,
+                            monitor_height,
+                        );
+                    }
+                    InputEvent::Key {
+                        vk_code,
+                        action,
+                        hwnd,
+                    } => {
+                        inject_key_input_internal(vk_code, action, hwnd);
+                    }
+                }
+            }
+            tracing::warn!("Input worker thread terminated");
+        });
+        tx
+    })
+}
+
+struct DesktopSwitcher {
+    original_hdesk: Option<windows::Win32::System::StationsAndDesktops::HDESK>,
+}
+
+impl DesktopSwitcher {
+    fn new(target_hwnd_val: usize) -> Self {
+        use windows::Win32::System::StationsAndDesktops::{GetThreadDesktop, SetThreadDesktop};
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+        use windows::Win32::Foundation::HWND;
+
+        if target_hwnd_val == 0 {
+            return Self { original_hdesk: None };
+        }
+
+        unsafe {
+            let target_thread_id = GetWindowThreadProcessId(HWND(target_hwnd_val as isize), None);
+            if target_thread_id != 0 {
+                if let Ok(target_hdesk) = GetThreadDesktop(target_thread_id) {
+                    let current_thread_id = GetCurrentThreadId();
+                    if let Ok(current_hdesk) = GetThreadDesktop(current_thread_id) {
+                        if target_hdesk != current_hdesk {
+                            match SetThreadDesktop(target_hdesk) {
+                                Ok(_) => {
+                                    tracing::info!("Successfully switched input thread desktop to virtual desktop");
+                                    return Self { original_hdesk: Some(current_hdesk) };
+                                }
+                                Err(e) => {
+                                    tracing::error!("SetThreadDesktop failed: {:?}", e);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Self { original_hdesk: None }
+    }
+}
+
+impl Drop for DesktopSwitcher {
+    fn drop(&mut self) {
+        if let Some(orig) = self.original_hdesk {
+            use windows::Win32::System::StationsAndDesktops::SetThreadDesktop;
+            unsafe {
+                let _ = SetThreadDesktop(orig);
+            }
+        }
+    }
+}
+
+pub fn inject_mouse_input(
+    x: f32,
+    y: f32,
+    button: MouseButton,
+    action: MouseAction,
+    target_hwnd_val: usize,
+    monitor_left: i32,
+    monitor_top: i32,
+    monitor_width: i32,
+    monitor_height: i32,
+) {
+    let sender = get_input_sender();
+    let _ = sender.send(InputEvent::Mouse {
+        x,
+        y,
+        button,
+        action,
+        hwnd: target_hwnd_val,
+        monitor_left,
+        monitor_top,
+        monitor_width,
+        monitor_height,
+    });
+}
+
+fn inject_mouse_input_internal(x: f32, y: f32, button: MouseButton, action: MouseAction, target_hwnd_val: usize, monitor_left: i32, monitor_top: i32, monitor_width: i32, monitor_height: i32) {
+    let _desktop_switcher = DesktopSwitcher::new(target_hwnd_val);
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
         MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
@@ -17,44 +162,73 @@ pub fn inject_mouse_input(x: f32, y: f32, button: MouseButton, action: MouseActi
     if x >= 0.0 && y >= 0.0 {
         if target_hwnd_val != 0 {
             use windows::Win32::UI::WindowsAndMessaging::{
-                GetWindowRect, RealChildWindowFromPoint, PostMessageW,
+                ChildWindowFromPoint, WindowFromPoint, PostMessageW,
                 WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
                 WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
                 WM_ACTIVATE, WM_NCACTIVATE, WA_ACTIVE, WM_SETFOCUS,
+                GetWindowLongW, GWL_STYLE, GWL_EXSTYLE, GetParent,
             };
             use windows::Win32::Graphics::Gdi::ScreenToClient;
             use windows::Win32::Foundation::{HWND, WPARAM, LPARAM, POINT};
 
             let top_hwnd = HWND(target_hwnd_val as isize);
             let mut rect = windows::Win32::Foundation::RECT::default();
-            if unsafe { GetWindowRect(top_hwnd, &mut rect).is_ok() } {
+            if crate::plugins::remotedesktop::windows::get_physical_window_rect(top_hwnd, &mut rect).as_bool() {
                 let win_w = (rect.right - rect.left) as f32;
                 let win_h = (rect.bottom - rect.top) as f32;
 
                 let parent_x = (x.clamp(0.0, 1.0) * win_w) as i32;
                 let parent_y = (y.clamp(0.0, 1.0) * win_h) as i32;
 
-                // Calculate absolute screen coordinate first to bypass title bar offsets
+                // Calculate absolute screen coordinate first
                 let screen_pt = POINT {
                     x: rect.left + parent_x,
                     y: rect.top + parent_y,
                 };
 
-                let mut active_hwnd = top_hwnd;
+                // Find the window directly under the absolute screen coordinate on the virtual desktop
+                let hwnd_under_mouse = unsafe { WindowFromPoint(screen_pt) };
+                let mut active_hwnd = if hwnd_under_mouse.0 != 0 {
+                    hwnd_under_mouse
+                } else {
+                    top_hwnd
+                };
+
+                // Drill down to child windows using ChildWindowFromPoint (to find deepest control)
+                let pt = screen_pt;
                 loop {
-                    // Map screen point to active window client coordinates for child drilling lookup
-                    let mut client_pt = screen_pt;
+                    let mut client_pt = pt;
                     unsafe {
                         let _ = ScreenToClient(active_hwnd, &mut client_pt);
                     }
-                    let child = unsafe { RealChildWindowFromPoint(active_hwnd, client_pt) };
+                    let child = unsafe { ChildWindowFromPoint(active_hwnd, client_pt) };
                     if child.0 == 0 || child == active_hwnd {
                         break;
                     }
                     active_hwnd = child;
                 }
 
-                // Map screen point to the deepest targeted child's client coordinates for input dispatch
+                // Climb up from redirection bitmap windows (direct composition child windows) to their parents
+                // only for click/down/up messages (non-move actions).
+                if !matches!(action, MouseAction::Move) {
+                    loop {
+                        unsafe {
+                            let style = GetWindowLongW(active_hwnd, GWL_STYLE) as u32;
+                            let ex_style = GetWindowLongW(active_hwnd, GWL_EXSTYLE) as u32;
+                            // WS_CHILD = 0x40000000, WS_EX_NOREDIRECTIONBITMAP = 0x00200000
+                            if (style & 0x40000000) != 0 && (ex_style & 0x00200000) != 0 {
+                                let parent = GetParent(active_hwnd);
+                                if parent.0 != 0 {
+                                    active_hwnd = parent;
+                                    continue;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+
+                // Map screen point to the targeted window's client coordinates for input dispatch
                 let mut pt_client = screen_pt;
                 unsafe {
                     let _ = ScreenToClient(active_hwnd, &mut pt_client);
@@ -62,7 +236,7 @@ pub fn inject_mouse_input(x: f32, y: f32, button: MouseButton, action: MouseActi
 
                 let packed_coords = ((pt_client.y as u32) << 16) | (pt_client.x as u32 & 0xFFFF);
 
-                // Post background activation messages to trick window into feeling active
+                // Post background activation messages to keep window active
                 unsafe {
                     let _ = PostMessageW(active_hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
                     let _ = PostMessageW(active_hwnd, WM_ACTIVATE, WPARAM(WA_ACTIVE as usize), LPARAM(0));
@@ -185,6 +359,17 @@ pub fn inject_mouse_input(x: f32, y: f32, button: MouseButton, action: MouseActi
 }
 
 pub fn inject_key_input(vk_code: u16, action: KeyAction, target_hwnd_val: usize) {
+    let sender = get_input_sender();
+    let _ = sender.send(InputEvent::Key {
+        vk_code,
+        action,
+        hwnd: target_hwnd_val,
+    });
+}
+
+fn inject_key_input_internal(vk_code: u16, action: KeyAction, target_hwnd_val: usize) {
+
+    let _desktop_switcher = DesktopSwitcher::new(target_hwnd_val);
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
         KEYEVENTF_SCANCODE, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
@@ -194,6 +379,7 @@ pub fn inject_key_input(vk_code: u16, action: KeyAction, target_hwnd_val: usize)
         use windows::Win32::UI::WindowsAndMessaging::{
             GetWindowThreadProcessId, GetGUIThreadInfo, GUITHREADINFO, PostMessageW,
             WM_KEYDOWN, WM_KEYUP, WM_ACTIVATE, WM_NCACTIVATE, WA_ACTIVE, WM_SETFOCUS,
+            GetForegroundWindow, WindowFromPoint, GetCursorPos,
         };
         use windows::Win32::System::Threading::GetCurrentThreadId;
         use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState};
@@ -205,9 +391,23 @@ pub fn inject_key_input(vk_code: u16, action: KeyAction, target_hwnd_val: usize)
         }
 
         let top_hwnd = HWND(target_hwnd_val as isize);
-        let thread_id = unsafe { GetWindowThreadProcessId(top_hwnd, None) };
-        let mut active_hwnd = top_hwnd;
+        
+        // Dynamically find active/focused window on the virtual desktop:
+        // 1. Try foreground window.
+        // 2. Try window under the cursor (using current cursor position on the virtual desktop).
+        // 3. Fallback to top_hwnd.
+        let mut active_hwnd = unsafe { GetForegroundWindow() };
+        if active_hwnd.0 == 0 {
+            let mut pt = windows::Win32::Foundation::POINT::default();
+            if unsafe { GetCursorPos(&mut pt).is_ok() } {
+                active_hwnd = unsafe { WindowFromPoint(pt) };
+            }
+        }
+        if active_hwnd.0 == 0 {
+            active_hwnd = top_hwnd;
+        }
 
+        let thread_id = unsafe { GetWindowThreadProcessId(active_hwnd, None) };
         if thread_id != 0 {
             let mut gui_info = GUITHREADINFO::default();
             gui_info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;

@@ -557,3 +557,6 @@ pub use keylogger::KeyloggerPlugin;
 
 pub mod assembly;
 pub use assembly::AssemblyPlugin;
+
+#[cfg(test)]
+mod tests;

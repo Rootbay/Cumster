@@ -296,42 +296,45 @@ pub fn Avnc(hwid: String) -> Element {
                 div {
                     class: "flex items-center gap-2",
                     if is_connected() {
-                        span { class: "text-[10px] text-[var(--text-secondary)]", "Quality:" }
-                        input {
-                            class: "w-20 accent-[var(--accent)]",
-                            r#type: "range",
-                            min: "10",
-                            max: "45",
-                            value: "{quality}",
-                            oninput: move |evt| {
-                                if let Ok(v) = evt.value().parse::<u8>() {
-                                    quality.set(v);
-                                    let hwid_clone = hwid_slider.clone();
-                                    spawn(async move {
-                                        let api_url = AuthState::api_url();
-                                        if let Some(client) = auth.api_client() {
-                                            let _ = client
-                                                .post(format!("{}/api/clients/{}/avnc", api_url, hwid_clone))
-                                                .json(&RemoteDesktopAction::SetParams {
-                                                    fps: Some(60),
-                                                    quality: Some(v),
-                                                })
-                                                .send()
-                                                .await;
-                                        }
-                                    });
+                        div {
+                            class: "premium-range-container flex items-center gap-2 px-2 py-1 rounded-md bg-[rgba(255,255,255,0.03)] border border-[rgba(255,255,255,0.05)]",
+                            span { class: "text-[10px] text-[var(--text-secondary)] font-medium", "Quality:" }
+                            input {
+                                class: "premium-range-slider w-20 cursor-pointer",
+                                r#type: "range",
+                                min: "10",
+                                max: "45",
+                                value: "{quality}",
+                                oninput: move |evt| {
+                                    if let Ok(v) = evt.value().parse::<u8>() {
+                                        quality.set(v);
+                                        let hwid_clone = hwid_slider.clone();
+                                        spawn(async move {
+                                            let api_url = AuthState::api_url();
+                                            if let Some(client) = auth.api_client() {
+                                                let _ = client
+                                                    .post(format!("{}/api/clients/{}/avnc", api_url, hwid_clone))
+                                                    .json(&RemoteDesktopAction::SetParams {
+                                                        fps: Some(60),
+                                                        quality: Some(v),
+                                                    })
+                                                    .send()
+                                                    .await;
+                                            }
+                                        });
+                                    }
                                 }
                             }
+                            span { class: "text-[10px] font-mono text-[var(--accent)] font-semibold w-6 text-center bg-[var(--accent-dim)] px-1 py-0.5 rounded border border-[var(--accent)]/20 shadow-[0_0_8px_rgba(245,158,11,0.15)]", "{quality}" }
                         }
-                        span { class: "text-[10px] text-[var(--text-primary)] w-4 text-center", "{quality}" }
                         
                         div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
                         
                         button {
-                            class: "flex items-center justify-center w-6 h-6 rounded transition-colors text-red-500 hover:bg-red-500/10",
+                            class: "premium-stop-btn flex items-center justify-center w-7 h-7 rounded-md border border-red-500/30 bg-red-500/10 text-red-500 shadow-[0_0_10px_rgba(239,68,68,0.15)] transition-all duration-300 hover:scale-105 hover:bg-red-500/25 hover:border-red-500/50 hover:shadow-[0_0_15px_rgba(239,68,68,0.35)] active:scale-95",
                             title: "Stop Session",
                             onclick: stop_avnc,
-                            Square { size: 13 }
+                            Square { size: 12 }
                         }
                     } else {
                         span { class: "text-[10px] text-[var(--text-secondary)]", "Offline" }
@@ -706,6 +709,61 @@ pub fn Avnc(hwid: String) -> Element {
             @keyframes premium-spin {{
                 0% {{ transform: rotate(0deg); }}
                 100% {{ transform: rotate(360deg); }}
+            }}
+            
+            /* Custom range slider styling */
+            .premium-range-slider {{
+                -webkit-appearance: none;
+                appearance: none;
+                background: transparent;
+            }}
+            .premium-range-slider:focus {{
+                outline: none;
+            }}
+            /* Webkit (Chrome/Safari/Edge) */
+            .premium-range-slider::-webkit-slider-runnable-track {{
+                width: 100%;
+                height: 4px;
+                background: rgba(255, 255, 255, 0.1);
+                border-radius: 2px;
+                border: none;
+            }}
+            .premium-range-slider::-webkit-slider-thumb {{
+                -webkit-appearance: none;
+                height: 12px;
+                width: 12px;
+                border-radius: 50%;
+                background: var(--accent);
+                cursor: pointer;
+                margin-top: -4px;
+                box-shadow: 0 0 8px var(--accent);
+                transition: transform 0.1s, background-color 0.1s;
+            }}
+            .premium-range-slider::-webkit-slider-thumb:hover {{
+                transform: scale(1.2);
+                background: #fbbf24;
+            }}
+            /* Firefox */
+            .premium-range-slider::-moz-range-track {{
+                width: 100%;
+                height: 4px;
+                background: rgba(255, 255, 255, 0.1);
+                border-radius: 2px;
+                border: none;
+            }}
+            .premium-range-slider::-moz-range-thumb {{
+                height: 12px;
+                width: 12px;
+                border-radius: 50%;
+                background: var(--accent);
+                cursor: pointer;
+                border: none;
+                box-shadow: 0 0 8px var(--accent);
+                transition: transform 0.1s, background-color 0.1s;
+            }}
+            .premium-range-slider::-moz-range-thumb:hover {{
+                transform: scale(1.2);
+                background: #fbbf24;
             }}
             "
         }

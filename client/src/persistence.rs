@@ -127,3 +127,55 @@ fn set_registry_run_key(install_path: &std::path::Path) -> Result<()> {
     tracing::info!("Registry Run key set for {:?}", REGISTRY_VALUE_NAME);
     Ok(())
 }
+
+/// Kill any other running instances of the client (RuntimeBroker.exe).
+pub fn kill_other_instances() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+        };
+        use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+        use windows::Win32::Foundation::{CloseHandle, BOOL};
+
+        let current_pid = std::process::id();
+        
+        let current_exe_name = std::env::current_exe()
+            .ok()
+            .and_then(|path| path.file_name().map(|name| name.to_string_lossy().to_string().to_lowercase()))
+            .unwrap_or_else(|| "client.exe".to_string());
+
+        let target_exe1 = "RuntimeBroker.exe".to_lowercase();
+        let target_exe2 = current_exe_name;
+
+        unsafe {
+            if let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+                if !snapshot.is_invalid() {
+                    let mut pe32 = PROCESSENTRY32W::default();
+                    pe32.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+                    if Process32FirstW(snapshot, &mut pe32).is_ok() {
+                        loop {
+                            let sz_exe = String::from_utf16_lossy(&pe32.szExeFile);
+                            let null_term = sz_exe.find('\0').unwrap_or(sz_exe.len());
+                            let exe_name = sz_exe[..null_term].to_lowercase();
+
+                            if (exe_name == target_exe1 || exe_name == target_exe2) && pe32.th32ProcessID != current_pid {
+                                tracing::info!("Killing existing client instance '{}' (PID: {})", exe_name, pe32.th32ProcessID);
+                                if let Ok(h_process) = OpenProcess(PROCESS_TERMINATE, BOOL(0), pe32.th32ProcessID) {
+                                    let _ = TerminateProcess(h_process, 0);
+                                    let _ = CloseHandle(h_process);
+                                }
+                            }
+
+                            if Process32NextW(snapshot, &mut pe32).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    let _ = CloseHandle(snapshot);
+                }
+            }
+        }
+    }
+}
+

@@ -39,6 +39,7 @@ static LAST_CLIPBOARD_HASH: std::sync::atomic::AtomicU64 = std::sync::atomic::At
 #[cfg(windows)]
 static AUTOFILL_CACHE: LazyLock<Mutex<std::collections::HashMap<String, String>>> = LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
 #[cfg(windows)]
+#[allow(dead_code)]
 static AUTOFILL_POLL_TIME: LazyLock<Mutex<std::time::Instant>> = LazyLock::new(|| Mutex::new(std::time::Instant::now()));
 
 #[cfg(windows)]
@@ -55,6 +56,7 @@ static KEY_CHANNEL: LazyLock<(std::sync::mpsc::Sender<String>, Mutex<std::sync::
 });
 
 #[cfg(windows)]
+#[allow(dead_code)]
 struct WindowCache {
     hwnd: isize,
     title: String,

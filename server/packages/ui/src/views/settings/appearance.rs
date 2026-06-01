@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use lucide_dioxus::Palette;
+
 
 #[component]
 fn ToggleSwitch(checked: bool, on_change: EventHandler<bool>) -> Element {

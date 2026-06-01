@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 use futures_util::StreamExt;
 use shared::models::keylogger::KeyloggerAction;
 use std::time::Duration;
-use lucide_dioxus::{Keyboard, Trash2, Download, Play, Square, AppWindow, RadioReceiver, Database, CircleCheck, Activity, Clipboard, Lock, Search};
+use lucide_dioxus::{Keyboard, Trash2, Download, Square, AppWindow, RadioReceiver, Database, CircleCheck, Activity, Clipboard, Lock, Search};
 
 #[derive(serde::Deserialize)]
 struct ResultItem {
@@ -119,11 +119,12 @@ fn filter_blocks(blocks: Vec<(BlockType, Vec<TextToken>)>, query: &str) -> Vec<(
     }).collect()
 }
 
+#[allow(dead_code)]
 fn process_smart_text(raw_text: &str) -> Vec<TextToken> {
     let mut tokens = Vec::new();
     // Simulate backspaces properly using a buffer
     // raw_text is a mix of normal characters and special tokens like [BACKSPACE], [TAB], etc.
-    let mut parts: Vec<&str> = raw_text.split("[BACKSPACE]").collect();
+    let parts: Vec<&str> = raw_text.split("[BACKSPACE]").collect();
     
     // Fast path: no backspaces
     if parts.len() == 1 {
@@ -674,11 +675,11 @@ pub fn Keylogger(hwid: String) -> Element {
 
     rsx! {
         div {
-            class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-[#050505]",
+            class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-[#0a0a0f]",
             
             // Minimalistic Header
             div {
-                class: "flex items-center justify-between px-6 py-4 bg-transparent border-b border-[rgba(255,255,255,0.05)]",
+                class: "flex items-center justify-between px-6 py-4 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)] backdrop-blur-md",
                 
                 div {
                     class: "flex items-center gap-3",
@@ -701,10 +702,10 @@ pub fn Keylogger(hwid: String) -> Element {
                 
                 // Smart Search Box
                 div {
-                    class: "flex items-center gap-2 bg-[rgba(255,255,255,0.02)] px-2.5 py-1.5 rounded-lg border border-[rgba(255,255,255,0.05)] w-[240px]",
+                    class: "flex items-center gap-2 bg-[rgba(15,23,42,0.4)] px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] w-[240px] focus-within:border-[var(--accent)] focus-within:shadow-[0_0_15px_rgba(245,158,11,0.15)] focus-within:bg-[rgba(15,23,42,0.6)] transition-all duration-300",
                     Search { size: 13, class: "text-[var(--text-secondary)]" }
                     input {
-                        class: "bg-transparent border-none outline-none text-xs text-[var(--text-primary)] w-full placeholder-[var(--text-secondary)]",
+                        class: "bg-transparent border-none outline-none text-xs text-[var(--text-primary)] w-full placeholder-[var(--text-secondary)] focus:ring-0 focus:outline-none",
                         placeholder: "Search keystrokes...",
                         value: search_query.clone(),
                         oninput: move |e| search_query.set(e.value().clone()),
@@ -720,15 +721,16 @@ pub fn Keylogger(hwid: String) -> Element {
 
                 // Smart Controls
                 div {
-                    class: "flex items-center gap-2 bg-[rgba(255,255,255,0.02)] p-1 rounded-lg border border-[rgba(255,255,255,0.05)]",
+                    class: "flex items-center gap-2 bg-[var(--surface-glass)] p-1 rounded-lg border border-[var(--border-subtle)] shadow-lg",
                     
                     button {
-                        class: "flex items-center gap-2 px-4 py-1.5 rounded-md text-[11px] font-medium transition-all duration-200 border-none outline-none cursor-pointer",
-                        style: if is_live_streaming() {
-                            "background: rgba(239, 68, 68, 0.1); color: #ef4444;"
-                        } else {
-                            "background: transparent; color: var(--text-secondary);"
-                        },
+                        class: format!("flex items-center gap-2 px-4 py-1.5 rounded-md text-[11px] font-semibold transition-all duration-300 border cursor-pointer {}",
+                            if is_live_streaming() {
+                                "bg-[var(--accent-dim)] border-[var(--accent)]/40 text-[var(--accent)] shadow-[0_0_12px_rgba(245,158,11,0.2)] hover:bg-[var(--accent-dim)]/80"
+                            } else {
+                                "bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[rgba(255,255,255,0.03)] hover:text-[var(--text-primary)] hover:border-[rgba(255,255,255,0.06)]"
+                            }
+                        ),
                         onclick: move |_| {
                             let new_state = !is_live_streaming();
                             is_live_streaming.set(new_state);
@@ -738,15 +740,16 @@ pub fn Keylogger(hwid: String) -> Element {
                         if is_live_streaming() { "Stop Intercept" } else { "Live Intercept" }
                     }
 
-                    div { class: "w-px h-4 bg-[rgba(255,255,255,0.1)] mx-1" }
+                    div { class: "w-px h-4 bg-[var(--border-subtle)] mx-1" }
                     
                     button {
-                        class: "flex items-center gap-2 px-4 py-1.5 rounded-md text-[11px] font-medium transition-all duration-200 border-none outline-none cursor-pointer",
-                        style: if is_offline_recording() {
-                            "background: rgba(16, 185, 129, 0.1); color: #10b981;"
-                        } else {
-                            "background: transparent; color: var(--text-secondary);"
-                        },
+                        class: format!("flex items-center gap-2 px-4 py-1.5 rounded-md text-[11px] font-semibold transition-all duration-300 border cursor-pointer {}",
+                            if is_offline_recording() {
+                                "bg-[var(--accent-dim)] border-[var(--accent)]/40 text-[var(--accent)] shadow-[0_0_12px_rgba(245,158,11,0.2)] hover:bg-[var(--accent-dim)]/80"
+                            } else {
+                                "bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[rgba(255,255,255,0.03)] hover:text-[var(--text-primary)] hover:border-[rgba(255,255,255,0.06)]"
+                            }
+                        ),
                         onclick: move |_| {
                             let new_state = !is_offline_recording();
                             is_offline_recording.set(new_state);
@@ -756,10 +759,10 @@ pub fn Keylogger(hwid: String) -> Element {
                         if is_offline_recording() { "Recording Active" } else { "Local Log" }
                     }
 
-                    div { class: "w-px h-4 bg-[rgba(255,255,255,0.1)] mx-1" }
+                    div { class: "w-px h-4 bg-[var(--border-subtle)] mx-1" }
 
                     button {
-                        class: "flex items-center justify-center w-7 h-7 rounded-md transition-colors bg-transparent border-none outline-none cursor-pointer text-[var(--text-secondary)] hover:bg-[rgba(255,255,255,0.05)] hover:text-[var(--text-primary)] disabled:opacity-50",
+                        class: "flex items-center justify-center w-7 h-7 rounded-md transition-all duration-200 bg-transparent border border-transparent text-[var(--text-secondary)] hover:bg-[rgba(255,255,255,0.03)] hover:border-[rgba(255,255,255,0.06)] hover:text-[var(--text-primary)] disabled:opacity-50 cursor-pointer",
                         disabled: is_fetching_logs(),
                         title: "Fetch Local Logs",
                         onclick: fetch_logs,
@@ -767,7 +770,7 @@ pub fn Keylogger(hwid: String) -> Element {
                     }
 
                     button {
-                        class: "flex items-center justify-center w-7 h-7 rounded-md transition-colors bg-transparent border-none outline-none cursor-pointer text-[var(--text-secondary)] hover:bg-[rgba(239,68,68,0.1)] hover:text-red-400",
+                        class: "flex items-center justify-center w-7 h-7 rounded-md transition-all duration-200 bg-transparent border border-transparent text-[var(--text-secondary)] hover:bg-red-500/10 hover:border-red-500/20 hover:text-red-400 cursor-pointer",
                         title: "Wipe all logs",
                         onclick: move |_| {
                             keystrokes_stream.set(String::new());
@@ -801,7 +804,7 @@ pub fn Keylogger(hwid: String) -> Element {
                                 match block_type {
                                     BlockType::Clipboard => rsx! {
                                         div {
-                                            class: "flex flex-col gap-2 group",
+                                            class: "keylog-card flex flex-col gap-2 group",
                                             div {
                                                 class: "inline-flex items-center gap-2 px-2 py-0.5 rounded bg-[rgba(59,130,246,0.04)] border border-[rgba(59,130,246,0.1)] w-fit backdrop-blur-sm",
                                                 Clipboard { size: 10, class: "text-blue-400 opacity-70" }
@@ -822,14 +825,14 @@ pub fn Keylogger(hwid: String) -> Element {
                                     },
                                     BlockType::Sensitive(window, field_type) => rsx! {
                                         div {
-                                            class: "flex flex-col gap-2 group",
+                                            class: "keylog-card flex flex-col gap-2 group",
                                             div {
-                                                class: format!("inline-flex items-center gap-2 px-2 py-0.5 rounded border w-fit backdrop-blur-sm {}", if field_type.contains("SSO") || field_type.contains("OAUTH") { "bg-[rgba(99,102,241,0.04)] border-[rgba(99,102,241,0.1)]" } else { "bg-[rgba(16,185,129,0.04)] border-[rgba(16,185,129,0.1)]" }),
-                                                Lock { size: 10, class: format!("opacity-70 {}", if field_type.contains("SSO") || field_type.contains("OAUTH") { "text-indigo-400" } else { "text-emerald-400" }) }
-                                                span { class: format!("text-[10px] uppercase font-bold tracking-wider {}", if field_type.contains("SSO") || field_type.contains("OAUTH") { "text-indigo-400/80" } else { "text-emerald-400/80" }), "{window} • {field_type} Input" }
+                                                class: "inline-flex items-center gap-2 px-2.5 py-0.5 rounded bg-[var(--accent-dim)] border border-[var(--accent)]/35 text-[var(--accent)] w-fit backdrop-blur-sm shadow-[0_0_10px_rgba(245,158,11,0.1)]",
+                                                Lock { size: 10, class: "opacity-80 text-[var(--accent)]" }
+                                                span { class: "text-[10px] uppercase font-bold tracking-wider text-[var(--accent)]", "{window} • {field_type} Input" }
                                             }
                                             div {
-                                                class: format!("text-[12px] whitespace-pre-wrap pl-3 ml-1 border-l font-mono leading-relaxed font-semibold {}", if field_type.contains("SSO") || field_type.contains("OAUTH") { "text-indigo-200/90 border-indigo-500/20" } else { "text-emerald-200/90 border-emerald-500/20" }),
+                                                class: "text-[12px] whitespace-pre-wrap pl-3 ml-1 border-l font-mono leading-relaxed font-semibold text-[var(--accent)]/90 border-[var(--accent)]/20",
                                                 for token in content {
                                                     {
                                                         match token {
@@ -843,7 +846,7 @@ pub fn Keylogger(hwid: String) -> Element {
                                     },
                                     BlockType::Window(window) => rsx! {
                                         div {
-                                            class: "flex flex-col gap-2 group",
+                                            class: "keylog-card flex flex-col gap-2 group",
                                             div {
                                                 class: "inline-flex items-center gap-2 px-2 py-0.5 rounded bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.04)] w-fit backdrop-blur-sm",
                                                 AppWindow { size: 10, class: "text-[var(--text-secondary)] opacity-60" }
@@ -864,7 +867,7 @@ pub fn Keylogger(hwid: String) -> Element {
                                     },
                                     BlockType::UiError(button_name, error_msg) => rsx! {
                                         div {
-                                            class: "flex flex-col gap-2 group",
+                                            class: "keylog-card flex flex-col gap-2 group",
                                             div {
                                                 class: "inline-flex items-center gap-2 px-2 py-0.5 rounded bg-[rgba(239,68,68,0.04)] border border-[rgba(239,68,68,0.15)] w-fit backdrop-blur-sm",
                                                 Trash2 { size: 10, class: "text-red-400 opacity-80" }
@@ -879,7 +882,7 @@ pub fn Keylogger(hwid: String) -> Element {
                                     },
                                     BlockType::UiSuccess(button_name, success_msg) => rsx! {
                                         div {
-                                            class: "flex flex-col gap-2 group",
+                                            class: "keylog-card flex flex-col gap-2 group",
                                             div {
                                                 class: "inline-flex items-center gap-2 px-2 py-0.5 rounded bg-[rgba(16,185,129,0.04)] border border-[rgba(16,185,129,0.15)] w-fit backdrop-blur-sm",
                                                 CircleCheck { size: 10, class: "text-emerald-400 opacity-80" }
@@ -930,7 +933,7 @@ pub fn Keylogger(hwid: String) -> Element {
                                 match block_type {
                                     BlockType::Clipboard => rsx! {
                                         div {
-                                            class: "flex flex-col gap-2",
+                                            class: "keylog-card flex flex-col gap-2 group",
                                             div {
                                                 class: "inline-flex items-center gap-2 px-2 py-0.5 rounded bg-[rgba(59,130,246,0.04)] border border-[rgba(59,130,246,0.1)] w-fit",
                                                 Clipboard { size: 10, class: "text-blue-400 opacity-70" }
@@ -951,14 +954,14 @@ pub fn Keylogger(hwid: String) -> Element {
                                     },
                                     BlockType::Sensitive(window, field_type) => rsx! {
                                         div {
-                                            class: "flex flex-col gap-2",
+                                            class: "keylog-card flex flex-col gap-2 group",
                                             div {
-                                                class: format!("inline-flex items-center gap-2 px-2 py-0.5 rounded border w-fit {}", if field_type.contains("SSO") || field_type.contains("OAUTH") { "bg-[rgba(99,102,241,0.04)] border-[rgba(99,102,241,0.1)]" } else { "bg-[rgba(16,185,129,0.04)] border-[rgba(16,185,129,0.1)]" }),
-                                                Lock { size: 10, class: format!("opacity-70 {}", if field_type.contains("SSO") || field_type.contains("OAUTH") { "text-indigo-400" } else { "text-emerald-400" }) }
-                                                span { class: format!("text-[10px] uppercase font-bold tracking-wider {}", if field_type.contains("SSO") || field_type.contains("OAUTH") { "text-indigo-400/80" } else { "text-emerald-400/80" }), "{window} • {field_type} Input" }
+                                                class: "inline-flex items-center gap-2 px-2.5 py-0.5 rounded bg-[var(--accent-dim)] border border-[var(--accent)]/35 text-[var(--accent)] w-fit backdrop-blur-sm shadow-[0_0_10px_rgba(245,158,11,0.1)]",
+                                                Lock { size: 10, class: "opacity-80 text-[var(--accent)]" }
+                                                span { class: "text-[10px] uppercase font-bold tracking-wider text-[var(--accent)]", "{window} • {field_type} Input" }
                                             }
                                             div {
-                                                class: format!("text-[12px] whitespace-pre-wrap pl-3 ml-1 border-l font-mono leading-relaxed font-semibold {}", if field_type.contains("SSO") || field_type.contains("OAUTH") { "text-indigo-200/90 border-[rgba(99,102,241,0.2)]" } else { "text-emerald-200/90 border-[rgba(16,185,129,0.2)]" }),
+                                                class: "text-[12px] whitespace-pre-wrap pl-3 ml-1 border-l font-mono leading-relaxed font-semibold text-[var(--accent)]/90 border-[var(--accent)]/20",
                                                 for token in content {
                                                     {
                                                         match token {
@@ -972,7 +975,7 @@ pub fn Keylogger(hwid: String) -> Element {
                                     },
                                     BlockType::Window(window) => rsx! {
                                         div {
-                                            class: "flex flex-col gap-2",
+                                            class: "keylog-card flex flex-col gap-2 group",
                                             div {
                                                 class: "inline-flex items-center gap-2 px-2 py-0.5 rounded bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.04)] w-fit",
                                                 Database { size: 10, class: "text-[var(--text-secondary)] opacity-60" }
@@ -993,7 +996,7 @@ pub fn Keylogger(hwid: String) -> Element {
                                     },
                                     BlockType::UiError(button_name, error_msg) => rsx! {
                                         div {
-                                            class: "flex flex-col gap-2 group",
+                                            class: "keylog-card flex flex-col gap-2 group",
                                             div {
                                                 class: "inline-flex items-center gap-2 px-2 py-0.5 rounded bg-[rgba(239,68,68,0.04)] border border-[rgba(239,68,68,0.15)] w-fit backdrop-blur-sm",
                                                 Trash2 { size: 10, class: "text-red-400 opacity-80" }
@@ -1008,7 +1011,7 @@ pub fn Keylogger(hwid: String) -> Element {
                                     },
                                     BlockType::UiSuccess(button_name, success_msg) => rsx! {
                                         div {
-                                            class: "flex flex-col gap-2 group",
+                                            class: "keylog-card flex flex-col gap-2 group",
                                             div {
                                                 class: "inline-flex items-center gap-2 px-2 py-0.5 rounded bg-[rgba(16,185,129,0.04)] border border-[rgba(16,185,129,0.15)] w-fit backdrop-blur-sm",
                                                 CircleCheck { size: 10, class: "text-emerald-400 opacity-80" }
@@ -1039,6 +1042,24 @@ pub fn Keylogger(hwid: String) -> Element {
                         }
                     }
                 }
+            }
+            
+            style {
+                "
+                .keylog-card {{
+                    background: rgba(255, 255, 255, 0.01);
+                    border: 1px solid rgba(255, 255, 255, 0.03);
+                    border-radius: 12px;
+                    padding: 16px;
+                    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+                }}
+                .keylog-card:hover {{
+                    background: rgba(255, 255, 255, 0.03);
+                    border-color: rgba(255, 255, 255, 0.06);
+                    transform: translateY(-2px);
+                    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+                }}
+                "
             }
         }
     }

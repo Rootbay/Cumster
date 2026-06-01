@@ -50,7 +50,8 @@ impl Plugin for ShellPlugin {
             tracing::info!("Executing shell command: {:?}", req.command);
 
             let is_windows = cfg!(target_os = "windows");
-            let mut cmd_to_run = req.command.clone();
+            let self_pid = std::process::id().to_string();
+            let mut cmd_to_run = req.command.replace("%SELF_PID%", &self_pid);
 
             let (shell_cmd, arg_flag) = match req.shell {
                 ShellType::Cmd => ("cmd", "/c"),

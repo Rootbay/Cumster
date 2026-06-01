@@ -109,11 +109,13 @@ pub struct GdiSharedState {
     pub hwnd: windows::Win32::Foundation::HWND,
     pub hdc_screen: windows::Win32::Graphics::Gdi::HDC,
     pub buffers: [Option<GdiBuffer>; 2],
+    pub temp_buffer: Option<GdiBuffer>,
     pub physical_w: u32,
     pub physical_h: u32,
     pub is_window_capture: bool,
     pub monitor_left: i32,
     pub monitor_top: i32,
+    pub hdesk: windows::Win32::System::StationsAndDesktops::HDESK,
     
     // Control flags
     pub capture_requested: bool,
@@ -199,6 +201,11 @@ impl GdiCapture {
                     let _ = DeleteDC(buf.hdc_mem);
                 }
             }
+            if let Some(buf) = state.temp_buffer.take() {
+                SelectObject(buf.hdc_mem, buf.old_bm);
+                let _ = DeleteObject(buf.hbm);
+                let _ = DeleteDC(buf.hdc_mem);
+            }
             
             let bmi = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
@@ -249,6 +256,35 @@ impl GdiCapture {
                     pixel_ptr,
                 });
             }
+            
+            let hdc_temp = CreateCompatibleDC(state.hdc_screen);
+            if hdc_temp.is_invalid() {
+                tracing::error!("GdiCapture resize: CreateCompatibleDC for temp failed");
+                return false;
+            }
+            let mut temp_pixel_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
+            let hbm_temp = match CreateDIBSection(
+                state.hdc_screen,
+                &bmi,
+                DIB_RGB_COLORS,
+                &mut temp_pixel_ptr,
+                windows::Win32::Foundation::HANDLE::default(),
+                0,
+            ) {
+                Ok(h) if !h.is_invalid() && !temp_pixel_ptr.is_null() => h,
+                _ => {
+                    let _ = DeleteDC(hdc_temp);
+                    tracing::error!("GdiCapture resize: CreateDIBSection for temp failed");
+                    return false;
+                }
+            };
+            let old_bm_temp = SelectObject(hdc_temp, hbm_temp);
+            state.temp_buffer = Some(GdiBuffer {
+                hdc_mem: hdc_temp,
+                hbm: hbm_temp,
+                old_bm: old_bm_temp,
+                pixel_ptr: temp_pixel_ptr,
+            });
             
             state.physical_w = new_w;
             state.physical_h = new_h;
@@ -311,6 +347,11 @@ impl Drop for GdiCapture {
                     let _ = DeleteObject(buf.hbm);
                     let _ = DeleteDC(buf.hdc_mem);
                 }
+            }
+            if let Some(buf) = state.temp_buffer.take() {
+                SelectObject(buf.hdc_mem, buf.old_bm);
+                let _ = DeleteObject(buf.hbm);
+                let _ = DeleteDC(buf.hdc_mem);
             }
             ReleaseDC(state.hwnd, state.hdc_screen);
         }
@@ -413,16 +454,54 @@ pub fn init_gdi(
             });
         }
         
+        let hdc_temp = CreateCompatibleDC(hdc_screen);
+        let mut temp_pixel_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
+        let hbm_temp = match CreateDIBSection(
+            hdc_screen,
+            &bmi,
+            DIB_RGB_COLORS,
+            &mut temp_pixel_ptr,
+            windows::Win32::Foundation::HANDLE::default(),
+            0,
+        ) {
+            Ok(h) if !h.is_invalid() && !temp_pixel_ptr.is_null() => h,
+            _ => {
+                let _ = DeleteDC(hdc_temp);
+                for i in 0..2 {
+                    if let Some(buf) = buffers[i].take() {
+                        SelectObject(buf.hdc_mem, buf.old_bm);
+                        let _ = DeleteObject(buf.hbm);
+                        let _ = DeleteDC(buf.hdc_mem);
+                    }
+                }
+                windows::Win32::Graphics::Gdi::ReleaseDC(target_hwnd_capture, hdc_screen);
+                anyhow::bail!("CreateDIBSection for temp_buffer failed");
+            }
+        };
+        let old_bm_temp = SelectObject(hdc_temp, hbm_temp);
+        let temp_buffer = Some(GdiBuffer {
+            hdc_mem: hdc_temp,
+            hbm: hbm_temp,
+            old_bm: old_bm_temp,
+            pixel_ptr: temp_pixel_ptr,
+        });
+        
+        let hdesk = windows::Win32::System::StationsAndDesktops::GetThreadDesktop(
+            windows::Win32::System::Threading::GetCurrentThreadId()
+        ).unwrap_or_default();
+
         let shared = Arc::new(GdiCaptureShared {
             state: Mutex::new(GdiSharedState {
                 hwnd: target_hwnd_capture,
                 hdc_screen,
                 buffers,
+                temp_buffer,
                 physical_w,
                 physical_h,
                 is_window_capture,
                 monitor_left,
                 monitor_top,
+                hdesk,
                 capture_requested: false,
                 frame_ready: false,
                 stop_requested: false,
@@ -445,6 +524,24 @@ pub fn init_gdi(
 }
 
 fn gdi_worker_thread_loop(shared: Arc<GdiCaptureShared>, state_arc: Arc<RemoteDesktopState>) {
+    let hdesk = {
+        let state = shared.state.lock().unwrap();
+        state.hdesk
+    };
+
+    if hdesk.0 != 0 {
+        let _ = unsafe { windows::Win32::System::StationsAndDesktops::SetThreadDesktop(hdesk) };
+    } else {
+        let hwnd = {
+            let state = shared.state.lock().unwrap();
+            state.hwnd
+        };
+        let thread_id = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, None) };
+        if let Ok(hdesk) = unsafe { windows::Win32::System::StationsAndDesktops::GetThreadDesktop(thread_id) } {
+            let _ = unsafe { windows::Win32::System::StationsAndDesktops::SetThreadDesktop(hdesk) };
+        }
+    }
+
     loop {
         let mut state = shared.state.lock().unwrap();
         while !state.capture_requested && !state.stop_requested {
@@ -467,6 +564,8 @@ fn gdi_worker_thread_loop(shared: Arc<GdiCaptureShared>, state_arc: Arc<RemoteDe
             }
         };
         let hdc_mem = buffer.hdc_mem;
+        let hdc_temp = state.temp_buffer.as_ref().map(|b| b.hdc_mem);
+        let pixel_ptr = buffer.pixel_ptr;
         let monitor_left = state.monitor_left;
         let monitor_top = state.monitor_top;
         let physical_w = state.physical_w;
@@ -479,11 +578,13 @@ fn gdi_worker_thread_loop(shared: Arc<GdiCaptureShared>, state_arc: Arc<RemoteDe
             hwnd,
             hdc_screen,
             hdc_mem,
+            hdc_temp,
             monitor_left,
             monitor_top,
             physical_w,
             physical_h,
             is_window_capture,
+            pixel_ptr,
             &state_arc,
         );
         
@@ -561,11 +662,13 @@ pub fn capture_gdi_frame(
     hwnd: windows::Win32::Foundation::HWND,
     hdc_screen: windows::Win32::Graphics::Gdi::HDC,
     hdc_mem: windows::Win32::Graphics::Gdi::HDC,
+    hdc_temp: Option<windows::Win32::Graphics::Gdi::HDC>,
     monitor_left: i32,
     monitor_top: i32,
     physical_w: u32,
     physical_h: u32,
     is_window_capture: bool,
+    pixel_ptr: *mut std::ffi::c_void,
     state: &RemoteDesktopState,
 ) -> Result<()> {
     use windows::Win32::Graphics::Gdi::{BitBlt, SRCCOPY};
@@ -577,8 +680,68 @@ pub fn capture_gdi_frame(
     };
 
     unsafe {
-        let mut capture_ok = false;
-        if is_window_capture {
+        let mut blit_successful = false;
+        if BitBlt(
+            hdc_mem,
+            0,
+            0,
+            physical_w as i32,
+            physical_h as i32,
+            hdc_screen,
+            src_x,
+            src_y,
+            SRCCOPY,
+        ).is_ok() {
+            blit_successful = true;
+            
+            // Check if frame is blank (fast sampling check + full block check)
+            let is_blank = if pixel_ptr.is_null() {
+                true
+            } else {
+                let total_pixels = (physical_w * physical_h) as usize;
+                let pixels = std::slice::from_raw_parts(pixel_ptr as *const u32, total_pixels);
+                
+                let mut might_be_blank = true;
+                let sample_indices = [
+                    0,
+                    total_pixels / 4,
+                    total_pixels / 2,
+                    (total_pixels * 3) / 4,
+                    total_pixels - 1,
+                ];
+                for &idx in &sample_indices {
+                    if idx < total_pixels {
+                        let val = pixels[idx];
+                        if val != 0x00000000 && val != 0xFF000000 {
+                            might_be_blank = false;
+                            break;
+                        }
+                    }
+                }
+                
+                if might_be_blank {
+                    let mut all_blank = true;
+                    for &val in pixels {
+                        if val != 0x00000000 && val != 0xFF000000 {
+                            all_blank = false;
+                            break;
+                        }
+                    }
+                    all_blank
+                } else {
+                    false
+                }
+            };
+            
+            if is_blank {
+                blit_successful = false;
+            }
+        }
+
+        if !blit_successful {
+            use windows::Win32::Graphics::Gdi::{CreateSolidBrush, FillRect, CreateCompatibleDC, CreateCompatibleBitmap, SelectObject, DeleteObject, DeleteDC, GetDC, ReleaseDC};
+            use windows::Win32::UI::WindowsAndMessaging::{GetTopWindow, GetWindow, GW_HWNDLAST, GW_HWNDPREV, IsWindowVisible};
+
             #[link(name = "user32")]
             unsafe extern "system" {
                 fn PrintWindow(
@@ -587,25 +750,111 @@ pub fn capture_gdi_frame(
                     nFlags: u32,
                 ) -> windows::Win32::Foundation::BOOL;
             }
-            if PrintWindow(hwnd, hdc_mem, 2).as_bool() {
-                capture_ok = true;
-            } else {
-                tracing::warn!("PrintWindow failed on target window capture");
-            }
-        }
 
-        if !capture_ok {
-            BitBlt(
-                hdc_mem,
-                0,
-                0,
-                physical_w as i32,
-                physical_h as i32,
-                hdc_screen,
-                src_x,
-                src_y,
-                SRCCOPY,
-            )?;
+            let rect = windows::Win32::Foundation::RECT {
+                left: 0,
+                top: 0,
+                right: physical_w as i32,
+                bottom: physical_h as i32,
+            };
+            let brush = CreateSolidBrush(windows::Win32::Foundation::COLORREF(0x00000000));
+            FillRect(hdc_mem, &rect, brush);
+            let _ = DeleteObject(brush);
+
+            let (offset_x, offset_y) = if is_window_capture {
+                let mut window_rect = windows::Win32::Foundation::RECT::default();
+                let _ = crate::plugins::remotedesktop::windows::get_physical_window_rect(hwnd, &mut window_rect);
+                (window_rect.left, window_rect.top)
+            } else {
+                (monitor_left, monitor_top)
+            };
+
+            let mut current = GetTopWindow(windows::Win32::Foundation::HWND(0));
+            if current.0 != 0 {
+                current = GetWindow(current, GW_HWNDLAST);
+                while current.0 != 0 {
+                    if IsWindowVisible(current).as_bool() {
+                        let mut wrect = windows::Win32::Foundation::RECT::default();
+                        let _ = crate::plugins::remotedesktop::windows::get_physical_window_rect(current, &mut wrect);
+                        let w = wrect.right - wrect.left;
+                        let h = wrect.bottom - wrect.top;
+                        
+                        if w > 0 && h > 0 {
+                            let mut printed = false;
+                            if let Some(temp_dc) = hdc_temp {
+                                printed = PrintWindow(current, temp_dc, 2).as_bool();
+                                if printed {
+                                    let _ = BitBlt(
+                                        hdc_mem,
+                                        wrect.left - offset_x,
+                                        wrect.top - offset_y,
+                                        w,
+                                        h,
+                                        temp_dc,
+                                        0,
+                                        0,
+                                        SRCCOPY,
+                                    );
+                                }
+                            }
+                            
+                            if !printed {
+                                let hdc_window = CreateCompatibleDC(hdc_mem);
+                                let hbmp_window = CreateCompatibleBitmap(hdc_screen, w, h);
+                                if !hdc_window.is_invalid() && !hbmp_window.is_invalid() {
+                                    let old_bmp = SelectObject(hdc_window, hbmp_window);
+                                    
+                                    // PW_RENDERFULLCONTENT is 2
+                                    let printed = PrintWindow(current, hdc_window, 2).as_bool();
+                                    
+                                    if printed {
+                                        let _ = BitBlt(
+                                            hdc_mem,
+                                            wrect.left - offset_x,
+                                            wrect.top - offset_y,
+                                            w,
+                                            h,
+                                            hdc_window,
+                                            0,
+                                            0,
+                                            SRCCOPY,
+                                        );
+                                    } else {
+                                        // Fallback to direct BitBlt if PrintWindow fails
+                                        let hdc_window_src = GetDC(current);
+                                        if !hdc_window_src.is_invalid() {
+                                            let _ = BitBlt(
+                                                hdc_mem,
+                                                wrect.left - offset_x,
+                                                wrect.top - offset_y,
+                                                w,
+                                                h,
+                                                hdc_window_src,
+                                                0,
+                                                0,
+                                                SRCCOPY,
+                                            );
+                                            ReleaseDC(current, hdc_window_src);
+                                        }
+                                    }
+                                    
+                                    SelectObject(hdc_window, old_bmp);
+                                    let _ = DeleteObject(hbmp_window);
+                                    let _ = DeleteDC(hdc_window);
+                                } else {
+                                    if !hdc_window.is_invalid() {
+                                        let _ = DeleteDC(hdc_window);
+                                    }
+                                    if !hbmp_window.is_invalid() {
+                                        let _ = DeleteObject(hbmp_window);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    current = GetWindow(current, GW_HWNDPREV);
+                }
+            }
         }
         
         // Draw GDI cursor if visible

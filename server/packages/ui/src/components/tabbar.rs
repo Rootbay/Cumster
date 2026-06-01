@@ -1,4 +1,4 @@
-use crate::tab_state::{Tab, TabState};
+use crate::tab_state::TabState;
 use crate::auth_state::AuthState;
 use dioxus::prelude::*;
 use lucide_dioxus::{X, ExternalLink};

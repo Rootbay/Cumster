@@ -3,7 +3,7 @@ use crate::tab_state::TabState;
 use dioxus::prelude::*;
 use shared::models::env::{EnvRequest, EnvResponse};
 use shared::models::task::TaskResult;
-use lucide_dioxus::{Terminal, Search, Plus, RefreshCw, Trash2, Pencil, X, Check, TriangleAlert, Key};
+use lucide_dioxus::{Terminal, Search, Plus, RefreshCw, Trash2, Pencil, X, TriangleAlert, Key};
 
 #[component]
 pub fn EnvManager(hwid: String) -> Element {

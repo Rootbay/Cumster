@@ -3,7 +3,7 @@ use shared::models::task::TaskResult;
 use shared::models::taskmanager::{NetworkInfo, PerformanceInfo, ProcessInfo, TaskManagerRequest, TaskManagerResponse, TcpConnectionInfo};
 use crate::auth_state::AuthState;
 use crate::tab_state::TabState;
-use lucide_dioxus::{Cpu, Activity, Globe, Plug, RefreshCw};
+use lucide_dioxus::{Activity, RefreshCw};
 
 mod processes;
 mod performance;
