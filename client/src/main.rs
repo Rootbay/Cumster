@@ -24,6 +24,7 @@ mod dispatcher;
 pub mod sleep_obf;
 mod evasion;
 mod conditions;
+pub mod debug_log;
 
 #[cfg(windows)]
 struct SchedulerPeriodGuard;

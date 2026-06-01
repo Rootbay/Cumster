@@ -40,6 +40,31 @@ impl VirtualDesktop {
             Ok(())
         }
     }
+
+    pub fn cleanup_processes(&self) {
+        unsafe {
+            use windows::Win32::System::StationsAndDesktops::EnumDesktopWindows;
+            use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+            use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+            use windows::Win32::Foundation::{HWND, LPARAM, BOOL, TRUE, CloseHandle};
+
+            unsafe extern "system" fn kill_enum_func(hwnd: HWND, lparam: LPARAM) -> BOOL {
+                let mut pid = 0;
+                let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                if pid != 0 && pid != std::process::id() {
+                    crate::debug_log::log_debug(&format!("VirtualDesktop::cleanup_processes: Terminating process on desktop (PID: {})", pid));
+                    if let Ok(h_process) = OpenProcess(PROCESS_TERMINATE, BOOL(0), pid) {
+                        let _ = TerminateProcess(h_process, 0);
+                        let _ = CloseHandle(h_process);
+                    }
+                }
+                TRUE
+            }
+
+            crate::debug_log::log_debug(&format!("VirtualDesktop::cleanup_processes: Cleaning up all window processes on desktop '{}'", self.name));
+            let _ = EnumDesktopWindows(self.hdesk, Some(kill_enum_func), LPARAM(0));
+        }
+    }
 }
 
 #[cfg(windows)]

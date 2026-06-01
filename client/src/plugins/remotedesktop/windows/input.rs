@@ -31,19 +31,9 @@ fn get_input_sender() -> &'static Sender<InputEvent> {
         std::thread::spawn(move || {
             tracing::info!("Starting dedicated OS thread for remote desktop input injection");
             while let Ok(event) = rx.recv() {
-                match event {
-                    InputEvent::Mouse {
-                        x,
-                        y,
-                        button,
-                        action,
-                        hwnd,
-                        monitor_left,
-                        monitor_top,
-                        monitor_width,
-                        monitor_height,
-                    } => {
-                        inject_mouse_input_internal(
+                let handle = std::thread::spawn(move || {
+                    match event {
+                        InputEvent::Mouse {
                             x,
                             y,
                             button,
@@ -53,16 +43,29 @@ fn get_input_sender() -> &'static Sender<InputEvent> {
                             monitor_top,
                             monitor_width,
                             monitor_height,
-                        );
+                        } => {
+                            inject_mouse_input_internal(
+                                x,
+                                y,
+                                button,
+                                action,
+                                hwnd,
+                                monitor_left,
+                                monitor_top,
+                                monitor_width,
+                                monitor_height,
+                            );
+                        }
+                        InputEvent::Key {
+                            vk_code,
+                            action,
+                            hwnd,
+                        } => {
+                            inject_key_input_internal(vk_code, action, hwnd);
+                        }
                     }
-                    InputEvent::Key {
-                        vk_code,
-                        action,
-                        hwnd,
-                    } => {
-                        inject_key_input_internal(vk_code, action, hwnd);
-                    }
-                }
+                });
+                let _ = handle.join();
             }
             tracing::warn!("Input worker thread terminated");
         });
@@ -82,6 +85,7 @@ impl DesktopSwitcher {
         use windows::Win32::Foundation::HWND;
 
         if target_hwnd_val == 0 {
+            crate::debug_log::log_debug("DesktopSwitcher: target_hwnd is 0, no switch needed.");
             return Self { original_hdesk: None };
         }
 
@@ -91,19 +95,31 @@ impl DesktopSwitcher {
                 if let Ok(target_hdesk) = GetThreadDesktop(target_thread_id) {
                     let current_thread_id = GetCurrentThreadId();
                     if let Ok(current_hdesk) = GetThreadDesktop(current_thread_id) {
+                        crate::debug_log::log_debug(&format!(
+                            "DesktopSwitcher: target_hwnd_val=0x{:X}, target_thread_id={}, target_hdesk=0x{:X}, current_hdesk=0x{:X}",
+                            target_hwnd_val, target_thread_id, target_hdesk.0, current_hdesk.0
+                        ));
                         if target_hdesk != current_hdesk {
                             match SetThreadDesktop(target_hdesk) {
                                 Ok(_) => {
-                                    tracing::info!("Successfully switched input thread desktop to virtual desktop");
+                                    crate::debug_log::log_debug("DesktopSwitcher: Successfully switched input thread desktop to virtual desktop");
                                     return Self { original_hdesk: Some(current_hdesk) };
                                 }
                                 Err(e) => {
-                                    tracing::error!("SetThreadDesktop failed: {:?}", e);
+                                    crate::debug_log::log_debug(&format!("DesktopSwitcher: SetThreadDesktop failed: {:?}", e));
                                 }
                             }
+                        } else {
+                            crate::debug_log::log_debug("DesktopSwitcher: Target desktop is already current.");
                         }
+                    } else {
+                        crate::debug_log::log_debug("DesktopSwitcher: GetThreadDesktop current failed.");
                     }
+                } else {
+                    crate::debug_log::log_debug(&format!("DesktopSwitcher: GetThreadDesktop target (thread_id={}) failed.", target_thread_id));
                 }
+            } else {
+                crate::debug_log::log_debug(&format!("DesktopSwitcher: GetWindowThreadProcessId failed for HWND=0x{:X}.", target_hwnd_val));
             }
         }
         Self { original_hdesk: None }
@@ -194,6 +210,11 @@ fn inject_mouse_input_internal(x: f32, y: f32, button: MouseButton, action: Mous
                     top_hwnd
                 };
 
+                crate::debug_log::log_debug(&format!(
+                    "inject_mouse: x={:.4}, y={:.4}, win_size={}x{}, parent_pt=({}, {}), screen_pt=({}, {}), hwnd_under_mouse=0x{:X}",
+                    x, y, win_w, win_h, parent_x, parent_y, screen_pt.x, screen_pt.y, hwnd_under_mouse.0
+                ));
+
                 // Drill down to child windows using ChildWindowFromPoint (to find deepest control)
                 let pt = screen_pt;
                 loop {
@@ -277,6 +298,12 @@ fn inject_mouse_input_internal(x: f32, y: f32, button: MouseButton, action: Mous
                 unsafe {
                     let _ = PostMessageW(active_hwnd, msg, wparam, LPARAM(packed_coords as isize));
                 }
+                crate::debug_log::log_debug(&format!(
+                    "inject_mouse: POSTED to HWND=0x{:X}, client_pt=({}, {}), msg=0x{:X}, wparam=0x{:X}",
+                    active_hwnd.0, pt_client.x, pt_client.y, msg, wparam.0
+                ));
+            } else {
+                crate::debug_log::log_debug("inject_mouse: get_physical_window_rect failed.");
             }
             return;
         } else {
@@ -464,6 +491,11 @@ fn inject_key_input_internal(vk_code: u16, action: KeyAction, target_hwnd_val: u
             }
 
             let _ = PostMessageW(active_hwnd, msg, WPARAM(vk_code as usize), LPARAM(lparam));
+
+            crate::debug_log::log_debug(&format!(
+                "inject_key: POSTED to HWND=0x{:X}, vk_code=0x{:X}, scan_code=0x{:X}, action={:?}, attached={}",
+                active_hwnd.0, vk_code, scan_code, action, attached
+            ));
 
             if attached {
                 let _ = AttachThreadInput(current_thread, target_thread, FALSE);

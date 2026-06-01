@@ -96,6 +96,11 @@ impl Drop for AvncSession {
             }
         }
 
+        // Terminate all processes running on the virtual desktop before cleanup
+        if let Some(ref desktop) = self.avnc_desktop {
+            desktop.cleanup_processes();
+        }
+
         // Give the application 500ms to save settings, release profiles, and exit gracefully
         std::thread::sleep(std::time::Duration::from_millis(500));
 
@@ -109,16 +114,9 @@ impl Drop for AvncSession {
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
 
-        // Delete the temporary profile directory to avoid cluttering disk
-        if let Some(ref profile_dir) = self.avnc_profile_dir {
-            tracing::info!("aVNC Cleanup: Deleting temporary profile directory {:?}", profile_dir);
-            for _ in 0..5 {
-                if std::fs::remove_dir_all(profile_dir).is_ok() {
-                    tracing::info!("aVNC Cleanup: Successfully deleted profile directory");
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(150));
-            }
+        // We preserve the persistent profile directory to keep cookies, history, and logins saved.
+        if let Some(ref _profile_dir) = self.avnc_profile_dir {
+            tracing::info!("aVNC: Preserving persistent profile directory");
         }
     }
 }

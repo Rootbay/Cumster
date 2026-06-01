@@ -104,11 +104,6 @@ pub fn find_avnc_window(target_pid: Option<u32>) -> Option<windows::Win32::Found
     use windows::Win32::Foundation::{HWND, LPARAM, BOOL, TRUE};
     use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, IsWindowVisible, GetWindowThreadProcessId, GetClassNameW, GetWindowTextW, GetWindowLongW, GWL_STYLE};
 
-    let descendant_set = if let Some(pid) = target_pid {
-        build_descendant_set(pid)
-    } else {
-        HashSet::new()
-    };
 
     unsafe extern "system" fn enum_func(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let state = unsafe { &mut *(lparam.0 as *mut EnumState) };
@@ -138,12 +133,14 @@ pub fn find_avnc_window(target_pid: Option<u32>) -> Option<windows::Win32::Found
                     || class_name == "cef-osc-widget";
 
                 if !is_system && w >= 200 && h >= 200 {
+                    let mut matched_descendant = false;
+                    let mut pid = 0;
                     if state.require_descendant_match {
-                        let mut pid = 0;
                         let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
                         if !state.valid_pids.contains(&pid) {
                             return TRUE; // Continue enumerating
                         }
+                        matched_descendant = true;
                     }
 
                     // Perform check to filter out empty background/helper windows
@@ -158,22 +155,35 @@ pub fn find_avnc_window(target_pid: Option<u32>) -> Option<windows::Win32::Found
                     // Main application windows must have a title, and should have a caption or resizable frame
                     let is_valid_app_window = !title.trim().is_empty() && (has_caption || has_thick_frame);
 
-                    if !is_valid_app_window {
-                        return TRUE; // Continue enumerating, skip helper window
+                    crate::debug_log::log_debug(&format!(
+                        "enum_func: HWND={:?}, Title='{}', Class='{}', Size={}x{}, Style=0x{:X}, Descendant={}, ValidAppWindow={}",
+                        hwnd, title.trim(), class_name, w, h, style, matched_descendant, is_valid_app_window
+                    ));
+
+                    // If it is a strict descendant process match on a virtual desktop, we accept it even if style/title check fails
+                    if matched_descendant || is_valid_app_window {
+                        crate::debug_log::log_debug(&format!("enum_func: ACCEPTED HWND={:?}", hwnd));
+                        state.found_hwnd = Some(hwnd);
+                        return BOOL(0); // Stop enumerating
                     }
-                    
-                    state.found_hwnd = Some(hwnd);
-                    return BOOL(0); // Stop enumerating
                 }
             }
         }
         TRUE
     }
 
+    crate::debug_log::log_debug(&format!("find_avnc_window: Started. target_pid={:?}", target_pid));
+
     // Stage 1 (Strict PID Descendant Match): first 3 seconds (30 attempts at 100ms intervals)
-    for _ in 0..30 {
+    for i in 0..30 {
+        let descendant_set = if let Some(pid) = target_pid {
+            build_descendant_set(pid)
+        } else {
+            HashSet::new()
+        };
+
         let mut state = EnumState {
-            valid_pids: descendant_set.clone(),
+            valid_pids: descendant_set,
             require_descendant_match: true,
             found_hwnd: None,
         };
@@ -183,13 +193,16 @@ pub fn find_avnc_window(target_pid: Option<u32>) -> Option<windows::Win32::Found
         }
 
         if let Some(hwnd) = state.found_hwnd {
+            crate::debug_log::log_debug(&format!("find_avnc_window: Stage 1 success on attempt {}. HWND={:?}", i + 1, hwnd));
             return Some(hwnd);
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 
+    crate::debug_log::log_debug("find_avnc_window: Stage 1 failed. Moving to Stage 2 fallback.");
+
     // Stage 2 (Fallback Desktop Window Match): subsequent 7 seconds (70 attempts at 100ms intervals)
-    for _ in 0..70 {
+    for i in 0..70 {
         let mut state = EnumState {
             valid_pids: HashSet::new(),
             require_descendant_match: false,
@@ -201,10 +214,12 @@ pub fn find_avnc_window(target_pid: Option<u32>) -> Option<windows::Win32::Found
         }
 
         if let Some(hwnd) = state.found_hwnd {
+            crate::debug_log::log_debug(&format!("find_avnc_window: Stage 2 success on attempt {}. HWND={:?}", i + 1, hwnd));
             return Some(hwnd);
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 
+    crate::debug_log::log_debug("find_avnc_window: FAILED to find any target window.");
     None
 }
