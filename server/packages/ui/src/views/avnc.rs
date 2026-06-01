@@ -1,12 +1,20 @@
 use crate::auth_state::AuthState;
 use crate::tab_state::TabState;
-use crate::components::VideoCanvas;
+use crate::components::{VideoCanvas, Dropdown, DropdownOption};
 use dioxus::prelude::*;
 use shared::models::remotedesktop::*;
 use lucide_dioxus::{
-    Activity, Play, Square, RefreshCcw, Sparkles, Terminal, Keyboard, MousePointer,
-    AppWindow, MessageSquare,
+    Activity, Play, Square, RefreshCcw, Terminal, Keyboard, MousePointer2,
+    AppWindow, MessageSquare, Monitor, Zap, ChevronDown, Globe, Shield, FileText, Calculator
 };
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Preset {
+    HighFidelity,
+    Balanced,
+    HighPerformance,
+    Eco,
+}
 
 #[component]
 pub fn Avnc(hwid: String) -> Element {
@@ -30,12 +38,14 @@ pub fn Avnc(hwid: String) -> Element {
     // Configuration states
     let mut app_path = use_signal(|| "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe".to_string());
     let mut selected_res = use_signal(|| "1280x720".to_string());
-    let mut quality = use_signal(|| 23u8);
+    let quality = use_signal(|| 23u8);
+    let target_fps = use_signal(|| 30u8);
 
     // Diagnostics / Live states
     let mut fps_display = use_signal(|| 0u32);
     let mut frame_count = use_signal(|| 0u64);
-    let mut input_enabled = use_signal(|| true);
+    let mut mouse_input_enabled = use_signal(|| true);
+    let mut keyboard_input_enabled = use_signal(|| true);
     let mut js_error = use_signal(String::new);
     let mut canvas_rect = use_signal(|| (0.0_f32, 0.0_f32, 1.0_f32, 1.0_f32, 1.0_f32, 1.0_f32, false));
 
@@ -65,22 +75,29 @@ pub fn Avnc(hwid: String) -> Element {
 
             if !saved_app.trim().is_empty() {
                 app_path.set(saved_app.clone());
-                
-
             }
         });
     });
 
-    // Cleanup & stop capture on unmount
-    // Note: We do NOT send an out-of-band StopCapture HTTP call here, because closing the
-    // WebSocket is already handled by VideoCanvas, which will cause the C2 server to detect
-    // 0 active viewers and send StopCapture automatically. Sending it via HTTP causes race
-    // conditions with popout window session initialization!
+    // Synchronize mouse/keyboard signals with javascript globals in video_canvas.rs
+    let _ = use_effect(move || {
+        let m = mouse_input_enabled();
+        let k = keyboard_input_enabled();
+        spawn(async move {
+            let _ = document::eval(&format!(
+                "window.__avncMouseInputEnabled = {}; \
+                 window.__avncKeyboardInputEnabled = {};",
+                m, k
+            )).await;
+        });
+    });
 
     // Diagnostics polling loop while connected
     let hwid_diag = hwid.clone();
+    let auth_diag = auth.clone();
     use_future(move || {
         let hwid = hwid_diag.clone();
+        let auth = auth_diag.clone();
         async move {
             loop {
                 crate::sleep(std::time::Duration::from_secs(1)).await;
@@ -158,8 +175,10 @@ pub fn Avnc(hwid: String) -> Element {
 
     let start_avnc = {
         let hwid = hwid.clone();
+        let auth = auth.clone();
         move |_| {
             let hwid = hwid.clone();
+            let auth = auth.clone();
             is_loading.set(true);
             error_msg.set(None);
             spawn(async move {
@@ -177,7 +196,7 @@ pub fn Avnc(hwid: String) -> Element {
 
                 if let Some(client) = auth.api_client() {
                     let action = RemoteDesktopAction::StartAvnc {
-                        fps: 60, // Max 60 FPS
+                        fps: target_fps(),
                         quality: quality(),
                         width: w,
                         height: h,
@@ -220,8 +239,10 @@ pub fn Avnc(hwid: String) -> Element {
 
     let stop_avnc = {
         let hwid = hwid.clone();
+        let auth = auth.clone();
         move |_| {
             let hwid = hwid.clone();
+            let auth = auth.clone();
             spawn(async move {
                 let api_url = AuthState::api_url();
                 if let Some(client) = auth.api_client() {
@@ -239,8 +260,10 @@ pub fn Avnc(hwid: String) -> Element {
 
     let request_keyframe = {
         let hwid = hwid.clone();
+        let auth = auth.clone();
         move |_| {
             let hwid = hwid.clone();
+            let auth = auth.clone();
             spawn(async move {
                 let api_url = AuthState::api_url();
                 if let Some(client) = auth.api_client() {
@@ -254,7 +277,123 @@ pub fn Avnc(hwid: String) -> Element {
         }
     };
 
-    // Preset configurations
+    // Encoding Presets mapping to Quality and FPS
+    let current_preset = {
+        let q = quality();
+        let f = target_fps();
+        if q == 10 && f == 60 {
+            Preset::HighFidelity
+        } else if q == 23 && f == 30 {
+            Preset::Balanced
+        } else if q == 35 && f == 30 {
+            Preset::HighPerformance
+        } else if q == 51 && f == 15 {
+            Preset::Eco
+        } else {
+            Preset::Balanced
+        }
+    };
+
+    let change_preset = {
+        let hwid_clone = hwid.clone();
+        let auth = auth.clone();
+        let mut quality_sig = quality;
+        let mut fps_sig = target_fps;
+        
+        move |new_preset: Preset| {
+            let (new_quality, new_fps) = match new_preset {
+                Preset::HighFidelity => (10, 60),
+                Preset::Balanced => (23, 30),
+                Preset::HighPerformance => (35, 30),
+                Preset::Eco => (51, 15),
+            };
+
+            quality_sig.set(new_quality);
+            fps_sig.set(new_fps);
+
+            if is_connected() {
+                let hwid = hwid_clone.clone();
+                let auth = auth.clone();
+                spawn(async move {
+                    let api_url = AuthState::api_url();
+                    if let Some(client) = auth.api_client() {
+                        let action = RemoteDesktopAction::SetParams {
+                            fps: Some(new_fps),
+                            quality: Some(new_quality),
+                        };
+                        let _ = client
+                            .post(format!("{}/api/clients/{}/avnc", api_url, hwid))
+                            .json(&action)
+                            .send()
+                            .await;
+                    }
+                });
+            }
+        }
+    };
+
+    // Resolution switching logic with automated capture restart if connected
+    let change_resolution = {
+        let hwid_clone = hwid.clone();
+        let auth = auth.clone();
+        let mut selected_res_sig = selected_res;
+        let mut is_connected_sig = is_connected;
+        let mut canvas_initialized_sig = canvas_initialized;
+        
+        move |new_res: String| {
+            selected_res_sig.set(new_res.clone());
+            if is_connected() {
+                let hwid = hwid_clone.clone();
+                let auth = auth.clone();
+                let res_val = new_res.clone();
+                spawn(async move {
+                    let api_url = AuthState::api_url();
+                    if let Some(client) = auth.api_client() {
+                        let _ = client
+                            .post(format!("{}/api/clients/{}/avnc", api_url, hwid))
+                            .json(&RemoteDesktopAction::StopCapture)
+                            .send()
+                            .await;
+                    }
+                    is_connected_sig.set(false);
+                    canvas_initialized_sig.set(false);
+                    
+                    crate::sleep(std::time::Duration::from_millis(500)).await;
+                    
+                    let mut w = 1280;
+                    let mut h = 720;
+                    if let Some((w_s, h_s)) = res_val.split_once('x') {
+                        if let (Ok(parsed_w), Ok(parsed_h)) = (w_s.parse::<u16>(), h_s.parse::<u16>()) {
+                            w = parsed_w;
+                            h = parsed_h;
+                        }
+                    }
+                    if let Some(client) = auth.api_client() {
+                        let action = RemoteDesktopAction::StartAvnc {
+                            fps: target_fps(),
+                            quality: quality(),
+                            width: w,
+                            height: h,
+                            app_path: app_path(),
+                            window_title: String::new(),
+                        };
+                        if let Ok(resp) = client
+                            .post(format!("{}/api/clients/{}/avnc", api_url, hwid))
+                            .json(&action)
+                            .send()
+                            .await
+                        {
+                            if resp.status().is_success() {
+                                is_connected_sig.set(true);
+                            }
+                        }
+                    }
+                });
+            }
+        }
+    };
+
+    // Preset application matching the premium grid cards
     let mut apply_preset = move |preset: &str| {
         match preset {
             "chrome" => {
@@ -269,75 +408,153 @@ pub fn Avnc(hwid: String) -> Element {
             "discord" => {
                 app_path.set("%LOCALAPPDATA%\\Discord\\Update.exe --processStart Discord.exe".to_string());
             }
+            "notepad" => {
+                app_path.set("C:\\Windows\\System32\\notepad.exe".to_string());
+            }
+            "cmd" => {
+                app_path.set("C:\\Windows\\System32\\cmd.exe".to_string());
+            }
+            "powershell" => {
+                app_path.set("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe".to_string());
+            }
+            "calc" => {
+                app_path.set("C:\\Windows\\System32\\calc.exe".to_string());
+            }
             _ => {}
         }
     };
 
+    let resolution_options = vec![
+        DropdownOption::new("1280x720", "1280 × 720 (HD)").with_description("Recommended for smooth performance"),
+        DropdownOption::new("1920x1080", "1920 × 1080 (FHD)").with_description("Extremely crisp details"),
+        DropdownOption::new("1024x768", "1024 × 768 (XGA)").with_description("Legacy 4:3 • Lightweight"),
+        DropdownOption::new("1600x900", "1600 × 900 (HD+)").with_description("Balanced widescreen ratio"),
+    ];
 
-
-    let hwid_slider = hwid.clone();
+    let preset_options = vec![
+        DropdownOption::new("HighFidelity", "High Fidelity").with_description("100% Quality • 60 FPS • Native"),
+        DropdownOption::new("Balanced", "Balanced").with_description("75% Scale • 30 FPS • Clean"),
+        DropdownOption::new("HighPerformance", "Performance").with_description("50% Scale • 30 FPS • Fast"),
+        DropdownOption::new("Eco", "Low Bandwidth").with_description("50% Scale • 15 FPS • Minimum"),
+    ];
 
     rsx! {
         div {
-            class: "h-full flex flex-col bg-[#0a0a0f]",
+            id: "remote-desktop-container",
+            style: "position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: #0a0a0f;",
             
-            // Toolbar
+            // EXACT RDP-IDENTICAL TOOLBAR
             div {
                 class: "flex items-center justify-between px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)]",
                 
-                // Left Part
+                // Left Side (Client & Host information matching RDP)
                 div {
                     class: "flex items-center gap-3",
-                    AppWindow { size: 13, style: "color: var(--accent);" }
+                    Monitor { size: 13, style: "color: var(--accent);" }
                     span { class: "text-xs font-medium text-[var(--text-primary)]", "{display_name}" }
                 }
 
-                // Right Part
+                // Right Side (EXACT RDP controls)
                 div {
                     class: "flex items-center gap-2",
-                    if is_connected() {
-                        div {
-                            class: "premium-range-container flex items-center gap-2 px-2 py-1 rounded-md bg-[rgba(255,255,255,0.03)] border border-[rgba(255,255,255,0.05)]",
-                            span { class: "text-[10px] text-[var(--text-secondary)] font-medium", "Quality:" }
-                            input {
-                                class: "premium-range-slider w-20 cursor-pointer",
-                                r#type: "range",
-                                min: "10",
-                                max: "45",
-                                value: "{quality}",
-                                oninput: move |evt| {
-                                    if let Ok(v) = evt.value().parse::<u8>() {
-                                        quality.set(v);
-                                        let hwid_clone = hwid_slider.clone();
-                                        spawn(async move {
-                                            let api_url = AuthState::api_url();
-                                            if let Some(client) = auth.api_client() {
-                                                let _ = client
-                                                    .post(format!("{}/api/clients/{}/avnc", api_url, hwid_clone))
-                                                    .json(&RemoteDesktopAction::SetParams {
-                                                        fps: Some(60),
-                                                        quality: Some(v),
-                                                    })
-                                                    .send()
-                                                    .await;
-                                            }
-                                        });
-                                    }
-                                }
+                    
+                    // Display / Resolution Dropdown (styled identically to RDP)
+                    Dropdown {
+                        options: resolution_options,
+                        selected_id: selected_res(),
+                        button_class: "flex items-center justify-center h-6 px-1.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)]".to_string(),
+                        custom_button_content: rsx! { 
+                            div { class: "flex items-center gap-1",
+                                Monitor { size: 13 }
+                                ChevronDown { size: 12, class: "opacity-60" }
                             }
-                            span { class: "text-[10px] font-mono text-[var(--accent)] font-semibold w-6 text-center bg-[var(--accent-dim)] px-1 py-0.5 rounded border border-[var(--accent)]/20 shadow-[0_0_8px_rgba(245,158,11,0.15)]", "{quality}" }
+                        },
+                        menu_width: "220px".to_string(),
+                        on_select: {
+                            let mut change_res = change_resolution.clone();
+                            move |id: String| {
+                                change_res(id);
+                            }
                         }
-                        
-                        div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
-                        
+                    }
+
+                    // Preset Dropdown (styled identically to RDP)
+                    Dropdown {
+                        options: preset_options,
+                        selected_id: format!("{:?}", current_preset),
+                        button_class: "flex items-center justify-center h-6 px-1.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)]".to_string(),
+                        custom_button_content: rsx! { 
+                            div { class: "flex items-center gap-1",
+                                Zap { size: 13 }
+                                ChevronDown { size: 12, class: "opacity-60" }
+                            }
+                        },
+                        menu_width: "220px".to_string(),
+                        on_select: {
+                            let mut change_pr = change_preset.clone();
+                            move |id: String| {
+                                let preset = match id.as_str() {
+                                    "HighFidelity" => Preset::HighFidelity,
+                                    "Balanced" => Preset::Balanced,
+                                    "HighPerformance" => Preset::HighPerformance,
+                                    "Eco" => Preset::Eco,
+                                    _ => Preset::Balanced,
+                                };
+                                change_pr(preset);
+                            }
+                        }
+                    }
+
+                    div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
+
+                    // Mouse Control Switcher (EXACT RDP styling)
+                    button {
+                        class: if mouse_input_enabled() {
+                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)] bg-[var(--surface-hover)]"
+                        } else {
+                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+                        },
+                        title: if mouse_input_enabled() { "Disable Mouse Control" } else { "Enable Mouse Control" },
+                        onclick: move |_| {
+                            mouse_input_enabled.set(!mouse_input_enabled());
+                        },
+                        MousePointer2 { size: 13 }
+                    }
+
+                    // Keyboard Control Switcher (EXACT RDP styling)
+                    button {
+                        class: if keyboard_input_enabled() {
+                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--accent)] bg-[var(--surface-hover)]"
+                        } else {
+                            "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+                        },
+                        title: if keyboard_input_enabled() { "Disable Keyboard Control" } else { "Enable Keyboard Control" },
+                        onclick: move |_| {
+                            keyboard_input_enabled.set(!keyboard_input_enabled());
+                        },
+                        Keyboard { size: 13 }
+                    }
+
+                    div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
+
+                    // Keyframe Recovery Button (styled identically to RDP)
+                    if is_connected() {
                         button {
-                            class: "premium-stop-btn flex items-center justify-center w-7 h-7 rounded-md border border-red-500/30 bg-red-500/10 text-red-500 shadow-[0_0_10px_rgba(239,68,68,0.15)] transition-all duration-300 hover:scale-105 hover:bg-red-500/25 hover:border-red-500/50 hover:shadow-[0_0_15px_rgba(239,68,68,0.35)] active:scale-95",
+                            class: "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]",
+                            title: "Request Keyframe",
+                            onclick: request_keyframe,
+                            RefreshCcw { size: 13 }
+                        }
+                    }
+
+                    // Clean Stop Action Button (styled identically to RDP)
+                    if is_connected() {
+                        button {
+                            class: "flex items-center justify-center w-6 h-6 rounded border border-red-500/30 bg-red-500/10 text-red-500 shadow-[0_0_8px_rgba(239,68,68,0.15)] transition-all duration-200 hover:scale-105 hover:bg-red-500/20 active:scale-95",
                             title: "Stop Session",
                             onclick: stop_avnc,
                             Square { size: 12 }
                         }
-                    } else {
-                        span { class: "text-[10px] text-[var(--text-secondary)]", "Offline" }
                     }
                 }
             }
@@ -347,117 +564,119 @@ pub fn Avnc(hwid: String) -> Element {
                 class: "flex-1 flex overflow-hidden relative items-center justify-center",
                 
                 if !is_connected() {
-                    // Modern premium glassmorphic offline configuration panel
+                    // Refined Sleek, Minimalistic and Professional Application Launcher Modal
                     div {
-                        style: "width: 100%; max-width: 680px; margin: auto; padding: 32px; border-radius: 20px; background: rgba(15, 23, 42, 0.4); backdrop-filter: blur(20px); border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4); display: flex; flex-direction: column; gap: 28px; transition: all 0.3s ease;",
-                        class: "glass-card",
+                        class: "w-full max-w-[500px] mx-auto p-7 rounded-xl border border-[var(--border-subtle)] shadow-[0_20px_50px_rgba(0,0,0,0.55)] flex flex-col gap-5",
+                        style: "background: var(--surface-glass); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);",
                         
-                        // Header
+                        // Header area
                         div {
-                            style: "display: flex; align-items: center; gap: 18px;",
-                            div {
-                                style: "display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 16px; background: linear-gradient(135deg, rgba(245, 158, 11, 0.2) 0%, rgba(217, 119, 6, 0.05) 100%); border: 1px solid rgba(245, 158, 11, 0.25); color: #f59e0b; box-shadow: 0 8px 24px rgba(245, 158, 11, 0.1);",
-                                class: "glow-icon",
-                                AppWindow { size: 28 }
+                            class: "flex flex-col gap-1 border-b border-[rgba(255,255,255,0.04)] pb-3",
+                            h2 {
+                                class: "m-0 text-sm font-bold tracking-wide text-[var(--text-primary)] uppercase",
+                                "Isolated App Launcher"
                             }
-                            div {
-                                style: "display: flex; flex-direction: column; gap: 4px;",
-                                h2 {
-                                    style: "margin: 0; font-size: 1.35rem; font-weight: 700; color: #f8fafc; letter-spacing: -0.3px;",
-                                    "Isolated App Launcher"
-                                }
-                                p {
-                                    style: "margin: 0; font-size: 0.85rem; color: #94a3b8; line-height: 1.4;",
-                                    "Stream background applications off-screen with dedicated resolution, high-performance encoding, and interactive input isolation."
-                                }
+                            p {
+                                class: "m-0 text-[11px] text-[var(--text-secondary)]",
+                                "Select a preset or execute a custom program in an isolated background sandbox."
                             }
                         }
 
-                        // Presets Grid
+                        // Monochromatic App Presets Grid
                         div {
-                            style: "display: flex; flex-direction: column; gap: 10px;",
+                            class: "flex flex-col gap-2",
                             span {
-                                style: "font-size: 0.75rem; font-weight: 700; color: #f59e0b; text-transform: uppercase; letter-spacing: 0.5px;",
-                                "Quick Preset Application"
+                                class: "text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider",
+                                "Application Presets"
                             }
                             div {
-                                style: "display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;",
+                                class: "grid grid-cols-2 gap-2",
+                                
+                                // Chrome Preset Card
                                 button {
-                                    class: format!("preset-card {}", if app_path() == "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" { "active" } else { "" }),
+                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" { "active" } else { "" }),
                                     onclick: move |_| apply_preset("chrome"),
-                                    Sparkles { size: 16 }
-                                    span { "Chrome" }
+                                    Globe { size: 13, class: "opacity-80" }
+                                    span { "Google Chrome" }
                                 }
+                                
+                                // Edge Preset Card
                                 button {
-                                    class: format!("preset-card {}", if app_path() == "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" { "active" } else { "" }),
+                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" { "active" } else { "" }),
                                     onclick: move |_| apply_preset("edge"),
-                                    AppWindow { size: 16 }
-                                    span { "Edge" }
+                                    AppWindow { size: 13, class: "opacity-80" }
+                                    span { "Microsoft Edge" }
                                 }
+                                
+                                // Brave Preset Card
                                 button {
-                                    class: format!("preset-card {}", if app_path() == "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe" { "active" } else { "" }),
+                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe" { "active" } else { "" }),
                                     onclick: move |_| apply_preset("brave"),
-                                    Terminal { size: 16 }
-                                    span { "Brave" }
+                                    Shield { size: 13, class: "opacity-80" }
+                                    span { "Brave Browser" }
                                 }
+                                
+                                // Discord Preset Card
                                 button {
-                                    class: format!("preset-card {}", if app_path() == "%LOCALAPPDATA%\\Discord\\Update.exe --processStart Discord.exe" { "active" } else { "" }),
+                                    class: format!("preset-sleek-btn {}", if app_path() == "%LOCALAPPDATA%\\Discord\\Update.exe --processStart Discord.exe" { "active" } else { "" }),
                                     onclick: move |_| apply_preset("discord"),
-                                    MessageSquare { size: 16 }
+                                    MessageSquare { size: 13, class: "opacity-80" }
                                     span { "Discord" }
                                 }
+
+                                // Notepad Preset Card
+                                button {
+                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Windows\\System32\\notepad.exe" { "active" } else { "" }),
+                                    onclick: move |_| apply_preset("notepad"),
+                                    FileText { size: 13, class: "opacity-80" }
+                                    span { "Notepad" }
+                                }
+
+                                // CMD Preset Card
+                                button {
+                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Windows\\System32\\cmd.exe" { "active" } else { "" }),
+                                    onclick: move |_| apply_preset("cmd"),
+                                    Terminal { size: 13, class: "opacity-80" }
+                                    span { "Command Prompt" }
+                                }
+
+                                // PowerShell Preset Card
+                                button {
+                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" { "active" } else { "" }),
+                                    onclick: move |_| apply_preset("powershell"),
+                                    Terminal { size: 13, class: "opacity-80" }
+                                    span { "Windows PowerShell" }
+                                }
+
+                                // Calculator Preset Card
+                                button {
+                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Windows\\System32\\calc.exe" { "active" } else { "" }),
+                                    onclick: move |_| apply_preset("calc"),
+                                    Calculator { size: 13, class: "opacity-80" }
+                                    span { "Calculator" }
+                                }
                             }
                         }
 
-                        // Executable Path Input
+                        // Executable Custom Path Input
                         div {
-                            style: "display: flex; flex-direction: column; gap: 8px;",
-                            div {
-                                style: "display: flex; justify-content: space-between; align-items: center;",
-                                span {
-                                    style: "font-size: 0.75rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px;",
-                                    "Application Executable Path"
-                                }
-                                span {
-                                    style: "font-size: 0.7rem; color: #64748b; font-family: monospace;",
-                                    "Supports system variables & custom arguments"
-                                }
+                            class: "flex flex-col gap-1.5",
+                            span {
+                                class: "text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider",
+                                "Executable Path / Command Arguments"
                             }
                             div {
-                                style: "position: relative; display: flex; align-items: center;",
+                                class: "relative flex items-center w-full",
                                 div {
-                                    style: "position: absolute; left: 16px; color: #64748b; display: flex; align-items: center; pointer-events: none;",
-                                    Terminal { size: 16 }
+                                    class: "absolute left-3 text-[var(--text-secondary)] opacity-60 pointer-events-none flex items-center",
+                                    Terminal { size: 13 }
                                 }
                                 input {
-                                    class: "glass-input",
+                                    class: "sleek-custom-input w-full rounded-md pl-9 pr-3 py-2 text-xs font-mono text-[var(--text-primary)] border border-[var(--border-subtle)] bg-[rgba(10,10,15,0.4)] focus:border-[var(--accent)] transition-all duration-200",
                                     r#type: "text",
-                                    placeholder: "e.g., C:\\Windows\\System32\\notepad.exe",
+                                    placeholder: "e.g. C:\\Windows\\System32\\notepad.exe",
                                     value: "{app_path}",
-                                    oninput: move |evt| app_path.set(evt.value()),
-                                    style: "width: 100%; padding: 14px 16px 14px 44px; font-size: 0.85rem;"
-                                }
-                            }
-                        }
-
-                        // Resolution Selector
-                        div {
-                            style: "display: flex; flex-direction: column; gap: 8px;",
-                            span {
-                                style: "font-size: 0.75rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px;",
-                                "Isolated Streaming Resolution"
-                            }
-                            div {
-                                style: "position: relative;",
-                                select {
-                                    class: "glass-select",
-                                    value: "{selected_res}",
-                                    onchange: move |evt| selected_res.set(evt.value()),
-                                    style: "width: 100%;",
-                                    option { value: "1280x720", "1280 × 720  (HD 16:9 - Recommended for smooth performance)" }
-                                    option { value: "1920x1080", "1920 × 1080 (Full HD 16:9 - Extremely crisp details)" }
-                                    option { value: "1024x768", "1024 × 768  (Legacy 4:3 - Ultra lightweight)" }
-                                    option { value: "1600x900", "1600 × 900  (HD+ 16:9 - Balanced ratio)" }
+                                    oninput: move |evt| app_path.set(evt.value())
                                 }
                             }
                         }
@@ -465,38 +684,36 @@ pub fn Avnc(hwid: String) -> Element {
                         // Error Banner if present
                         if let Some(err) = error_msg() {
                             div {
-                                style: "padding: 12px 16px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 10px; display: flex; align-items: center; gap: 10px; color: #f87171; font-size: 0.8rem;",
-                                div {
-                                    style: "width: 6px; height: 6px; border-radius: 50%; background: #ef4444;",
-                                }
-                                span { "Launch Error: {err}" }
+                                class: "flex items-center gap-2 px-3 py-2 rounded-md bg-red-500/5 border border-red-500/10 text-red-400 text-xs",
+                                div { class: "w-1 h-1 rounded-full bg-red-500 animate-pulse" }
+                                span { "Launch failed: {err}" }
                             }
                         }
 
-                        // Start Button
+                        // Minimalist standard action button
                         button {
-                            class: "action-btn-primary",
+                            class: "premium-btn active flex items-center justify-center gap-2 w-full py-2.5 rounded-md text-xs font-semibold tracking-wide cursor-pointer transition-all duration-200 hover:scale-[1.01] active:scale-95",
                             disabled: is_loading(),
                             onclick: start_avnc,
-                            style: "width: 100%; padding: 16px 24px; border-radius: 12px; border: none; color: white; font-size: 0.95rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; transition: all 0.3s ease;",
+                            style: "background: var(--accent); color: white; border: none; font-size: 11px;",
                             if is_loading() {
                                 div {
-                                    style: "position: relative; width: 14px; height: 14px; display: inline-block; margin-right: 6px;",
+                                    class: "relative w-3.5 h-3.5 display-inline-block",
                                     div {
-                                        style: "position: absolute; width: 100%; height: 100%; border: 1.5px solid rgba(255, 123, 36, 0.1); border-top-color: var(--accent); border-radius: 50%; animation: premium-spin 0.8s infinite linear; box-shadow: 0 0 6px var(--accent);"
+                                        class: "absolute w-full h-full border-[1.5px] border-white/20 border-top-white rounded-full animate-spin"
                                     }
                                 }
-                                span { "Initializing Isolated Sandbox Session..." }
+                                span { "Launching..." }
                             } else {
-                                Play { size: 16 }
-                                span { "Start Isolated Sandbox Session" }
+                                Play { size: 13 }
+                                span { "LAUNCH SANDBOX SESSION" }
                             }
                         }
                     }
                 } else {
-                    // Active video viewport
+                    // Active Video Viewport
                     div {
-                        class: "w-full h-full flex items-center justify-center overflow-hidden relative",
+                        style: "position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #050508;",
                         tabindex: "0",
 
                         VideoCanvas {
@@ -510,264 +727,82 @@ pub fn Avnc(hwid: String) -> Element {
                         // Floating diagnostic overlay
                         if !js_error.read().is_empty() {
                             div {
-                                style: "position: absolute; top: 16px; left: 16px; background: rgba(15, 23, 42, 0.7); backdrop-filter: blur(8px); border: 1px solid rgba(255, 255, 255, 0.05); padding: 8px 12px; border-radius: 8px; pointer-events: none; display: flex; align-items: center; gap: 8px; font-family: monospace; font-size: 0.75rem; color: #fbbf24;",
-                                Activity { size: 14 }
+                                class: "absolute top-4 left-4 bg-[rgba(15,23,42,0.7)] backdrop-blur-md border border-[rgba(255,255,255,0.05)] px-3 py-1.5 rounded-lg pointer-events-none flex items-center gap-2 font-mono text-[10px] text-amber-400",
+                                Activity { size: 13 }
                                 span { "{js_error}" }
                             }
                         }
+                    }
+                }
+            }
 
-                        // Bottom Floating Glassmorphic Toolbar
-                        div {
-                            class: "absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-3 px-3 py-1.5 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded-lg shadow-lg z-50",
-                            
-                            // Indicators / Status
-                            div {
-                                class: "flex items-center gap-2 border-r border-[var(--border-subtle)] pr-3",
-                                div {
-                                    class: "w-2 h-2 rounded-full bg-green-500 animate-pulse"
-                                }
-                                span {
-                                    class: "text-[10px] font-mono text-[var(--text-primary)]",
-                                    "{fps_display()} FPS"
-                                }
-                                span {
-                                    class: "text-[10px] font-mono text-[var(--text-secondary)]",
-                                    "({frame_count()} f)"
-                                }
-                            }
-
-                            // Buttons & Controls
-                            div {
-                                class: "flex items-center gap-2",
-                                button {
-                                    class: format!("flex items-center gap-1.5 px-2 py-1 rounded border text-[10px] transition-colors {}", 
-                                        if *input_enabled.read() { "bg-[var(--accent)]/10 border-[var(--accent)]/30 text-[var(--accent)]" } 
-                                        else { "bg-transparent border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]" }
-                                    ),
-                                    onclick: move |_| {
-                                        let v = *input_enabled.read();
-                                        input_enabled.set(!v);
-                                        let _ = document::eval(&format!("window.__avncInputEnabled = {};", !v));
-                                    },
-                                    if *input_enabled.read() {
-                                        MousePointer { size: 12 }
-                                        span { "Inputs Enabled" }
-                                    } else {
-                                        Keyboard { size: 12 }
-                                        span { "Inputs Blocked" }
-                                    }
-                                }
-
-                                button {
-                                    class: "flex items-center gap-1.5 px-2 py-1 rounded border border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] text-[10px] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] transition-colors",
-                                    onclick: request_keyframe,
-                                    RefreshCcw { size: 12 }
-                                    span { "Keyframe" }
-                                }
-                            }
+            // EXACT RDP-IDENTICAL BOTTOM STATUS BAR
+            div {
+                class: "flex items-center justify-between px-3 py-1.5 bg-[var(--surface-glass)] border-t border-[var(--border-subtle)]",
+                div { class: "flex items-center gap-3",
+                    span { class: "font-mono text-[10px]", style: "color: var(--status-online);",
+                        if is_connected() { "● Connected" } else { "○ Disconnected" }
+                    }
+                    if is_connected() {
+                        span {
+                            class: "font-mono text-[9px] px-1 rounded font-bold uppercase",
+                            style: "background: rgba(34, 197, 94, 0.1); color: #22c55e; border: 1px solid rgba(34, 197, 94, 0.2);",
+                            "DXGI"
                         }
                     }
+                    span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                        "{fps_display} fps"
+                    }
+                }
+                span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                    "Target: {target_fps()} fps | Q: {quality()}"
                 }
             }
         }
         
         style {
             "
-            .glass-card {{
-                box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.1);
-            }}
-            .glass-input {{
-                background: rgba(15, 23, 42, 0.55);
-                border: 1px solid rgba(255, 255, 255, 0.08);
-                color: #f8fafc;
-                border-radius: 10px;
-                font-family: 'Fira Code', monospace;
-                outline: none;
-                transition: all 0.25s ease;
-            }}
-            .glass-input:focus {{
-                border-color: #f59e0b;
-                background: rgba(15, 23, 42, 0.75);
-                box-shadow: 0 0 15px rgba(245, 158, 11, 0.15);
-            }}
-            .glass-select {{
-                background: rgba(15, 23, 42, 0.55);
-                border: 1px solid rgba(255, 255, 255, 0.08);
-                border-radius: 10px;
-                padding: 14px 16px;
-                color: #f8fafc;
-                font-family: 'Inter', sans-serif;
-                cursor: pointer;
-                outline: none;
-                transition: all 0.25s ease;
-                appearance: none;
-                -webkit-appearance: none;
-                background-image: url(\"data:image/svg+xml;utf8,<svg fill='%2394a3b8' height='24' viewBox='0 0 24 24' width='24' xmlns='http://www.w3.org/2000/svg'><path d='M7 10l5 5 5-5z'/></svg>\");
-                background-repeat: no-repeat;
-                background-position: right 14px center;
-                padding-right: 44px;
-            }}
-            .glass-select:focus {{
-                border-color: #f59e0b;
-                background: rgba(15, 23, 42, 0.75);
-                box-shadow: 0 0 15px rgba(245, 158, 11, 0.15);
-            }}
-            .glass-select option {{
-                background: #0f172a;
-                color: #cbd5e1;
-            }}
-            .preset-card {{
-                background: rgba(255, 255, 255, 0.02);
-                border: 1px solid rgba(255, 255, 255, 0.06);
-                border-radius: 10px;
-                padding: 12px 8px;
-                color: #94a3b8;
-                font-size: 0.8rem;
-                font-weight: 600;
+            /* Refined, clean developer-tool style presets and inputs */
+            .preset-sleek-btn {{
+                background: rgba(255, 255, 255, 0.01);
+                border: 1px solid var(--border-subtle);
+                border-radius: 6px;
+                padding: 10px 12px;
                 display: flex;
-                flex-direction: column;
                 align-items: center;
-                justify-content: center;
                 gap: 8px;
+                color: var(--text-secondary);
+                font-size: 11px;
+                font-weight: 500;
                 cursor: pointer;
-                transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+                transition: all 0.15s ease;
+                text-align: left;
             }}
-            .preset-card:hover {{
-                background: rgba(255, 255, 255, 0.05);
-                border-color: rgba(255, 255, 255, 0.12);
-                color: #cbd5e1;
-                transform: translateY(-2px);
+            
+            .preset-sleek-btn:hover {{
+                background: var(--surface-hover);
+                color: var(--text-primary);
+                border-color: rgba(255, 255, 255, 0.15);
             }}
-            .preset-card.active {{
-                background: rgba(217, 119, 6, 0.08) !important;
-                border-color: rgba(217, 119, 6, 0.35) !important;
-                color: #f59e0b !important;
-                box-shadow: 0 8px 20px rgba(217, 119, 6, 0.12);
+            
+            .preset-sleek-btn.active {{
+                background: var(--accent-dim) !important;
+                border-color: var(--accent) !important;
+                color: var(--accent) !important;
             }}
-            .action-btn-primary {{
-                background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-                color: white;
-                box-shadow: 0 4px 20px rgba(217, 119, 6, 0.25);
+            
+            .sleek-custom-input:focus {{
+                border-color: var(--accent) !important;
+                background: rgba(10, 10, 15, 0.6);
             }}
-            .action-btn-primary:hover:not(:disabled) {{
-                background: linear-gradient(135deg, #fbbf24 0%, #ea580c 100%);
-                box-shadow: 0 6px 24px rgba(217, 119, 6, 0.35);
-                transform: translateY(-1px);
-            }}
-            .action-btn-primary:active:not(:disabled) {{
-                transform: translateY(1px);
-            }}
-            .action-btn-primary:disabled {{
-                background: rgba(255, 255, 255, 0.03);
-                border: 1px solid rgba(255, 255, 255, 0.05);
-                color: #64748b;
-                box-shadow: none;
-                cursor: not-allowed;
-            }}
-            .premium-btn {{
-                background: rgba(255, 255, 255, 0.03);
-                border: 1px solid rgba(255, 255, 255, 0.08);
-                color: #94a3b8;
-                cursor: pointer;
-            }}
-            .premium-btn:hover {{
-                background: rgba(255, 255, 255, 0.06);
-                color: #cbd5e1;
-                border-color: rgba(255, 255, 255, 0.12);
-            }}
-            .premium-btn.active {{
-                background: rgba(217, 119, 6, 0.15) !important;
-                border-color: rgba(217, 119, 6, 0.35) !important;
-                color: #f59e0b !important;
-                box-shadow: 0 0 12px rgba(217, 119, 6, 0.15);
-            }}
-            .glow-icon {{
-                position: relative;
-            }}
-            .glow-icon::after {{
-                content: '';
-                position: absolute;
-                inset: -2px;
-                border-radius: inherit;
-                background: linear-gradient(135deg, #f59e0b, #d97706);
-                opacity: 0.3;
-                z-index: -1;
-                filter: blur(8px);
-                transition: all 0.3s;
-            }}
-            .glass-card:hover .glow-icon::after {{
-                opacity: 0.5;
-                filter: blur(12px);
-            }}
-            @keyframes pulse {{
-                0%, 100% {{ opacity: 1; transform: scale(1); }}
-                50% {{ opacity: .5; transform: scale(1.15); }}
-            }}
+            
             @keyframes spin {{
                 to {{ transform: rotate(360deg); }}
             }}
-            @keyframes premium-spin {{
-                0% {{ transform: rotate(0deg); }}
-                100% {{ transform: rotate(360deg); }}
-            }}
-            
-            /* Custom range slider styling */
-            .premium-range-slider {{
-                -webkit-appearance: none;
-                appearance: none;
-                background: transparent;
-            }}
-            .premium-range-slider:focus {{
-                outline: none;
-            }}
-            /* Webkit (Chrome/Safari/Edge) */
-            .premium-range-slider::-webkit-slider-runnable-track {{
-                width: 100%;
-                height: 4px;
-                background: rgba(255, 255, 255, 0.1);
-                border-radius: 2px;
-                border: none;
-            }}
-            .premium-range-slider::-webkit-slider-thumb {{
-                -webkit-appearance: none;
-                height: 12px;
-                width: 12px;
-                border-radius: 50%;
-                background: var(--accent);
-                cursor: pointer;
-                margin-top: -4px;
-                box-shadow: 0 0 8px var(--accent);
-                transition: transform 0.1s, background-color 0.1s;
-            }}
-            .premium-range-slider::-webkit-slider-thumb:hover {{
-                transform: scale(1.2);
-                background: #fbbf24;
-            }}
-            /* Firefox */
-            .premium-range-slider::-moz-range-track {{
-                width: 100%;
-                height: 4px;
-                background: rgba(255, 255, 255, 0.1);
-                border-radius: 2px;
-                border: none;
-            }}
-            .premium-range-slider::-moz-range-thumb {{
-                height: 12px;
-                width: 12px;
-                border-radius: 50%;
-                background: var(--accent);
-                cursor: pointer;
-                border: none;
-                box-shadow: 0 0 8px var(--accent);
-                transition: transform 0.1s, background-color 0.1s;
-            }}
-            .premium-range-slider::-moz-range-thumb:hover {{
-                transform: scale(1.2);
-                background: #fbbf24;
+            .animate-spin {{
+                animation: spin 0.8s infinite linear;
             }}
             "
         }
     }
 }
-
-
