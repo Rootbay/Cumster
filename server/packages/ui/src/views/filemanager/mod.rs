@@ -18,6 +18,8 @@ use file_list::FileList;
 use sidebar::Sidebar;
 use toolbar::Toolbar;
 
+
+
 fn do_dispatch(
     auth: AuthState,
     hwid: String,
@@ -157,6 +159,7 @@ pub fn FileManager(hwid: String) -> Element {
     let mut upload_data = use_signal(Vec::<u8>::new);
     let mut upload_offset = use_signal(|| 0u64);
     let mut is_dragging = use_signal(|| false);
+
 
     let hwid_clone = hwid.clone();
 
@@ -536,57 +539,60 @@ pub fn FileManager(hwid: String) -> Element {
 
             style { "{bounce_style}" }
 
-            if is_dragging() {
-                div {
-                    style: "position:absolute;inset:0;background:rgba(10,11,14,0.65);backdrop-filter:blur(8px);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999;border:2px dashed var(--accent);border-radius:8px;margin:8px;transition:all 0.25s ease-in-out;box-shadow:inset 0 0 40px rgba(0,0,0,0.5);",
-                    ondragover: move |e| {
-                        e.prevent_default();
-                    },
-                    ondragenter: move |e| {
-                        e.prevent_default();
-                    },
-                    ondragleave: move |e| {
+            div {
+                style: {
+                    let pe = if is_dragging() { "auto" } else { "none" };
+                    let op = if is_dragging() { "1" } else { "0" };
+                    let vis = if is_dragging() { "visible" } else { "hidden" };
+                    format!("position:absolute;inset:0;background:rgba(10,11,14,0.65);backdrop-filter:blur(8px);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999;border:2px dashed var(--accent);border-radius:8px;margin:8px;transition:all 0.25s ease-in-out;box-shadow:inset 0 0 40px rgba(0,0,0,0.5);pointer-events:{pe};opacity:{op};visibility:{vis};")
+                },
+                ondragover: move |e| {
+                    e.prevent_default();
+                },
+                ondragenter: move |e| {
+                    e.prevent_default();
+                },
+                ondragleave: move |e| {
+                    e.prevent_default();
+                    is_dragging.set(false);
+                },
+                ondrop: {
+                    let up = handle_upload.clone();
+                    move |e: DragEvent| {
                         e.prevent_default();
                         is_dragging.set(false);
-                    },
-                    ondrop: {
-                        let up = handle_upload.clone();
-                        move |e: DragEvent| {
-                            e.prevent_default();
-                            is_dragging.set(false);
-                            let files = e.files();
-                            let mut upload_cb = up.clone();
-                            spawn(async move {
-                                for file in files {
-                                    let name = file.name();
-                                    if let Ok(bytes) = file.read_bytes().await {
-                                        let filename = if let Some(idx) = name.rfind('/') {
-                                            name[idx + 1..].to_string()
-                                        } else if let Some(idx) = name.rfind('\\') {
-                                            name[idx + 1..].to_string()
-                                        } else {
-                                            name.clone()
-                                        };
-                                        upload_cb(filename, bytes.to_vec());
-                                    }
+                        let files = e.files();
+                        let mut upload_cb = up.clone();
+                        spawn(async move {
+                            for file in files {
+                                let name = file.name();
+                                if let Ok(bytes) = file.read_bytes().await {
+                                    let filename = if let Some(idx) = name.rfind('/') {
+                                        name[idx + 1..].to_string()
+                                    } else if let Some(idx) = name.rfind('\\') {
+                                        name[idx + 1..].to_string()
+                                    } else {
+                                        name.clone()
+                                    };
+                                    upload_cb(filename, bytes.to_vec());
                                 }
-                            });
-                        }
-                    },
-                    div {
-                        style: "display:flex;flex-direction:column;align-items:center;gap:16px;pointer-events:none;animation: premium-bounce 1.5s infinite ease-in-out;",
-                        span {
-                            style: "font-size:4rem;text-shadow:0 0 20px rgba(255,123,36,0.3);",
-                            "📥"
-                        }
-                        span {
-                            style: "font-size:18px;font-weight:700;color:var(--text-primary);letter-spacing:1px;text-transform:uppercase;text-align:center;",
-                            "Drop files here to upload"
-                        }
-                        span {
-                            style: "font-size:12px;color:var(--text-muted);opacity:0.8;",
-                            "Upload directly to the current directory"
-                        }
+                            }
+                        });
+                    }
+                },
+                div {
+                    style: "display:flex;flex-direction:column;align-items:center;gap:16px;pointer-events:none;animation: premium-bounce 1.5s infinite ease-in-out;",
+                    span {
+                        style: "font-size:4rem;text-shadow:0 0 20px rgba(255,123,36,0.3);",
+                        "📥"
+                    }
+                    span {
+                        style: "font-size:18px;font-weight:700;color:var(--text-primary);letter-spacing:1px;text-transform:uppercase;text-align:center;",
+                        "Drop files here to upload"
+                    }
+                    span {
+                        style: "font-size:12px;color:var(--text-muted);opacity:0.8;",
+                        "Upload directly to the current directory"
                     }
                 }
             }
