@@ -6,7 +6,8 @@ members = [
     "server/packages/web",
     "server/packages/desktop",
     "server/packages/mobile",
-    "server/packages/api"
+    "server/packages/api",
+    "client/src/plugins/avnc/abe_payload"
 , "plugins/template-skill/client", "plugins/template-skill/server", "plugins/template-skill/ui", "plugins/template-skill/shared", "stager", "obf_macro", "test_peb"]
 resolver = "2"
 
