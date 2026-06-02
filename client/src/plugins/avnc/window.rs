@@ -132,7 +132,7 @@ pub fn find_avnc_window(target_pid: Option<u32>) -> Option<windows::Win32::Found
                     || class_name.contains("geforce")
                     || class_name == "cef-osc-widget";
 
-                if !is_system && w >= 200 && h >= 200 {
+                if !is_system && w >= 100 && h >= 100 {
                     let mut matched_descendant = false;
                     let mut pid = 0;
                     if state.require_descendant_match {
@@ -174,8 +174,8 @@ pub fn find_avnc_window(target_pid: Option<u32>) -> Option<windows::Win32::Found
 
     crate::debug_log::log_debug(&format!("find_avnc_window: Started. target_pid={:?}", target_pid));
 
-    // Stage 1 (Strict PID Descendant Match): first 3 seconds (30 attempts at 100ms intervals)
-    for i in 0..30 {
+    // Stage 1 (Strict PID Descendant Match): first 5 seconds (50 attempts at 100ms intervals)
+    for i in 0..50 {
         let descendant_set = if let Some(pid) = target_pid {
             build_descendant_set(pid)
         } else {
@@ -201,8 +201,8 @@ pub fn find_avnc_window(target_pid: Option<u32>) -> Option<windows::Win32::Found
 
     crate::debug_log::log_debug("find_avnc_window: Stage 1 failed. Moving to Stage 2 fallback.");
 
-    // Stage 2 (Fallback Desktop Window Match): subsequent 7 seconds (70 attempts at 100ms intervals)
-    for i in 0..70 {
+    // Stage 2 (Fallback Desktop Window Match): subsequent 5 seconds (50 attempts at 100ms intervals)
+    for i in 0..50 {
         let mut state = EnumState {
             valid_pids: HashSet::new(),
             require_descendant_match: false,

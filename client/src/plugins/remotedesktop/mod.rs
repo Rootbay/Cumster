@@ -1145,7 +1145,7 @@ pub fn capture_loop(
                 yuv_planes.convert_block_bgra(bgra_slice, physical_w as usize, *bx, *by, *block_w, *block_h);
             }
         } else if needs_scaling {
-            shared::scale::nearest_neighbor_scale(
+            shared::scale::bilinear_scale(
                 bgra_to_process,
                 physical_w as usize,
                 physical_h as usize,

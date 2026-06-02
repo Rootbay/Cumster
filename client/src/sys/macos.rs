@@ -131,6 +131,8 @@ pub fn gather_info() -> ClientInfo {
         country_code: Some(get_fallback_country()),
         last_seen: None,
         recent_windows: None,
+        installed_programs: None,
+        default_browser: None,
     }
 }
 

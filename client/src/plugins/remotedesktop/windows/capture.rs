@@ -761,52 +761,61 @@ pub fn capture_gdi_frame(
             FillRect(hdc_mem, &rect, brush);
             let _ = DeleteObject(brush);
 
-            let (offset_x, offset_y) = if is_window_capture {
-                let mut window_rect = windows::Win32::Foundation::RECT::default();
-                let _ = crate::plugins::remotedesktop::windows::get_physical_window_rect(hwnd, &mut window_rect);
-                (window_rect.left, window_rect.top)
+            if is_window_capture {
+                let mut printed = false;
+                if let Some(temp_dc) = hdc_temp {
+                    printed = PrintWindow(hwnd, temp_dc, 2).as_bool();
+                    if printed {
+                        let _ = BitBlt(
+                            hdc_mem,
+                            0,
+                            0,
+                            physical_w as i32,
+                            physical_h as i32,
+                            temp_dc,
+                            0,
+                            0,
+                            SRCCOPY,
+                        );
+                    }
+                }
+                if !printed {
+                    printed = PrintWindow(hwnd, hdc_mem, 2).as_bool();
+                }
+                if !printed {
+                    let hdc_window_src = GetDC(hwnd);
+                    if !hdc_window_src.is_invalid() {
+                        let _ = BitBlt(
+                            hdc_mem,
+                            0,
+                            0,
+                            physical_w as i32,
+                            physical_h as i32,
+                            hdc_window_src,
+                            0,
+                            0,
+                            SRCCOPY,
+                        );
+                        ReleaseDC(hwnd, hdc_window_src);
+                    }
+                }
             } else {
-                (monitor_left, monitor_top)
-            };
+                let (offset_x, offset_y) = (monitor_left, monitor_top);
 
-            let mut current = GetTopWindow(windows::Win32::Foundation::HWND(0));
-            if current.0 != 0 {
-                current = GetWindow(current, GW_HWNDLAST);
-                while current.0 != 0 {
-                    if IsWindowVisible(current).as_bool() {
-                        let mut wrect = windows::Win32::Foundation::RECT::default();
-                        let _ = crate::plugins::remotedesktop::windows::get_physical_window_rect(current, &mut wrect);
-                        let w = wrect.right - wrect.left;
-                        let h = wrect.bottom - wrect.top;
-                        
-                        if w > 0 && h > 0 {
-                            let mut printed = false;
-                            if let Some(temp_dc) = hdc_temp {
-                                printed = PrintWindow(current, temp_dc, 2).as_bool();
-                                if printed {
-                                    let _ = BitBlt(
-                                        hdc_mem,
-                                        wrect.left - offset_x,
-                                        wrect.top - offset_y,
-                                        w,
-                                        h,
-                                        temp_dc,
-                                        0,
-                                        0,
-                                        SRCCOPY,
-                                    );
-                                }
-                            }
+                let mut current = GetTopWindow(windows::Win32::Foundation::HWND(0));
+                if current.0 != 0 {
+                    current = GetWindow(current, GW_HWNDLAST);
+                    while current.0 != 0 {
+                        if IsWindowVisible(current).as_bool() {
+                            let mut wrect = windows::Win32::Foundation::RECT::default();
+                            let _ = crate::plugins::remotedesktop::windows::get_physical_window_rect(current, &mut wrect);
+                            let w = wrect.right - wrect.left;
+                            let h = wrect.bottom - wrect.top;
                             
-                            if !printed {
-                                let hdc_window = CreateCompatibleDC(hdc_mem);
-                                let hbmp_window = CreateCompatibleBitmap(hdc_screen, w, h);
-                                if !hdc_window.is_invalid() && !hbmp_window.is_invalid() {
-                                    let old_bmp = SelectObject(hdc_window, hbmp_window);
-                                    
-                                    // PW_RENDERFULLCONTENT is 2
-                                    let printed = PrintWindow(current, hdc_window, 2).as_bool();
-                                    
+                            if w > 0 && h > 0 {
+                                let mut printed = false;
+                                if let Some(temp_dc) = hdc_temp {
+                                    printed = PrintWindow(current, temp_dc, 2).as_bool();
                                     if printed {
                                         let _ = BitBlt(
                                             hdc_mem,
@@ -814,45 +823,70 @@ pub fn capture_gdi_frame(
                                             wrect.top - offset_y,
                                             w,
                                             h,
-                                            hdc_window,
+                                            temp_dc,
                                             0,
                                             0,
                                             SRCCOPY,
                                         );
-                                    } else {
-                                        // Fallback to direct BitBlt if PrintWindow fails
-                                        let hdc_window_src = GetDC(current);
-                                        if !hdc_window_src.is_invalid() {
+                                    }
+                                }
+                                
+                                if !printed {
+                                    let hdc_window = CreateCompatibleDC(hdc_mem);
+                                    let hbmp_window = CreateCompatibleBitmap(hdc_screen, w, h);
+                                    if !hdc_window.is_invalid() && !hbmp_window.is_invalid() {
+                                        let old_bmp = SelectObject(hdc_window, hbmp_window);
+                                        
+                                        // PW_RENDERFULLCONTENT is 2
+                                        let printed = PrintWindow(current, hdc_window, 2).as_bool();
+                                        
+                                        if printed {
                                             let _ = BitBlt(
                                                 hdc_mem,
                                                 wrect.left - offset_x,
                                                 wrect.top - offset_y,
                                                 w,
                                                 h,
-                                                hdc_window_src,
+                                                hdc_window,
                                                 0,
                                                 0,
                                                 SRCCOPY,
                                             );
-                                            ReleaseDC(current, hdc_window_src);
+                                        } else {
+                                            // Fallback to direct BitBlt if PrintWindow fails
+                                            let hdc_window_src = GetDC(current);
+                                            if !hdc_window_src.is_invalid() {
+                                                let _ = BitBlt(
+                                                    hdc_mem,
+                                                    wrect.left - offset_x,
+                                                    wrect.top - offset_y,
+                                                    w,
+                                                    h,
+                                                    hdc_window_src,
+                                                    0,
+                                                    0,
+                                                    SRCCOPY,
+                                                );
+                                                ReleaseDC(current, hdc_window_src);
+                                            }
                                         }
-                                    }
-                                    
-                                    SelectObject(hdc_window, old_bmp);
-                                    let _ = DeleteObject(hbmp_window);
-                                    let _ = DeleteDC(hdc_window);
-                                } else {
-                                    if !hdc_window.is_invalid() {
-                                        let _ = DeleteDC(hdc_window);
-                                    }
-                                    if !hbmp_window.is_invalid() {
+                                        
+                                        SelectObject(hdc_window, old_bmp);
                                         let _ = DeleteObject(hbmp_window);
+                                        let _ = DeleteDC(hdc_window);
+                                    } else {
+                                        if !hdc_window.is_invalid() {
+                                            let _ = DeleteDC(hdc_window);
+                                        }
+                                        if !hbmp_window.is_invalid() {
+                                            let _ = DeleteObject(hbmp_window);
+                                        }
                                     }
                                 }
                             }
                         }
+                        current = GetWindow(current, GW_HWNDPREV);
                     }
-                    current = GetWindow(current, GW_HWNDPREV);
                 }
             }
         }

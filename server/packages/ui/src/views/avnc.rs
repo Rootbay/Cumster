@@ -3,10 +3,36 @@ use crate::tab_state::TabState;
 use crate::components::{VideoCanvas, Dropdown, DropdownOption};
 use dioxus::prelude::*;
 use shared::models::remotedesktop::*;
+use shared::models::client::ClientInfo;
 use lucide_dioxus::{
     Activity, Play, Square, RefreshCcw, Terminal, Keyboard, MousePointer2,
-    AppWindow, MessageSquare, Monitor, Zap, ChevronDown, Globe, Shield, FileText, Calculator
+    AppWindow, MessageSquare, Monitor, Zap, ChevronDown, Globe, Shield, FileText,
+    Flame, Gamepad2
 };
+
+fn get_preset_path(preset: &str) -> &'static str {
+    match preset {
+        "chrome" => "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "edge" => "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "brave" => "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+        "firefox" => "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+        "discord" => "%LOCALAPPDATA%\\Discord\\Update.exe --processStart Discord.exe",
+        "steam" => "C:\\Program Files (x86)\\Steam\\steam.exe",
+        "notepad" => "C:\\Windows\\System32\\notepad.exe",
+        "cmd" => "C:\\Windows\\System32\\cmd.exe",
+        "powershell" => "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        _ => "",
+    }
+}
+
+fn is_program_installed(client_info: Option<&ClientInfo>, program_id: &str) -> bool {
+    if let Some(info) = client_info {
+        if let Some(ref installed) = info.installed_programs {
+            return installed.contains(&program_id.to_string());
+        }
+    }
+    true // Fallback to true if client_info or installed_programs is None (e.g. older client, macOS, or not loaded yet)
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Preset {
@@ -34,9 +60,10 @@ pub fn Avnc(hwid: String) -> Element {
     let mut canvas_initialized = use_signal(|| false);
     let mut is_loading = use_signal(|| false);
     let mut error_msg = use_signal(|| None::<String>);
+    let mut client_info = use_signal(|| None::<ClientInfo>);
 
     // Configuration states
-    let mut app_path = use_signal(|| "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe".to_string());
+    let mut app_path = use_signal(|| "".to_string());
     let mut selected_res = use_signal(|| "1280x720".to_string());
     let quality = use_signal(|| 23u8);
     let target_fps = use_signal(|| 30u8);
@@ -73,8 +100,52 @@ pub fn Avnc(hwid: String) -> Element {
                 selected_res.set(saved_res.clone());
             }
 
+            // Fetch the client default browser first
+            let api_url = AuthState::api_url();
+            let mut matched_client: Option<ClientInfo> = None;
+            if let Some(client) = auth.api_client() {
+                if let Ok(resp) = client.get(format!("{}/api/clients", api_url)).send().await {
+                    if let Ok(list) = resp.json::<Vec<ClientInfo>>().await {
+                        if let Some(c) = list.into_iter().find(|c| c.hwid == hwid) {
+                            matched_client = Some(c.clone());
+                            client_info.set(Some(c));
+                        }
+                    }
+                }
+            }
+
             if !saved_app.trim().is_empty() {
                 app_path.set(saved_app.clone());
+            } else {
+                // If there's no saved app, use the default browser of the client!
+                let mut default_path = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe".to_string(); // fallback
+                if let Some(ref c) = matched_client {
+                    if let Some(ref db) = c.default_browser {
+                        let path = get_preset_path(db);
+                        if !path.is_empty() {
+                            default_path = path.to_string();
+                        } else {
+                            if let Some(ref inst) = c.installed_programs {
+                                for &p in &["chrome", "edge", "brave", "firefox"] {
+                                    if inst.contains(&p.to_string()) {
+                                        default_path = get_preset_path(p).to_string();
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if let Some(ref inst) = c.installed_programs {
+                            for &p in &["chrome", "edge", "brave", "firefox"] {
+                                if inst.contains(&p.to_string()) {
+                                    default_path = get_preset_path(p).to_string();
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                app_path.set(default_path);
             }
         });
     });
@@ -395,32 +466,9 @@ pub fn Avnc(hwid: String) -> Element {
 
     // Preset application matching the premium grid cards
     let mut apply_preset = move |preset: &str| {
-        match preset {
-            "chrome" => {
-                app_path.set("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe".to_string());
-            }
-            "edge" => {
-                app_path.set("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe".to_string());
-            }
-            "brave" => {
-                app_path.set("C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe".to_string());
-            }
-            "discord" => {
-                app_path.set("%LOCALAPPDATA%\\Discord\\Update.exe --processStart Discord.exe".to_string());
-            }
-            "notepad" => {
-                app_path.set("C:\\Windows\\System32\\notepad.exe".to_string());
-            }
-            "cmd" => {
-                app_path.set("C:\\Windows\\System32\\cmd.exe".to_string());
-            }
-            "powershell" => {
-                app_path.set("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe".to_string());
-            }
-            "calc" => {
-                app_path.set("C:\\Windows\\System32\\calc.exe".to_string());
-            }
-            _ => {}
+        let path = get_preset_path(preset);
+        if !path.is_empty() {
+            app_path.set(path.to_string());
         }
     };
 
@@ -594,40 +642,68 @@ pub fn Avnc(hwid: String) -> Element {
                                 class: "grid grid-cols-2 gap-2",
                                 
                                 // Chrome Preset Card
-                                button {
-                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" { "active" } else { "" }),
-                                    onclick: move |_| apply_preset("chrome"),
-                                    Globe { size: 13, class: "opacity-80" }
-                                    span { "Google Chrome" }
+                                if is_program_installed(client_info.read().as_ref(), "chrome") {
+                                    button {
+                                        class: format!("preset-sleek-btn {}", if app_path() == get_preset_path("chrome") { "active" } else { "" }),
+                                        onclick: move |_| apply_preset("chrome"),
+                                        Globe { size: 13, class: "opacity-80" }
+                                        span { "Google Chrome" }
+                                    }
                                 }
                                 
                                 // Edge Preset Card
-                                button {
-                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" { "active" } else { "" }),
-                                    onclick: move |_| apply_preset("edge"),
-                                    AppWindow { size: 13, class: "opacity-80" }
-                                    span { "Microsoft Edge" }
+                                if is_program_installed(client_info.read().as_ref(), "edge") {
+                                    button {
+                                        class: format!("preset-sleek-btn {}", if app_path() == get_preset_path("edge") { "active" } else { "" }),
+                                        onclick: move |_| apply_preset("edge"),
+                                        AppWindow { size: 13, class: "opacity-80" }
+                                        span { "Microsoft Edge" }
+                                    }
                                 }
                                 
                                 // Brave Preset Card
-                                button {
-                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe" { "active" } else { "" }),
-                                    onclick: move |_| apply_preset("brave"),
-                                    Shield { size: 13, class: "opacity-80" }
-                                    span { "Brave Browser" }
+                                if is_program_installed(client_info.read().as_ref(), "brave") {
+                                    button {
+                                        class: format!("preset-sleek-btn {}", if app_path() == get_preset_path("brave") { "active" } else { "" }),
+                                        onclick: move |_| apply_preset("brave"),
+                                        Shield { size: 13, class: "opacity-80" }
+                                        span { "Brave Browser" }
+                                    }
+                                }
+
+                                // Firefox Preset Card
+                                if is_program_installed(client_info.read().as_ref(), "firefox") {
+                                    button {
+                                        class: format!("preset-sleek-btn {}", if app_path() == get_preset_path("firefox") { "active" } else { "" }),
+                                        onclick: move |_| apply_preset("firefox"),
+                                        Flame { size: 13, class: "opacity-80" }
+                                        span { "Mozilla Firefox" }
+                                    }
                                 }
                                 
                                 // Discord Preset Card
-                                button {
-                                    class: format!("preset-sleek-btn {}", if app_path() == "%LOCALAPPDATA%\\Discord\\Update.exe --processStart Discord.exe" { "active" } else { "" }),
-                                    onclick: move |_| apply_preset("discord"),
-                                    MessageSquare { size: 13, class: "opacity-80" }
-                                    span { "Discord" }
+                                if is_program_installed(client_info.read().as_ref(), "discord") {
+                                    button {
+                                        class: format!("preset-sleek-btn {}", if app_path() == get_preset_path("discord") { "active" } else { "" }),
+                                        onclick: move |_| apply_preset("discord"),
+                                        MessageSquare { size: 13, class: "opacity-80" }
+                                        span { "Discord" }
+                                    }
+                                }
+
+                                // Steam Preset Card
+                                if is_program_installed(client_info.read().as_ref(), "steam") {
+                                    button {
+                                        class: format!("preset-sleek-btn {}", if app_path() == get_preset_path("steam") { "active" } else { "" }),
+                                        onclick: move |_| apply_preset("steam"),
+                                        Gamepad2 { size: 13, class: "opacity-80" }
+                                        span { "Steam" }
+                                    }
                                 }
 
                                 // Notepad Preset Card
                                 button {
-                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Windows\\System32\\notepad.exe" { "active" } else { "" }),
+                                    class: format!("preset-sleek-btn {}", if app_path() == get_preset_path("notepad") { "active" } else { "" }),
                                     onclick: move |_| apply_preset("notepad"),
                                     FileText { size: 13, class: "opacity-80" }
                                     span { "Notepad" }
@@ -635,7 +711,7 @@ pub fn Avnc(hwid: String) -> Element {
 
                                 // CMD Preset Card
                                 button {
-                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Windows\\System32\\cmd.exe" { "active" } else { "" }),
+                                    class: format!("preset-sleek-btn {}", if app_path() == get_preset_path("cmd") { "active" } else { "" }),
                                     onclick: move |_| apply_preset("cmd"),
                                     Terminal { size: 13, class: "opacity-80" }
                                     span { "Command Prompt" }
@@ -643,18 +719,10 @@ pub fn Avnc(hwid: String) -> Element {
 
                                 // PowerShell Preset Card
                                 button {
-                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" { "active" } else { "" }),
+                                    class: format!("preset-sleek-btn {}", if app_path() == get_preset_path("powershell") { "active" } else { "" }),
                                     onclick: move |_| apply_preset("powershell"),
                                     Terminal { size: 13, class: "opacity-80" }
                                     span { "Windows PowerShell" }
-                                }
-
-                                // Calculator Preset Card
-                                button {
-                                    class: format!("preset-sleek-btn {}", if app_path() == "C:\\Windows\\System32\\calc.exe" { "active" } else { "" }),
-                                    onclick: move |_| apply_preset("calc"),
-                                    Calculator { size: 13, class: "opacity-80" }
-                                    span { "Calculator" }
                                 }
                             }
                         }

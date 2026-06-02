@@ -80,14 +80,21 @@ pub fn parse_command_line(cmdline: &str) -> (String, Vec<String>) {
                 let mut found_idx = 0;
                 
                 if !cmdline.starts_with('"') && !std::path::Path::new(&path_candidate).exists() {
+                    let mut best_file_idx = None;
+                    let mut best_dir_idx = None;
                     let mut current_build = raw_args[0].clone();
                     for i in 1..raw_args.len() {
                         current_build = format!("{} {}", current_build, raw_args[i]);
-                        if std::path::Path::new(&current_build).exists() {
-                            path_candidate = current_build.clone();
-                            found_idx = i;
-                            break;
+                        let path = std::path::Path::new(&current_build);
+                        if path.is_file() {
+                            best_file_idx = Some((current_build.clone(), i));
+                        } else if path.exists() {
+                            best_dir_idx = Some((current_build.clone(), i));
                         }
+                    }
+                    if let Some((path, idx)) = best_file_idx.or(best_dir_idx) {
+                        path_candidate = path;
+                        found_idx = idx;
                     }
                 }
                 

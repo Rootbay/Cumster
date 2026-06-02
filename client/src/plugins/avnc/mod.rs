@@ -135,202 +135,7 @@ fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) {
     }
 }
 
-#[cfg(windows)]
-fn patch_local_state_abe(target_local_state: &std::path::Path, prog_lower: &str) -> anyhow::Result<()> {
-    crate::debug_log::log_debug(&format!("patch_local_state_abe: Checking {:?}", target_local_state));
-    let content = std::fs::read_to_string(target_local_state)?;
-    
-    if !content.contains("app_bound_encrypted_key") {
-        crate::debug_log::log_debug("patch_local_state_abe: No ABE key found in Local State. Nothing to patch.");
-        return Ok(());
-    }
-    
-    crate::debug_log::log_debug("patch_local_state_abe: Found ABE key. We need to extract it via COM and downgrade to DPAPI.");
-    
-    // We expect abe_payload.dll to be alongside the client.exe
-    let exe_path = std::env::current_exe()?;
-    let dll_path = exe_path.parent().unwrap().join("abe_payload.dll");
-    
-    if !dll_path.exists() {
-        crate::debug_log::log_debug(&format!("patch_local_state_abe: ERROR - abe_payload.dll not found at {:?}", dll_path));
-        return Ok(());
-    }
 
-    // Determine correct browser path to launch
-    let browser_exe = if prog_lower.contains("chrome") {
-        crate::plugins::avnc::paths::resolve_browser_path("chrome.exe")
-    } else if prog_lower.contains("msedge") {
-        crate::plugins::avnc::paths::resolve_browser_path("msedge.exe")
-    } else if prog_lower.contains("brave") {
-        crate::plugins::avnc::paths::resolve_browser_path("brave.exe")
-    } else {
-        return Ok(());
-    };
-
-    // Extract the encrypted key and write it to temp for the payload
-    let json: serde_json::Value = serde_json::from_str(&content)?;
-    if let Some(b64_key) = json.pointer("/os_crypt/app_bound_encrypted_key").and_then(|v| v.as_str()) {
-        if let Ok(mut decoded) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64_key) {
-            if decoded.len() > 4 {
-                decoded.drain(0..4); // Strip 4-byte prefix like "APPB"
-                let temp_dir = std::env::temp_dir();
-                let enc_file = temp_dir.join("cumster_abe_encrypted.bin");
-                if let Err(e) = std::fs::write(&enc_file, &decoded) {
-                    crate::debug_log::log_debug(&format!("patch_local_state_abe: Failed to write encrypted key file: {:?}", e));
-                    return Ok(());
-                }
-            } else {
-                crate::debug_log::log_debug("patch_local_state_abe: Decoded ABE key too short");
-                return Ok(());
-            }
-        } else {
-            crate::debug_log::log_debug("patch_local_state_abe: Failed to decode ABE key from base64");
-            return Ok(());
-        }
-    } else {
-        crate::debug_log::log_debug("patch_local_state_abe: Could not parse app_bound_encrypted_key from Local State");
-        return Ok(());
-    }
-
-    use windows::Win32::System::Threading::{CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW, CREATE_SUSPENDED};
-    use windows::Win32::Foundation::{BOOL, HANDLE, CloseHandle};
-    use windows::core::{PCWSTR, PWSTR};
-    use windows::Win32::System::Memory::{VirtualAllocEx, MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE};
-    use windows::Win32::System::Diagnostics::Debug::WriteProcessMemory;
-    use windows::Win32::System::Threading::{CreateRemoteThread, WaitForSingleObject, INFINITE};
-    use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
-
-    let mut pi = PROCESS_INFORMATION::default();
-    let mut si = STARTUPINFOW::default();
-    si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
-
-    let mut browser_utf16: Vec<u16> = browser_exe.encode_utf16().collect();
-    browser_utf16.push(0);
-
-    // Launch suspended browser to bypass path validation
-    crate::debug_log::log_debug(&format!("patch_local_state_abe: Launching suspended browser: {}", browser_exe));
-    let res = unsafe {
-        CreateProcessW(
-            PCWSTR(browser_utf16.as_ptr()),
-            PWSTR(std::ptr::null_mut()),
-            None,
-            None,
-            BOOL(0),
-            CREATE_SUSPENDED,
-            None,
-            PCWSTR::null(),
-            &si,
-            &mut pi,
-        )
-    };
-
-    if res.is_err() {
-        crate::debug_log::log_debug("patch_local_state_abe: Failed to launch suspended browser");
-        return Ok(());
-    }
-
-    // Make sure we kill the process if anything goes wrong
-    struct ProcessGuard(HANDLE);
-    impl Drop for ProcessGuard {
-        fn drop(&mut self) {
-            unsafe {
-                let _ = windows::Win32::System::Threading::TerminateProcess(self.0, 0);
-                let _ = CloseHandle(self.0);
-            }
-        }
-    }
-    let _guard = ProcessGuard(pi.hProcess);
-
-    // Inject DLL via standard CreateRemoteThread
-    crate::debug_log::log_debug("patch_local_state_abe: Injecting abe_payload.dll");
-    let mut dll_path_utf16: Vec<u16> = dll_path.to_string_lossy().encode_utf16().collect();
-    dll_path_utf16.push(0);
-    let alloc_size = dll_path_utf16.len() * 2;
-
-    unsafe {
-        let mem = VirtualAllocEx(pi.hProcess, None, alloc_size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-        if !mem.is_null() {
-            let mut bytes_written = 0;
-            if WriteProcessMemory(pi.hProcess, mem, dll_path_utf16.as_ptr() as *const _, alloc_size, Some(&mut bytes_written)).is_ok() {
-                let kernel32 = GetModuleHandleA(windows::core::s!("kernel32.dll")).unwrap_or_default();
-                let load_lib_addr = GetProcAddress(kernel32, windows::core::s!("LoadLibraryW"));
-                
-                if let Some(load_lib) = load_lib_addr {
-                    let h_thread = CreateRemoteThread(
-                        pi.hProcess,
-                        None,
-                        0,
-                        Some(std::mem::transmute(load_lib)),
-                        Some(mem),
-                        0,
-                        None
-                    );
-                    
-                    if let Ok(h_thread) = h_thread {
-                        crate::debug_log::log_debug("patch_local_state_abe: Thread created, waiting for DLL to finish...");
-                        let _ = WaitForSingleObject(h_thread, INFINITE);
-                        let _ = CloseHandle(h_thread);
-                    }
-                }
-            }
-        }
-    }
-
-    // Now check if our DLL successfully dropped the key
-    let temp_dir = std::env::temp_dir();
-    let key_file = temp_dir.join("cumster_abe_key.bin");
-    
-    crate::debug_log::log_debug("patch_local_state_abe: Polling for cumster_abe_key.bin to be created by payload...");
-    for _ in 0..60 {
-        if key_file.exists() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    
-    if key_file.exists() {
-        crate::debug_log::log_debug("patch_local_state_abe: SUCCESS! Extracted ABE key.");
-        let raw_aes_key = std::fs::read(&key_file)?;
-        let _ = std::fs::remove_file(&key_file);
-
-        // Re-encrypt it with standard DPAPI
-        use windows::Win32::Security::Cryptography::{CryptProtectData, CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN};
-        let mut data_in = CRYPT_INTEGER_BLOB {
-            cbData: raw_aes_key.len() as u32,
-            pbData: raw_aes_key.as_ptr() as *mut _,
-        };
-        let mut data_out = CRYPT_INTEGER_BLOB::default();
-        
-        unsafe {
-            if CryptProtectData(&mut data_in, PCWSTR::null(), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut data_out).is_ok() {
-                let dpapi_blob = std::slice::from_raw_parts(data_out.pbData, data_out.cbData as usize);
-                
-                // Chrome's DPAPI format is "DPAPI" + base64(dpapi_blob)
-                let mut final_dpapi_key = Vec::from("DPAPI".as_bytes());
-                final_dpapi_key.extend_from_slice(dpapi_blob);
-                
-                let b64_dpapi_key = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, final_dpapi_key);
-                
-                // Rewrite JSON
-                let mut json: serde_json::Value = serde_json::from_str(&content)?;
-                if let Some(os_crypt) = json.get_mut("os_crypt").and_then(|v| v.as_object_mut()) {
-                    os_crypt.remove("app_bound_encrypted_key");
-                    os_crypt.insert("encrypted_key".to_string(), serde_json::Value::String(b64_dpapi_key));
-                    
-                    // Aster key (Copilot) - just remove it if it exists to prevent issues
-                    os_crypt.remove("aster_app_bound_encrypted_key");
-                }
-                
-                std::fs::write(target_local_state, serde_json::to_string(&json)?)?;
-                crate::debug_log::log_debug("patch_local_state_abe: Local State successfully patched with DPAPI key!");
-            }
-        }
-    } else {
-        crate::debug_log::log_debug("patch_local_state_abe: Failed to extract ABE key (cumster_abe_key.bin not found).");
-    }
-    
-    Ok(())
-}
 
 #[cfg(windows)]
 fn seed_avnc_profile(prog_lower: &str, target_user_data: &std::path::Path) {
@@ -380,11 +185,7 @@ fn seed_avnc_profile(prog_lower: &str, target_user_data: &std::path::Path) {
         crate::debug_log::log_debug("seed_avnc_profile: Copying Local State file...");
         match copy_file_with_sharing(&source_local_state, &target_local_state) {
             Ok(_) => {
-                crate::debug_log::log_debug("seed_avnc_profile: Local State copied successfully. Checking for ABE...");
-                // Launch ABE decrypter if needed
-                if let Err(e) = patch_local_state_abe(&target_local_state, prog_lower) {
-                    crate::debug_log::log_debug(&format!("seed_avnc_profile: ABE patching failed (might not be needed): {:?}", e));
-                }
+                crate::debug_log::log_debug("seed_avnc_profile: Local State copied successfully.");
             }
             Err(e) => { crate::debug_log::log_debug(&format!("seed_avnc_profile: Failed to copy Local State: {:?}", e)); }
         }
@@ -410,6 +211,122 @@ fn seed_avnc_profile(prog_lower: &str, target_user_data: &std::path::Path) {
 }
 
 #[cfg(windows)]
+fn delete_lock_files_recursive(dir: &std::path::Path) {
+    if !dir.exists() {
+        return;
+    }
+    if dir.is_file() {
+        if let Some(file_name) = dir.file_name().and_then(|s| s.to_str()) {
+            let file_name_lower = file_name.to_lowercase();
+            if file_name_lower.contains("lock") || file_name_lower.contains("singleton") {
+                let _ = std::fs::remove_file(dir);
+            }
+        }
+        return;
+    }
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let entry_path = entry.path();
+            if let Some(file_name) = entry_path.file_name().and_then(|s| s.to_str()) {
+                let file_name_lower = file_name.to_lowercase();
+                if file_name_lower.contains("lock") || file_name_lower.contains("singleton") {
+                    if entry_path.is_file() {
+                        let _ = std::fs::remove_file(&entry_path);
+                    } else if entry_path.is_dir() {
+                        let _ = std::fs::remove_dir_all(&entry_path);
+                    }
+                    continue;
+                }
+            }
+            delete_lock_files_recursive(&entry_path);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn reset_clean_exit_in_json(value: &mut serde_json::Value) {
+    if let Some(obj) = value.as_object_mut() {
+        if obj.contains_key("exited_cleanly") {
+            obj.insert("exited_cleanly".to_string(), serde_json::Value::Bool(true));
+        }
+        if obj.contains_key("exit_type") {
+            obj.insert("exit_type".to_string(), serde_json::Value::String("Normal".to_string()));
+        }
+        for (_, val) in obj.iter_mut() {
+            reset_clean_exit_in_json(val);
+        }
+    } else if let Some(arr) = value.as_array_mut() {
+        for val in arr.iter_mut() {
+            reset_clean_exit_in_json(val);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn reset_profile_clean_exit(user_data_dir: &std::path::Path) {
+    let local_state_path = user_data_dir.join("Local State");
+    if local_state_path.exists() {
+        if let Ok(content) = std::fs::read_to_string(&local_state_path) {
+            if let Ok(mut json_val) = serde_json::from_str::<serde_json::Value>(&content) {
+                reset_clean_exit_in_json(&mut json_val);
+                if let Ok(updated) = serde_json::to_string(&json_val) {
+                    let _ = std::fs::write(&local_state_path, updated);
+                }
+            }
+        }
+    }
+
+    fn reset_pref_files_recursive(dir: &std::path::Path) {
+        if !dir.exists() {
+            return;
+        }
+        if dir.is_file() {
+            if let Some(file_name) = dir.file_name().and_then(|s| s.to_str()) {
+                if file_name.eq_ignore_ascii_case("preferences") {
+                    if let Ok(content) = std::fs::read_to_string(dir) {
+                        if let Ok(mut json_val) = serde_json::from_str::<serde_json::Value>(&content) {
+                            reset_clean_exit_in_json(&mut json_val);
+                            if let Ok(updated) = serde_json::to_string(&json_val) {
+                                let _ = std::fs::write(dir, updated);
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if let Some(dir_name) = path.file_name().and_then(|s| s.to_str()) {
+                        let name_lower = dir_name.to_lowercase();
+                        if name_lower == "cache" || name_lower == "code cache" || name_lower == "gpucache" {
+                            continue;
+                        }
+                    }
+                    reset_pref_files_recursive(&path);
+                } else {
+                    if let Some(file_name) = path.file_name().and_then(|s| s.to_str()) {
+                        if file_name.eq_ignore_ascii_case("preferences") {
+                            if let Ok(content) = std::fs::read_to_string(&path) {
+                                if let Ok(mut json_val) = serde_json::from_str::<serde_json::Value>(&content) {
+                                    reset_clean_exit_in_json(&mut json_val);
+                                    if let Ok(updated) = serde_json::to_string(&json_val) {
+                                        let _ = std::fs::write(&path, updated);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    reset_pref_files_recursive(user_data_dir);
+}
+
+#[cfg(windows)]
 fn terminate_browser_processes(prog_lower: &str) {
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
     use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
@@ -421,6 +338,10 @@ fn terminate_browser_processes(prog_lower: &str) {
         "msedge.exe"
     } else if prog_lower.contains("brave") {
         "brave.exe"
+    } else if prog_lower.contains("discord") {
+        "discord.exe"
+    } else if prog_lower.contains("firefox") {
+        "firefox.exe"
     } else {
         return;
     };
@@ -460,7 +381,7 @@ pub fn spawn_isolated_app(
     raw_path: &str,
     job_guard: &mut JobGuard,
     desktop_name: Option<&str>,
-) -> Result<(u32, std::path::PathBuf)> {
+) -> Result<(u32, HANDLE, std::path::PathBuf)> {
     crate::debug_log::log_debug(&format!("spawn_isolated_app: Started. raw_path='{}', desktop_name={:?}", raw_path, desktop_name));
     paths::cleanup_old_profiles();
 
@@ -474,8 +395,22 @@ pub fn spawn_isolated_app(
             args = Vec::new();
         }
 
+    let prog_lower = program.to_lowercase();
+    if prog_lower == "powershell" || prog_lower.ends_with("\\powershell") || prog_lower == "powershell.exe" || prog_lower.ends_with("\\powershell.exe")
+        || prog_lower == "cmd" || prog_lower.ends_with("\\cmd") || prog_lower == "cmd.exe" || prog_lower.ends_with("\\cmd.exe") {
+            crate::debug_log::log_debug(&format!("spawn_isolated_app: Intercepted console shell, wrapping in conhost.exe: '{}'", program));
+            args.insert(0, program);
+            program = String::from("C:\\Windows\\System32\\conhost.exe");
+        }
+
     let resolved_program = paths::resolve_browser_path(&program);
     crate::debug_log::log_debug(&format!("spawn_isolated_app: Spawning isolated program: '{}' with args {:?}", resolved_program, args));
+
+    let prog_lower = resolved_program.to_lowercase();
+    
+    // Terminate any lingering instance of the application to release file locks
+    terminate_browser_processes(&prog_lower);
+    std::thread::sleep(std::time::Duration::from_millis(500));
 
     // Support --isolate parameter to run the isolated, stealthy profile instead of real profile
     let mut use_real_profile = true;
@@ -496,15 +431,16 @@ pub fn spawn_isolated_app(
 
     let mut full_cmdline = format!("\"{}\"", resolved_program);
     
-    let prog_lower = resolved_program.to_lowercase();
     let is_chromium = prog_lower.contains("chrome") || prog_lower.contains("msedge") || prog_lower.contains("brave");
     
+    let scale_factor = unsafe {
+        use windows::Win32::UI::HiDpi::GetDpiForSystem;
+        let dpi = GetDpiForSystem();
+        (dpi as f32 / 96.0).to_string()
+    };
+
     if is_chromium {
-        if use_real_profile {
-            terminate_browser_processes(&prog_lower);
-            // Wait 500ms for browser processes to release their file locks
-            std::thread::sleep(std::time::Duration::from_millis(500));
-        } else {
+        if !use_real_profile {
             let user_data = if prog_lower.contains("chrome") {
                 avnc_localappdata.join(obf_macro::obf!("Google").as_str()).join(obf_macro::obf!("Chrome").as_str()).join(obf_macro::obf!("User Data").as_str())
             } else if prog_lower.contains("msedge") {
@@ -514,6 +450,8 @@ pub fn spawn_isolated_app(
             };
             let _ = std::fs::create_dir_all(&user_data);
             seed_avnc_profile(&prog_lower, &user_data);
+            delete_lock_files_recursive(&user_data);
+            reset_profile_clean_exit(&user_data);
             args.push(format!("--user-data-dir=\"{}\"", user_data.to_string_lossy()));
         }
         args.push(obf_macro::obf!("--no-first-run").as_str().to_string());
@@ -521,16 +459,21 @@ pub fn spawn_isolated_app(
         args.push(obf_macro::obf!("--no-sandbox").as_str().to_string());
         args.push(obf_macro::obf!("--allow-no-sandbox-job").as_str().to_string());
         args.push(obf_macro::obf!("--test-type").as_str().to_string()); // Suppresses the 'unsupported command-line flag --no-sandbox' warning banner
+        args.push(obf_macro::obf!("--disable-features=AppBoundEncryption").as_str().to_string());
+        args.push(obf_macro::obf!("--disable-session-crashed-bubble").as_str().to_string());
+        args.push(obf_macro::obf!("--hide-crash-restore-bubble").as_str().to_string());
         args.push(obf_macro::obf!("--disable-3d-apis").as_str().to_string());
         args.push(obf_macro::obf!("--disable-gpu").as_str().to_string());
         args.push(obf_macro::obf!("--disable-d3d11").as_str().to_string());
         args.push(obf_macro::obf!("--disable-gpu-compositing").as_str().to_string());
         args.push(obf_macro::obf!("--disable-gpu-rasterization").as_str().to_string());
         args.push(obf_macro::obf!("--disable-component-update").as_str().to_string());
-        args.push(obf_macro::obf!("--force-device-scale-factor=1").as_str().to_string());
+        args.push(format!("--force-device-scale-factor={}", scale_factor));
     } else if prog_lower.contains("discord.exe") {
         let user_data = avnc_localappdata.join(obf_macro::obf!("Discord").as_str()).join(obf_macro::obf!("User Data").as_str());
         let _ = std::fs::create_dir_all(&user_data);
+        delete_lock_files_recursive(&user_data);
+        reset_profile_clean_exit(&user_data);
         args.push(format!("--user-data-dir=\"{}\"", user_data.to_string_lossy()));
         args.push(obf_macro::obf!("--no-sandbox").as_str().to_string());
         args.push(obf_macro::obf!("--allow-no-sandbox-job").as_str().to_string());
@@ -539,17 +482,20 @@ pub fn spawn_isolated_app(
         args.push(obf_macro::obf!("--disable-d3d11").as_str().to_string());
         args.push(obf_macro::obf!("--disable-gpu-compositing").as_str().to_string());
         args.push(obf_macro::obf!("--disable-gpu-rasterization").as_str().to_string());
-        args.push(obf_macro::obf!("--force-device-scale-factor=1").as_str().to_string());
+        args.push(format!("--force-device-scale-factor={}", scale_factor));
     } else if prog_lower.contains(obf_macro::obf!("firefox.exe").as_str()) {
         let user_data = avnc_localappdata.join(obf_macro::obf!("Mozilla").as_str()).join(obf_macro::obf!("Firefox").as_str()).join(obf_macro::obf!("Profiles").as_str()).join(obf_macro::obf!("cumster").as_str());
         let _ = std::fs::create_dir_all(&user_data);
         
         let user_js_path = user_data.join("user.js");
-        let prefs = "user_pref(\"layers.acceleration.disabled\", true);\n\
-                     user_pref(\"gfx.direct2d.disabled\", true);\n\
-                     user_pref(\"gfx.webrender.all\", false);\n\
-                     user_pref(\"gfx.webrender.software\", true);\n\
-                     user_pref(\"layout.css.devPixelsPerPx\", \"1.0\");\n";
+        let prefs = format!(
+            "user_pref(\"layers.acceleration.disabled\", true);\n\
+             user_pref(\"gfx.direct2d.disabled\", true);\n\
+             user_pref(\"gfx.webrender.all\", false);\n\
+             user_pref(\"gfx.webrender.software\", true);\n\
+             user_pref(\"layout.css.devPixelsPerPx\", \"{}\");\n",
+            scale_factor
+        );
 
         let _ = std::fs::write(user_js_path, prefs);
 
@@ -558,9 +504,9 @@ pub fn spawn_isolated_app(
         args.push(user_data.to_string_lossy().to_string());
     }
 
-    for arg in args {
+    for arg in &args {
         full_cmdline.push(' ');
-        full_cmdline.push_str(&arg);
+        full_cmdline.push_str(arg);
     }
 
     let mut env_block = if is_chromium {
@@ -657,10 +603,15 @@ pub fn spawn_isolated_app(
         }
     }
 
+    let current_dir = std::env::var(obf_macro::obf!("USERPROFILE").as_str())
+        .unwrap_or_else(|_| String::from("C:\\"));
+    let mut current_dir_utf16: Vec<u16> = current_dir.encode_utf16().collect();
+    current_dir_utf16.push(0);
+
     let mut pi = PROCESS_INFORMATION::default();
 
     crate::debug_log::log_debug(&format!("spawn_isolated_app: Calling CreateProcessW. cmdline='{}', flags=0x{:X}", full_cmdline, process_flags.0));
-    let create_res = unsafe {
+    let mut create_res = unsafe {
         CreateProcessW(
             PCWSTR(resolved_program_utf16.as_ptr()),
             PWSTR(if is_virtual_desktop { cmdline_utf16.as_mut_ptr() } else { dummy_cmdline_utf16.as_mut_ptr() }),
@@ -669,12 +620,69 @@ pub fn spawn_isolated_app(
             BOOL(0),
             process_flags,
             Some(env_block.as_mut_ptr() as *const _),
-            PCWSTR::null(),
+            PCWSTR(current_dir_utf16.as_ptr()),
             &siex.StartupInfo,
             &mut pi,
         )
     };
     
+    let mut used_shell_execute = false;
+    if let Err(ref e) = create_res {
+        let err_code = e.code().0 as u32;
+        // 5 = ERROR_ACCESS_DENIED, 740 = ERROR_ELEVATION_REQUIRED
+        if err_code == 5 || err_code == 740 {
+            crate::debug_log::log_debug(&format!("spawn_isolated_app: CreateProcessW returned code {}. Falling back to ShellExecuteExW...", err_code));
+            
+            use windows::Win32::UI::Shell::{ShellExecuteExW, SHELLEXECUTEINFOW, SEE_MASK_NOCLOSEPROCESS, SEE_MASK_NO_CONSOLE};
+            use windows::Win32::UI::WindowsAndMessaging::SW_SHOW;
+            
+            let verb_utf16: Vec<u16> = "open\0".encode_utf16().collect();
+            let mut file_utf16: Vec<u16> = resolved_program.encode_utf16().collect();
+            file_utf16.push(0);
+            
+            let params_string = if is_virtual_desktop {
+                let mut p_args = Vec::new();
+                for a in args {
+                    p_args.push(a);
+                }
+                p_args.join(" ")
+            } else {
+                String::new()
+            };
+            let mut params_utf16: Vec<u16> = params_string.encode_utf16().collect();
+            params_utf16.push(0);
+            
+            let mut sei = SHELLEXECUTEINFOW::default();
+            sei.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+            sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NO_CONSOLE;
+            sei.lpVerb = PCWSTR(verb_utf16.as_ptr());
+            sei.lpFile = PCWSTR(file_utf16.as_ptr());
+            if !params_string.is_empty() {
+                sei.lpParameters = PCWSTR(params_utf16.as_ptr());
+            }
+            sei.nShow = SW_SHOW.0 as i32;
+            
+            unsafe {
+                let success = ShellExecuteExW(&mut sei);
+                if success.is_ok() && sei.hProcess.0 != 0 {
+                    crate::debug_log::log_debug("spawn_isolated_app: ShellExecuteExW SUCCESS");
+                    pi.hProcess = sei.hProcess;
+                    
+                    // We don't get dwProcessId directly from ShellExecuteExW, but we can query it!
+                    use windows::Win32::System::Threading::GetProcessId;
+                    let pid = GetProcessId(sei.hProcess);
+                    pi.dwProcessId = pid;
+                    
+                    create_res = Ok(());
+                    used_shell_execute = true;
+                } else {
+                    let err = success.err().unwrap_or_else(|| windows::core::Error::from_win32());
+                    crate::debug_log::log_debug(&format!("spawn_isolated_app: ShellExecuteExW FAILED: {:?}", err));
+                }
+            }
+        }
+    }
+
     if let Some(h) = parent_handle {
         unsafe { let _ = CloseHandle(h); }
     }
@@ -686,15 +694,15 @@ pub fn spawn_isolated_app(
     
     match &create_res {
         Ok(_) => {
-            crate::debug_log::log_debug(&format!("spawn_isolated_app: CreateProcessW SUCCESS. dwProcessId={}, dwThreadId={}", pi.dwProcessId, pi.dwThreadId));
+            crate::debug_log::log_debug(&format!("spawn_isolated_app: SUCCESS. dwProcessId={}, dwThreadId={}", pi.dwProcessId, pi.dwThreadId));
         }
         Err(e) => {
-            crate::debug_log::log_debug(&format!("spawn_isolated_app: CreateProcessW FAILED: {:?}", e));
+            crate::debug_log::log_debug(&format!("spawn_isolated_app: FAILED: {:?}", e));
         }
     }
-    create_res.map_err(|e| anyhow::anyhow!("CreateProcessW failed: {}", e))?;
+    create_res.map_err(|e| anyhow::anyhow!("Spawn failed: {}", e))?;
     
-    if !is_virtual_desktop {
+    if !is_virtual_desktop && !used_shell_execute {
         unsafe {
             // PEB Spoofing for Command Line
             use windows::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
@@ -784,7 +792,6 @@ pub fn spawn_isolated_app(
              crate::debug_log::log_debug(&format!("spawn_isolated_app: Resuming thread {}...", pi.dwThreadId));
              let _ = windows::Win32::System::Threading::ResumeThread(pi.hThread);
              let _ = CloseHandle(pi.hThread);
-             let _ = CloseHandle(pi.hProcess);
          }
      } else {
          unsafe {
@@ -793,12 +800,11 @@ pub fn spawn_isolated_app(
                  let _ = windows::Win32::System::JobObjects::AssignProcessToJobObject(job, pi.hProcess);
              }
              let _ = CloseHandle(pi.hThread);
-             let _ = CloseHandle(pi.hProcess);
          }
      }
 
      crate::debug_log::log_debug(&format!("spawn_isolated_app: Finished. dwProcessId={}, avnc_profile_dir={:?}", pi.dwProcessId, avnc_profile_dir));
-     Ok((pi.dwProcessId, avnc_profile_dir))
+     Ok((pi.dwProcessId, pi.hProcess, avnc_profile_dir))
 }
 
 #[cfg(windows)]
@@ -819,23 +825,11 @@ mod tests {
         let (prog, args) = parse_command_line(r#"C:\MySpace\app.exe --my-arg="some spaced arg""#);
         assert_eq!(prog, r#"C:\MySpace\app.exe"#);
         assert_eq!(args, vec![r#"--my-arg=some spaced arg"#.to_string()]);
+
+        let (prog, args) = parse_command_line(r#"C:\Program Files (x86)\Steam\steam.exe --some-arg"#);
+        assert_eq!(prog, r#"C:\Program Files (x86)\Steam\steam.exe"#);
+        assert_eq!(args, vec!["--some-arg".to_string()]);
     }
     
-    #[test]
-    fn test_spawn_isolated_app_chrome_abe() {
-        let mut job_guard = super::JobGuard { handle: None, terminate_on_drop: true };
-        unsafe {
-            if let Ok(job) = windows::Win32::System::JobObjects::CreateJobObjectW(None, None) {
-                job_guard.handle = Some(job);
-            }
-        }
-        
-        // This will launch Brave, trigger the ABE patching, wait for the DLL to be injected, patch the local state, and write to our debug log
-        let res = super::spawn_isolated_app("brave.exe", &mut job_guard, None);
-        
-        // We just let it run for a bit to ensure injection completes, then JobGuard drops and kills it
-        std::thread::sleep(std::time::Duration::from_secs(3));
-        
-        assert!(res.is_ok(), "Failed to spawn isolated app: {:?}", res);
-    }
+
 }

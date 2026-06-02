@@ -323,6 +323,8 @@ pub fn gather_info() -> ClientInfo {
         country_code: Some(get_fallback_country()),
         last_seen: None,
         recent_windows,
+        installed_programs: get_installed_programs(),
+        default_browser: get_default_browser(),
     }
 }
 
@@ -444,4 +446,175 @@ fn is_elevated() -> bool {
         }
     }
     false
+}
+
+fn check_file_exists(path: &str) -> bool {
+    std::path::Path::new(path).exists()
+}
+
+fn check_app_path_registry(exe: &str) -> bool {
+    let hklm = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
+    if hklm.open_subkey(format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{}", exe)).is_ok() {
+        return true;
+    }
+    let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+    if hkcu.open_subkey(format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{}", exe)).is_ok() {
+        return true;
+    }
+    false
+}
+
+fn check_chrome() -> bool {
+    if check_app_path_registry("chrome.exe") {
+        return true;
+    }
+    if let Ok(pf) = std::env::var("ProgramFiles") {
+        if check_file_exists(&format!(r"{}\Google\Chrome\Application\chrome.exe", pf)) {
+            return true;
+        }
+    }
+    if let Ok(pf86) = std::env::var("ProgramFiles(x86)") {
+        if check_file_exists(&format!(r"{}\Google\Chrome\Application\chrome.exe", pf86)) {
+            return true;
+        }
+    }
+    check_file_exists(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+        || check_file_exists(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe")
+}
+
+fn check_edge() -> bool {
+    if check_app_path_registry("msedge.exe") {
+        return true;
+    }
+    if let Ok(pf86) = std::env::var("ProgramFiles(x86)") {
+        if check_file_exists(&format!(r"{}\Microsoft\Edge\Application\msedge.exe", pf86)) {
+            return true;
+        }
+    }
+    if let Ok(pf) = std::env::var("ProgramFiles") {
+        if check_file_exists(&format!(r"{}\Microsoft\Edge\Application\msedge.exe", pf)) {
+            return true;
+        }
+    }
+    check_file_exists(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+        || check_file_exists(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
+}
+
+fn check_brave() -> bool {
+    if check_app_path_registry("brave.exe") {
+        return true;
+    }
+    if let Ok(pf) = std::env::var("ProgramFiles") {
+        if check_file_exists(&format!(r"{}\BraveSoftware\Brave-Browser\Application\brave.exe", pf)) {
+            return true;
+        }
+    }
+    if let Ok(la) = std::env::var("LocalAppData") {
+        if check_file_exists(&format!(r"{}\BraveSoftware\Brave-Browser\Application\brave.exe", la)) {
+            return true;
+        }
+    }
+    check_file_exists(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe")
+}
+
+fn check_firefox() -> bool {
+    if check_app_path_registry("firefox.exe") {
+        return true;
+    }
+    if let Ok(pf) = std::env::var("ProgramFiles") {
+        if check_file_exists(&format!(r"{}\Mozilla Firefox\firefox.exe", pf)) {
+            return true;
+        }
+    }
+    if let Ok(pf86) = std::env::var("ProgramFiles(x86)") {
+        if check_file_exists(&format!(r"{}\Mozilla Firefox\firefox.exe", pf86)) {
+            return true;
+        }
+    }
+    check_file_exists(r"C:\Program Files\Mozilla Firefox\firefox.exe")
+        || check_file_exists(r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe")
+}
+
+fn check_discord() -> bool {
+    if let Ok(la) = std::env::var("LocalAppData") {
+        if check_file_exists(&format!(r"{}\Discord\Update.exe", la)) {
+            return true;
+        }
+    }
+    if let Ok(ap) = std::env::var("APPDATA") {
+        if check_file_exists(&format!(r"{}\Discord\Update.exe", ap)) {
+            return true;
+        }
+    }
+    if let Ok(userprofile) = std::env::var("USERPROFILE") {
+        if check_file_exists(&format!(r"{}\AppData\Local\Discord\Update.exe", userprofile)) {
+            return true;
+        }
+    }
+    false
+}
+
+fn check_steam() -> bool {
+    let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+    if let Ok(key) = hkcu.open_subkey("Software\\Valve\\Steam") {
+        if key.get_value::<String, _>("SteamExe").is_ok() {
+            return true;
+        }
+    }
+    if let Ok(pf86) = std::env::var("ProgramFiles(x86)") {
+        if check_file_exists(&format!(r"{}\Steam\steam.exe", pf86)) {
+            return true;
+        }
+    }
+    if let Ok(pf) = std::env::var("ProgramFiles") {
+        if check_file_exists(&format!(r"{}\Steam\steam.exe", pf)) {
+            return true;
+        }
+    }
+    check_file_exists(r"C:\Program Files (x86)\Steam\steam.exe")
+        || check_file_exists(r"C:\Program Files\Steam\steam.exe")
+}
+
+fn get_installed_programs() -> Option<Vec<String>> {
+    let mut programs = Vec::new();
+    if check_chrome() {
+        programs.push("chrome".to_string());
+    }
+    if check_edge() {
+        programs.push("edge".to_string());
+    }
+    if check_brave() {
+        programs.push("brave".to_string());
+    }
+    if check_firefox() {
+        programs.push("firefox".to_string());
+    }
+    if check_discord() {
+        programs.push("discord".to_string());
+    }
+    if check_steam() {
+        programs.push("steam".to_string());
+    }
+    Some(programs)
+}
+
+fn get_default_browser() -> Option<String> {
+    let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+    if let Ok(key) = hkcu.open_subkey("Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\http\\UserChoice") {
+        if let Ok(prog_id) = key.get_value::<String, _>("ProgId") {
+            let prog_id_lower = prog_id.to_lowercase();
+            if prog_id_lower.contains("chrome") {
+                return Some("chrome".to_string());
+            } else if prog_id_lower.contains("edge") {
+                return Some("edge".to_string());
+            } else if prog_id_lower.contains("brave") {
+                return Some("brave".to_string());
+            } else if prog_id_lower.contains("firefox") {
+                return Some("firefox".to_string());
+            } else {
+                return Some(prog_id);
+            }
+        }
+    }
+    None
 }

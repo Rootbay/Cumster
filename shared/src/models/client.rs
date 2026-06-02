@@ -56,6 +56,10 @@ pub struct ClientInfo {
     pub last_seen: Option<String>,
     #[serde(default)]
     pub recent_windows: Option<Vec<String>>,
+    #[serde(default)]
+    pub installed_programs: Option<Vec<String>>,
+    #[serde(default)]
+    pub default_browser: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

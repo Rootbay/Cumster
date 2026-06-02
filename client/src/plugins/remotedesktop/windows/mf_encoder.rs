@@ -152,6 +152,7 @@ impl MfEncoder {
             output_type.SetGUID(&MF_MT_SUBTYPE, &MFVIDEO_FORMAT_H264)?;
             output_type.SetUINT64(&MF_MT_FRAME_SIZE, ((aligned_width as u64) << 32) | (aligned_height as u64))?;
             output_type.SetUINT64(&MF_MT_FRAME_RATE, ((fps as u64) << 32) | 1)?;
+            output_type.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?; // Set the average bitrate
             output_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, (1 << 32) | 1)?;
             output_type.SetUINT32(&MF_MT_INTERLACE_MODE, 2)?; // 2 = MFVideoInterlace_Progressive
             output_type.SetUINT32(&MF_MT_MPEG2_PROFILE, 100)?; // 100 = eAVEncH264VProfile_High (High Profile for crisp text)
@@ -168,7 +169,23 @@ impl MfEncoder {
  
             // Negotiate media types in the standard recommended order (OutputType first, then InputType)
             tracing::debug!("[setup_transform] Step 6: SetOutputType");
-            if let Err(e) = transform.SetOutputType(0, &output_type, 0) {
+            let mut set_output_res = transform.SetOutputType(0, &output_type, 0);
+            if set_output_res.is_err() {
+                tracing::warn!("[setup_transform] SetOutputType failed with High profile (100). Trying Main profile (77)...");
+                let _ = output_type.SetUINT32(&MF_MT_MPEG2_PROFILE, 77);
+                set_output_res = transform.SetOutputType(0, &output_type, 0);
+            }
+            if set_output_res.is_err() {
+                tracing::warn!("[setup_transform] SetOutputType failed with Main profile (77). Trying Baseline profile (66)...");
+                let _ = output_type.SetUINT32(&MF_MT_MPEG2_PROFILE, 66);
+                set_output_res = transform.SetOutputType(0, &output_type, 0);
+            }
+            if set_output_res.is_err() {
+                tracing::warn!("[setup_transform] SetOutputType failed with Baseline profile. Trying without profile attribute...");
+                let _ = output_type.DeleteItem(&MF_MT_MPEG2_PROFILE);
+                set_output_res = transform.SetOutputType(0, &output_type, 0);
+            }
+            if let Err(e) = set_output_res {
                 tracing::error!("[setup_transform] SetOutputType failed: HRESULT 0x{:08X}", e.code().0);
                 return Err(e);
             }

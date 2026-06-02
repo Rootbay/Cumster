@@ -4,7 +4,6 @@ pub mod syscalls {
 
     pub unsafe fn get_ssn_by_name(name: &str) -> u32 { unsafe {
         use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-        use windows::Win32::System::Memory::IsBadReadPtr;
         use windows::core::{PCWSTR, PCSTR};
         let ntdll_name: Vec<u16> = obf_macro::obf!("ntdll.dll").as_str().encode_utf16().chain(std::iter::once(0)).collect();
         let h_ntdll = GetModuleHandleW(PCWSTR(ntdll_name.as_ptr())).unwrap_or_default();
@@ -13,21 +12,29 @@ pub mod syscalls {
         let addr = GetProcAddress(h_ntdll, PCSTR(c_name.as_ptr() as *const u8));
         if let Some(func) = addr {
             let ptr = func as *const u8;
-            if IsBadReadPtr(Some(ptr as _), 8).0 == 0
-                && *ptr == 0x4C && *ptr.add(1) == 0x8B && *ptr.add(2) == 0xD1 && *ptr.add(3) == 0xB8 {
-                    return *(ptr.add(4) as *const u32);
-                }
+            
+            let check_sig = |p: *const u8| -> Option<u32> {
+                let mut res = None;
+                let _ = microseh::try_seh(|| {
+                    if *p == 0x4C && *p.add(1) == 0x8B && *p.add(2) == 0xD1 && *p.add(3) == 0xB8 {
+                        res = Some(*(p.add(4) as *const u32));
+                    }
+                });
+                res
+            };
+
+            if let Some(ssn) = check_sig(ptr) {
+                return ssn;
+            }
             for i in 1..=500 {
                 let down = ptr.add(i * 32);
-                if IsBadReadPtr(Some(down as _), 8).0 == 0
-                    && *down == 0x4C && *down.add(1) == 0x8B && *down.add(2) == 0xD1 && *down.add(3) == 0xB8 {
-                        return (*(down.add(4) as *const u32)) - i as u32;
-                    }
+                if let Some(ssn) = check_sig(down) {
+                    return ssn - i as u32;
+                }
                 let up = ptr.sub(i * 32);
-                if IsBadReadPtr(Some(up as _), 8).0 == 0
-                    && *up == 0x4C && *up.add(1) == 0x8B && *up.add(2) == 0xD1 && *up.add(3) == 0xB8 {
-                        return (*(up.add(4) as *const u32)) + i as u32;
-                    }
+                if let Some(ssn) = check_sig(up) {
+                    return ssn + i as u32;
+                }
             }
         }
         0
