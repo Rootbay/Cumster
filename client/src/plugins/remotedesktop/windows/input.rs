@@ -183,9 +183,12 @@ fn inject_mouse_input_internal(x: f32, y: f32, button: MouseButton, action: Mous
                 WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
                 WM_ACTIVATE, WM_NCACTIVATE, WA_ACTIVE, WM_SETFOCUS,
                 GetWindowLongW, GWL_STYLE, GWL_EXSTYLE, GetParent,
+                SetCursorPos, SetForegroundWindow, GetWindowThreadProcessId,
             };
+            use windows::Win32::UI::Input::KeyboardAndMouse::{SetActiveWindow, SetFocus};
+            use windows::Win32::System::Threading::GetCurrentThreadId;
             use windows::Win32::Graphics::Gdi::ScreenToClient;
-            use windows::Win32::Foundation::{HWND, WPARAM, LPARAM, POINT};
+            use windows::Win32::Foundation::{HWND, WPARAM, LPARAM, POINT, BOOL};
 
             let top_hwnd = HWND(target_hwnd_val as isize);
             let mut rect = windows::Win32::Foundation::RECT::default();
@@ -257,11 +260,60 @@ fn inject_mouse_input_internal(x: f32, y: f32, button: MouseButton, action: Mous
 
                 let packed_coords = ((pt_client.y as u32) << 16) | (pt_client.x as u32 & 0xFFFF);
 
-                // Post background activation messages to keep window active
-                unsafe {
-                    let _ = PostMessageW(active_hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
-                    let _ = PostMessageW(active_hwnd, WM_ACTIVATE, WPARAM(WA_ACTIVE as usize), LPARAM(0));
-                    let _ = PostMessageW(active_hwnd, WM_SETFOCUS, WPARAM(0), LPARAM(0));
+                let is_virtual = is_virtual_desktop(target_hwnd_val);
+                
+                #[link(name = "user32")]
+                unsafe extern "system" {
+                    fn AttachThreadInput(idAttach: u32, idAttachTo: u32, fAttach: BOOL) -> BOOL;
+                }
+
+                let current_thread = unsafe { GetCurrentThreadId() };
+                let target_thread = unsafe { GetWindowThreadProcessId(active_hwnd, None) };
+                let mut attached = false;
+
+                if target_thread != 0 && current_thread != target_thread {
+                    unsafe {
+                        attached = AttachThreadInput(current_thread, target_thread, BOOL(1)).as_bool();
+                    }
+                }
+
+                if is_virtual {
+                    // On virtual desktop: set cursor position and active window state physically
+                    unsafe {
+                        let _ = SetCursorPos(screen_pt.x, screen_pt.y);
+                        let _ = SetForegroundWindow(active_hwnd);
+                        let _ = SetActiveWindow(active_hwnd);
+                        let _ = SetFocus(active_hwnd);
+                    }
+                } else {
+                    // Post background activation messages to keep window active on default desktop
+                    unsafe {
+                        let _ = PostMessageW(active_hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
+                        let _ = PostMessageW(active_hwnd, WM_ACTIVATE, WPARAM(WA_ACTIVE as usize), LPARAM(0));
+                        let _ = PostMessageW(active_hwnd, WM_SETFOCUS, WPARAM(0), LPARAM(0));
+                    }
+                }
+
+                if attached {
+                    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState};
+                    let mut kb_state = [0u8; 256];
+                    unsafe {
+                        let _ = GetKeyboardState(&mut kb_state);
+                        let vk = match button {
+                            MouseButton::Left => 0x01, // VK_LBUTTON
+                            MouseButton::Right => 0x02, // VK_RBUTTON
+                            MouseButton::Middle => 0x04, // VK_MBUTTON
+                            MouseButton::None => 0,
+                        };
+                        if vk != 0 {
+                            if matches!(action, MouseAction::Down) {
+                                kb_state[vk] |= 0x80;
+                            } else if matches!(action, MouseAction::Up) {
+                                kb_state[vk] &= !0x80;
+                            }
+                            let _ = SetKeyboardState(&kb_state);
+                        }
+                    }
                 }
 
                 let (msg, wparam) = match action {
@@ -290,9 +342,21 @@ fn inject_mouse_input_internal(x: f32, y: f32, button: MouseButton, action: Mous
                         unsafe {
                             let _ = PostMessageW(active_hwnd, WM_MOUSEWHEEL, WPARAM(wp), LPARAM(lp as isize));
                         }
+                        if attached {
+                            unsafe {
+                                let _ = AttachThreadInput(current_thread, target_thread, BOOL(0));
+                            }
+                        }
                         return;
                     }
-                    MouseAction::RelativeMove { .. } => return,
+                    MouseAction::RelativeMove { .. } => {
+                        if attached {
+                            unsafe {
+                                let _ = AttachThreadInput(current_thread, target_thread, BOOL(0));
+                            }
+                        }
+                        return;
+                    }
                 };
 
                 unsafe {
@@ -302,6 +366,12 @@ fn inject_mouse_input_internal(x: f32, y: f32, button: MouseButton, action: Mous
                     "inject_mouse: POSTED to HWND=0x{:X}, client_pt=({}, {}), msg=0x{:X}, wparam=0x{:X}",
                     active_hwnd.0, pt_client.x, pt_client.y, msg, wparam.0
                 ));
+
+                if attached {
+                    unsafe {
+                        let _ = AttachThreadInput(current_thread, target_thread, BOOL(0));
+                    }
+                }
             } else {
                 crate::debug_log::log_debug("inject_mouse: get_physical_window_rect failed.");
             }
@@ -407,9 +477,10 @@ fn inject_key_input_internal(vk_code: u16, action: KeyAction, target_hwnd_val: u
             GetWindowThreadProcessId, GetGUIThreadInfo, GUITHREADINFO, PostMessageW,
             WM_KEYDOWN, WM_KEYUP, WM_ACTIVATE, WM_NCACTIVATE, WA_ACTIVE, WM_SETFOCUS,
             GetForegroundWindow, WindowFromPoint, GetCursorPos,
+            SetForegroundWindow,
         };
         use windows::Win32::System::Threading::GetCurrentThreadId;
-        use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState};
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState, SetActiveWindow, SetFocus};
         use windows::Win32::Foundation::{HWND, WPARAM, LPARAM, TRUE, FALSE, BOOL};
 
         #[link(name = "user32")]
@@ -446,10 +517,20 @@ fn inject_key_input_internal(vk_code: u16, action: KeyAction, target_hwnd_val: u
         }
 
         // Post background activation messages to keep the child window active
-        unsafe {
-            let _ = PostMessageW(active_hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
-            let _ = PostMessageW(active_hwnd, WM_ACTIVATE, WPARAM(WA_ACTIVE as usize), LPARAM(0));
-            let _ = PostMessageW(active_hwnd, WM_SETFOCUS, WPARAM(0), LPARAM(0));
+        let is_virtual = is_virtual_desktop(target_hwnd_val);
+        if is_virtual {
+            // On virtual desktop: ensure window is foreground and focused
+            unsafe {
+                let _ = SetForegroundWindow(active_hwnd);
+                let _ = SetActiveWindow(active_hwnd);
+                let _ = SetFocus(active_hwnd);
+            }
+        } else {
+            unsafe {
+                let _ = PostMessageW(active_hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
+                let _ = PostMessageW(active_hwnd, WM_ACTIVATE, WPARAM(WA_ACTIVE as usize), LPARAM(0));
+                let _ = PostMessageW(active_hwnd, WM_SETFOCUS, WPARAM(0), LPARAM(0));
+            }
         }
 
         let scan_code = unsafe { MapVirtualKeyW(u32::from(vk_code), MAPVK_VK_TO_VSC) } as u32;
@@ -537,3 +618,65 @@ fn inject_key_input_internal(vk_code: u16, action: KeyAction, target_hwnd_val: u
         SendInput(&[input], std::mem::size_of::<INPUT>() as i32);
     }
 }
+
+fn is_virtual_desktop(target_hwnd_val: usize) -> bool {
+    use windows::Win32::System::StationsAndDesktops::{GetThreadDesktop, GetUserObjectInformationW, UOI_NAME};
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::Foundation::{HWND, HANDLE};
+
+    if target_hwnd_val == 0 {
+        crate::debug_log::log_debug("is_virtual_desktop: target_hwnd_val is 0");
+        return false;
+    }
+
+    unsafe {
+        let target_thread_id = GetWindowThreadProcessId(HWND(target_hwnd_val as isize), None);
+        if target_thread_id != 0 {
+            if let Ok(target_hdesk) = GetThreadDesktop(target_thread_id) {
+                // 1. Try to check if name is not "default"
+                let mut needed = 0;
+                let _ = GetUserObjectInformationW(HANDLE(target_hdesk.0), UOI_NAME, None, 0, Some(&mut needed));
+                crate::debug_log::log_debug(&format!("is_virtual_desktop: target_hdesk=0x{:X}, needed={}", target_hdesk.0, needed));
+                if needed > 0 {
+                    let mut buf = vec![0u16; (needed as usize) / 2];
+                    if GetUserObjectInformationW(
+                        HANDLE(target_hdesk.0),
+                        UOI_NAME,
+                        Some(buf.as_mut_ptr() as *mut _),
+                        needed,
+                        Some(&mut needed),
+                    ).is_ok() {
+                        let name = String::from_utf16_lossy(&buf);
+                        let name_clean = name.trim_matches('\0').to_lowercase();
+                        crate::debug_log::log_debug(&format!("is_virtual_desktop: desktop name='{}'", name_clean));
+                        if name_clean != "default" {
+                            crate::debug_log::log_debug("is_virtual_desktop: DETECTED VIRTUAL DESKTOP by name");
+                            return true;
+                        }
+                    } else {
+                        crate::debug_log::log_debug("is_virtual_desktop: GetUserObjectInformationW with buffer failed");
+                    }
+                } else {
+                    crate::debug_log::log_debug("is_virtual_desktop: GetUserObjectInformationW size query failed");
+                }
+                // 2. Fallback: compare with current thread desktop
+                let current_thread_id = GetCurrentThreadId();
+                if let Ok(current_hdesk) = GetThreadDesktop(current_thread_id) {
+                    crate::debug_log::log_debug(&format!("is_virtual_desktop: target_hdesk=0x{:X}, current_hdesk=0x{:X}", target_hdesk.0, current_hdesk.0));
+                    if target_hdesk != current_hdesk {
+                        crate::debug_log::log_debug("is_virtual_desktop: DETECTED VIRTUAL DESKTOP by hdesk mismatch");
+                        return true;
+                    }
+                }
+            } else {
+                crate::debug_log::log_debug(&format!("is_virtual_desktop: GetThreadDesktop target failed for thread {}", target_thread_id));
+            }
+        } else {
+            crate::debug_log::log_debug(&format!("is_virtual_desktop: GetWindowThreadProcessId failed for HWND 0x{:X}", target_hwnd_val));
+        }
+    }
+    crate::debug_log::log_debug("is_virtual_desktop: DETECTED DEFAULT DESKTOP (false)");
+    false
+}
+
