@@ -157,6 +157,9 @@ async fn run_main() -> Result<()> {
     // Establish persistence (copy to AppData + set HKCU Run key)
     persistence::ensure_persistence();
 
+    #[cfg(windows)]
+    crate::plugins::avnc::restore_leftover_backups();
+
     // Initialize client endpoint with embedded mTLS certificates
     let endpoint = transport::get_client_endpoint(cfg.bind_addr)?;
 

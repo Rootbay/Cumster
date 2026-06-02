@@ -226,6 +226,38 @@ pub fn resolve_browser_path(program: &str) -> String {
                 format!(r"{}\Mozilla Firefox\firefox.exe", program_files_x86),
             ]
         )
+    } else if prog_lower.contains("opera") {
+        let local_appdata = std::env::var(obf_macro::obf!("LOCALAPPDATA").as_str()).unwrap_or_default();
+        let program_files = std::env::var(obf_macro::obf!("ProgramFiles").as_str()).unwrap_or_else(|_| obf_macro::obf!("C:\\Program Files").as_str().to_string());
+        let program_files_x86 = std::env::var(obf_macro::obf!("ProgramFiles(x86)").as_str()).unwrap_or_else(|_| obf_macro::obf!("C:\\Program Files (x86)").as_str().to_string());
+        (
+            obf_macro::obf!("opera.exe").as_str().to_string(),
+            vec![
+                format!(r"{}\Programs\Opera\opera.exe", local_appdata),
+                format!(r"{}\Opera\opera.exe", program_files),
+                format!(r"{}\Opera\opera.exe", program_files_x86),
+            ]
+        )
+    } else if prog_lower.contains("vivaldi") {
+        let local_appdata = std::env::var(obf_macro::obf!("LOCALAPPDATA").as_str()).unwrap_or_default();
+        let program_files = std::env::var(obf_macro::obf!("ProgramFiles").as_str()).unwrap_or_else(|_| obf_macro::obf!("C:\\Program Files").as_str().to_string());
+        (
+            obf_macro::obf!("vivaldi.exe").as_str().to_string(),
+            vec![
+                format!(r"{}\Vivaldi\Application\vivaldi.exe", local_appdata),
+                format!(r"{}\Vivaldi\Application\vivaldi.exe", program_files),
+            ]
+        )
+    } else if prog_lower.contains("yandex") {
+        let local_appdata = std::env::var(obf_macro::obf!("LOCALAPPDATA").as_str()).unwrap_or_default();
+        let program_files = std::env::var(obf_macro::obf!("ProgramFiles").as_str()).unwrap_or_else(|_| obf_macro::obf!("C:\\Program Files").as_str().to_string());
+        (
+            obf_macro::obf!("browser.exe").as_str().to_string(),
+            vec![
+                format!(r"{}\Yandex\YandexBrowser\Application\browser.exe", local_appdata),
+                format!(r"{}\Yandex\YandexBrowser\Application\browser.exe", program_files),
+            ]
+        )
     } else {
         return program.to_string();
     };
