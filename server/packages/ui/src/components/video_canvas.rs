@@ -480,10 +480,10 @@ pub fn VideoCanvas(
     });
 
     rsx! {
-        div { style: "flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative;",
+        div { style: "width: 100%; height: 100%; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative;",
             canvas {
                 id: "{namespace}-canvas",
-                style: "width: 100%; height: 100%; object-fit: contain; display: block;",
+                style: "max-width: 100%; max-height: 100%; object-fit: contain; display: block;",
             }
         }
     }

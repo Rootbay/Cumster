@@ -39,6 +39,8 @@ pub const CODECAPI_AVENC_COMMON_RATE_CONTROL_MODE: GUID = GUID::from_u128(0x1c06
 pub const CODECAPI_AVENC_COMMON_MEAN_BIT_RATE: GUID = GUID::from_u128(0xf6822262_d776_4861_82b5_144211d88a6e);
 pub const CODECAPI_AVENC_VIDEO_FORCE_KEY_FRAME: GUID = GUID::from_u128(0x398c1b98_8353_475a_9ef2_8f265d260345);
 pub const CODECAPI_AVLOW_LATENCY_MODE: GUID = GUID::from_u128(0x9c27891a_ed7a_40e1_88e8_b22727a024ee);
+pub const CODECAPI_AVENC_H264_CABAC_ENABLE: GUID = GUID::from_u128(0xee6c12cc_b61f_44fa_8c65_14674a620857);
+pub const CODECAPI_AVENC_COMMON_QUALITY_VS_SPEED: GUID = GUID::from_u128(0xabdb1b1a_ed7a_40e1_88e8_b22727a024ee);
 
 pub const MFSAMPLE_EXTENSION_CLEAN_POINT: GUID = GUID::from_u128(0x9cdf01d8_a0f0_43ba_b077_eaa06cbd728a);
 pub const MFT_FRIENDLY_NAME_ATTRIBUTE: GUID = GUID::from_u128(0x31406525_7484_457e_8a9a_8a2d3d02d0cf);
@@ -123,6 +125,22 @@ impl MfEncoder {
                 if let Err(e) = codec_api.SetValue(&CODECAPI_AVENC_COMMON_MEAN_BIT_RATE, &bitrate_val) {
                     tracing::warn!("CodecAPI: Failed to set mean bitrate: 0x{:08X}", e.code().0);
                 }
+
+                // Enable CABAC (extremely high compression efficiency, saves 10-15% bandwidth)
+                let mut cabac = VARIANT::default();
+                (*cabac.Anonymous.Anonymous).vt = VT_BOOL;
+                (*cabac.Anonymous.Anonymous).Anonymous.boolVal = windows::Win32::Foundation::VARIANT_BOOL(-1);
+                if let Err(e) = codec_api.SetValue(&CODECAPI_AVENC_H264_CABAC_ENABLE, &cabac) {
+                    tracing::warn!("CodecAPI: Failed to set CABAC: 0x{:08X}", e.code().0);
+                }
+
+                // Set Quality Vs Speed to 75 (prioritizes high image quality for text details)
+                let mut qvs = VARIANT::default();
+                (*qvs.Anonymous.Anonymous).vt = VT_UI4;
+                (*qvs.Anonymous.Anonymous).Anonymous.ulVal = 75;
+                if let Err(e) = codec_api.SetValue(&CODECAPI_AVENC_COMMON_QUALITY_VS_SPEED, &qvs) {
+                    tracing::warn!("CodecAPI: Failed to set QualityVsSpeed: 0x{:08X}", e.code().0);
+                }
             }
  
             // Negotiate media types
@@ -136,8 +154,7 @@ impl MfEncoder {
             output_type.SetUINT64(&MF_MT_FRAME_RATE, ((fps as u64) << 32) | 1)?;
             output_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, (1 << 32) | 1)?;
             output_type.SetUINT32(&MF_MT_INTERLACE_MODE, 2)?; // 2 = MFVideoInterlace_Progressive
-            output_type.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
-            output_type.SetUINT32(&MF_MT_MPEG2_PROFILE, 66)?; // 66 = eAVEncH264VProfile_Base (Baseline Profile)
+            output_type.SetUINT32(&MF_MT_MPEG2_PROFILE, 100)?; // 100 = eAVEncH264VProfile_High (High Profile for crisp text)
  
             let input_type: IMFMediaType = MFCreateMediaType()?;
             tracing::debug!("[setup_transform] Step 5: Set attributes on input_type");

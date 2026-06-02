@@ -562,6 +562,7 @@ pub fn Avnc(hwid: String) -> Element {
             // Central Area
             div {
                 class: "flex-1 flex overflow-hidden relative items-center justify-center",
+                style: "min-height: 0; min-width: 0;",
                 
                 if !is_connected() {
                     // Refined Sleek, Minimalistic and Professional Application Launcher Modal
