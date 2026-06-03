@@ -126,7 +126,7 @@ pub fn Notes(hwid: String) -> Element {
 
     rsx! {
         div { 
-            style: "display: flex; flex-direction: column; height: 100%; width: 100%; background: transparent; padding: 0; box-sizing: border-box; overflow: hidden; font-family: 'Inter', sans-serif; color: var(--text);",
+            style: "display: flex; flex-direction: column; height: 100%; width: 100%; max-width: 900px; margin: 0 auto; background: transparent; padding: 0; box-sizing: border-box; overflow: hidden; font-family: 'Inter', sans-serif; color: var(--text);",
             
             // Header
             div { 

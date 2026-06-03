@@ -945,3 +945,4 @@ pub fn capture_gdi_frame(
     }
     Ok(())
 }
+

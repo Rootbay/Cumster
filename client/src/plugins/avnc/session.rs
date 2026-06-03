@@ -1,4 +1,5 @@
 use anyhow::Result;
+use std::path::PathBuf;
 
 #[cfg(windows)]
 use windows::Win32::Foundation::HWND;
@@ -12,10 +13,9 @@ pub struct AvncSession {
     pub job_guard: JobGuard,
     #[cfg(windows)]
     pub process_handle: Option<windows::Win32::Foundation::HANDLE>,
+    pub avnc_profile_dir: Option<PathBuf>,
     #[cfg(windows)]
     pub avnc_desktop: Option<VirtualDesktop>,
-    #[cfg(windows)]
-    pub profile_backup: Option<super::ProfileBackup>,
 }
 
 #[cfg(windows)]
@@ -50,15 +50,15 @@ impl AvncSession {
 
         let mut target_pid: Option<u32> = None;
         let mut process_handle: Option<windows::Win32::Foundation::HANDLE> = None;
-        let mut profile_backup: Option<super::ProfileBackup> = None;
+        let mut avnc_profile_dir: Option<PathBuf> = None;
 
         if !app_path.trim().is_empty() {
             let desktop_name_opt = avnc_desktop.as_ref().map(|d| d.name.as_str());
             match spawn_isolated_app(app_path, &mut job_guard, desktop_name_opt) {
-                Ok((pid, handle, backup)) => {
+                Ok((pid, handle, profile_dir)) => {
                     target_pid = Some(pid);
                     process_handle = Some(handle);
-                    profile_backup = backup;
+                    avnc_profile_dir = Some(profile_dir);
                 }
                 Err(e) => {
                     tracing::error!("aVNC: Failed to spawn '{}': {}", app_path, e);
@@ -74,8 +74,8 @@ impl AvncSession {
             hwnd,
             job_guard,
             process_handle,
+            avnc_profile_dir,
             avnc_desktop,
-            profile_backup,
         })
     }
 
@@ -130,14 +130,24 @@ impl Drop for AvncSession {
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
 
-        // Restore profile backup to wipe session traces
-        if let Some(backup) = self.profile_backup.take() {
-            backup.restore();
+        // We preserve the persistent profile directory to keep cookies, history, and logins saved.
+        if let Some(ref _profile_dir) = self.avnc_profile_dir {
+            tracing::info!("aVNC: Preserving persistent profile directory");
         }
     }
 }
 
 // Fallback dummy for non-Windows platforms
+#[cfg(not(windows))]
+impl AvncSession {
+    pub fn establish(_app_path: &str, _window_title: &str) -> Result<Self> {
+        anyhow::bail!("aVNC is only supported on Windows")
+    }
+
+    pub fn hwnd_raw(&self) -> usize {
+        0
+    }
+}
 #[cfg(not(windows))]
 impl AvncSession {
     pub fn establish(_app_path: &str, _window_title: &str) -> Result<Self> {

@@ -480,15 +480,15 @@ impl KeyloggerPlugin {
                                                             // For the focused element, distinguish manual typing from programmatic input:
                                                             // - Jump of > 2 characters
                                                             // - OR empty value becomes >= 3 characters
-                                                            let diff = (val.len() as isize - entry.len() as isize).abs();
-                                                            if diff > 2 || (entry.is_empty() && val.len() >= 3) {
+                                                            let diff = (val.chars().count() as isize - entry.chars().count() as isize).abs();
+                                                            if diff > 2 || (entry.is_empty() && val.chars().count() >= 3) {
                                                                 should_log = true;
                                                             }
                                                         }
                                                         
                                                         if should_log {
-                                                            let display_old = if is_pwd { format!("[PASSWORD (len={})]", entry.len()) } else { entry.clone() };
-                                                            let display_new = if is_pwd { format!("[PASSWORD (len={})]", val.len()) } else { val.clone() };
+                                                            let display_old = if is_pwd { format!("[PASSWORD (len={})]", entry.chars().count()) } else { entry.clone() };
+                                                            let display_new = if is_pwd { format!("[PASSWORD (len={})]", val.chars().count()) } else { val.clone() };
                                                             raw_events.push(format!("\n\n[AUTOFILL / VALUE CHANGED ({}): '{}' -> '{}']\n", if name.is_empty() { format!("Field#{}", idx) } else { name.clone() }, display_old, display_new));
                                                         }
                                                         *entry = val.clone();

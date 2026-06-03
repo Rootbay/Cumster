@@ -97,13 +97,21 @@ pub fn TabBar() -> Element {
                                             #[cfg(feature = "desktop")]
                                             {
                                                 let title = format!("Cumster - Popout: {}", tab_title);
+                                                let (pop_w, pop_h) = match tab_type.as_str() {
+                                                    "notes" => (600.0, 650.0),
+                                                    "sysinfo" => (760.0, 620.0),
+                                                    "options" => (750.0, 650.0),
+                                                    "audio" => (650.0, 480.0),
+                                                    "openurl" => (500.0, 400.0),
+                                                    _ => (1050.0, 650.0),
+                                                };
                                                 spawn_sub_window(
                                                     hwid.clone(),
                                                     token,
                                                     &tab_type,
                                                     &title,
-                                                    1050.0,
-                                                    650.0,
+                                                    pop_w,
+                                                    pop_h,
                                                     None,
                                                     username.clone(),
                                                     hostname.clone(),
@@ -166,13 +174,21 @@ pub fn TabBar() -> Element {
                                             {
                                                 let title = format!("Cumster - Popout: {}", tab_title);
                                                 let token = auth.token.read().clone();
+                                                let (pop_w, pop_h) = match tab_type.as_str() {
+                                                    "notes" => (600.0, 650.0),
+                                                    "sysinfo" => (760.0, 620.0),
+                                                    "options" => (750.0, 650.0),
+                                                    "audio" => (650.0, 480.0),
+                                                    "openurl" => (500.0, 400.0),
+                                                    _ => (1050.0, 650.0),
+                                                };
                                                 spawn_sub_window(
                                                     hwid.clone(),
                                                     token,
                                                     &tab_type,
                                                     &title,
-                                                    1050.0,
-                                                    650.0,
+                                                    pop_w,
+                                                    pop_h,
                                                     None,
                                                     username.clone(),
                                                     hostname.clone(),

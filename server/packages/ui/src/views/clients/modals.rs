@@ -45,28 +45,28 @@ pub fn NotesModal(
 
     rsx! {
         div {
-            style: "position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(8px); z-index: 1000; display: flex; align-items: center; justify-content: center;",
+            style: "position: fixed; inset: 0; background: rgba(5, 5, 8, 0.75); backdrop-filter: blur(12px); z-index: 1000; display: flex; align-items: center; justify-content: center;",
             onclick: move |_| {
                 if !notes_modal_saving() {
                     show_notes_modal.set(false);
                 }
             },
             div {
-                class: "glass context-menu-animate",
-                style: "width: 500px; max-width: 90%; background: var(--surface-solid); border: 1px solid var(--border-subtle); border-radius: 2px; padding: 1.5rem; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 10px 10px -5px rgba(0, 0, 0, 0.4); display: flex; flex-direction: column; gap: 1rem;",
+                class: "glass-panel context-menu-animate",
+                style: "width: 450px; max-width: 90%; background: rgba(20, 20, 25, 0.85); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 4px; padding: 1rem; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5); display: flex; flex-direction: column; gap: 0.75rem; backdrop-filter: blur(24px);",
                 onclick: move |e| e.stop_propagation(),
                 // Header
-                div { style: "display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.75rem;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
+                div { style: "display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.5rem;",
+                    div { style: "display: flex; align-items: center; gap: 8px;",
                         span { style: "color: var(--accent); display: flex; align-items: center;",
-                            Notebook { size: 20 }
+                            Notebook { size: 18 }
                         }
-                        h3 { style: "margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--text-primary); font-family: 'Inter', sans-serif;",
+                        h3 { style: "margin: 0; font-size: 1rem; font-weight: 600; color: var(--text-primary); font-family: 'Inter', sans-serif;",
                             "Client Notes"
                         }
                     }
                     button {
-                        style: "background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: 1.25rem; transition: color 0.15s; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; hover:color: var(--text-primary);",
+                        class: "text-[1.25rem] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer bg-transparent border-none outline-none flex items-center justify-center w-6 h-6",
                         onclick: move |_| {
                             if !notes_modal_saving() {
                                 show_notes_modal.set(false);
@@ -78,27 +78,27 @@ pub fn NotesModal(
 
                 // Subtitle
                 div { style: "display: flex; flex-direction: column; gap: 2px;",
-                    span { style: "font-weight: 500; color: var(--text-primary); font-size: 0.88rem;",
+                    span { style: "font-weight: 500; color: var(--text-primary); font-size: 0.82rem;",
                         "Host: {notes_modal_hostname}"
                     }
-                    span { style: "font-family: monospace; color: var(--text-secondary); font-size: 0.75rem;",
+                    span { style: "font-family: monospace; color: var(--text-secondary); font-size: 0.7rem;",
                         "HWID: {notes_modal_hwid}"
                     }
                 }
 
                 // Content
                 if notes_modal_loading() {
-                    div { style: "padding: 3rem 0; text-align: center; color: var(--accent); font-size: 0.88rem;",
+                    div { style: "padding: 2rem 0; text-align: center; color: var(--accent); font-size: 0.82rem;",
                         "Loading notes..."
                     }
                 } else {
-                    div { style: "display: flex; flex-direction: column; gap: 0.5rem;",
-                        label { style: "font-size: 0.78rem; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px;",
+                    div { style: "display: flex; flex-direction: column; gap: 0.4rem;",
+                        label { style: "font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px;",
                             "Note content"
                         }
                         textarea {
                             class: "premium-input",
-                            style: "height: 180px; resize: none; padding: 0.75rem;",
+                            style: "height: 140px; resize: none; padding: 0.5rem; border-radius: 4px !important; background: rgba(0, 0, 0, 0.2) !important; border: 1px solid var(--border-subtle) !important;",
                             placeholder: "Write something about this client...",
                             value: "{notes_modal_text}",
                             oninput: move |e| notes_modal_text.set(e.value().clone()),
@@ -106,9 +106,10 @@ pub fn NotesModal(
                     }
 
                     // Actions
-                    div { style: "display: flex; justify-content: flex-end; gap: 10px; margin-top: 0.5rem;",
+                    div { style: "display: flex; justify-content: flex-end; gap: 8px; margin-top: 0.25rem;",
                         button {
                             class: "btn-premium-secondary",
+                            style: "border-radius: 4px !important;",
                             disabled: notes_modal_saving(),
                             onclick: move |_| {
                                 show_notes_modal.set(false);
@@ -117,6 +118,7 @@ pub fn NotesModal(
                         }
                         button {
                             class: "btn-premium-primary",
+                            style: "border-radius: 4px !important;",
                             disabled: notes_modal_saving(),
                             onclick: move |_| {
                                 notes_modal_saving.set(true);
@@ -163,28 +165,28 @@ pub fn GroupModal(
 
     rsx! {
         div {
-            style: "position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(8px); z-index: 1000; display: flex; align-items: center; justify-content: center;",
+            style: "position: fixed; inset: 0; background: rgba(5, 5, 8, 0.75); backdrop-filter: blur(12px); z-index: 1000; display: flex; align-items: center; justify-content: center;",
             onclick: move |_| {
                 if !group_modal_saving() {
                     show_group_modal.set(false);
                 }
             },
             div {
-                class: "glass context-menu-animate",
-                style: "width: 400px; max-width: 90%; background: var(--surface-solid); border: 1px solid var(--border-subtle); border-radius: 2px; padding: 1.5rem; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 10px 10px -5px rgba(0, 0, 0, 0.4); display: flex; flex-direction: column; gap: 1rem;",
+                class: "glass-panel context-menu-animate",
+                style: "width: 350px; max-width: 90%; background: rgba(20, 20, 25, 0.85); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 4px; padding: 1rem; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5); display: flex; flex-direction: column; gap: 0.75rem; backdrop-filter: blur(24px);",
                 onclick: move |e| e.stop_propagation(),
                 // Header
-                div { style: "display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.75rem;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
+                div { style: "display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.5rem;",
+                    div { style: "display: flex; align-items: center; gap: 8px;",
                         span { style: "color: var(--accent); display: flex; align-items: center;",
-                            Settings2 { size: 20 }
+                            Settings2 { size: 18 }
                         }
-                        h3 { style: "margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--text-primary); font-family: 'Inter', sans-serif;",
+                        h3 { style: "margin: 0; font-size: 1rem; font-weight: 600; color: var(--text-primary); font-family: 'Inter', sans-serif;",
                             "Change Client Group"
                         }
                     }
                     button {
-                        style: "background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: 1.25rem; transition: color 0.15s; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; hover:color: var(--text-primary);",
+                        class: "text-[1.25rem] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer bg-transparent border-none outline-none flex items-center justify-center w-6 h-6",
                         onclick: move |_| {
                             if !group_modal_saving() {
                                 show_group_modal.set(false);
@@ -196,22 +198,22 @@ pub fn GroupModal(
 
                 // Subtitle
                 div { style: "display: flex; flex-direction: column; gap: 2px;",
-                    span { style: "font-weight: 500; color: var(--text-primary); font-size: 0.88rem;",
+                    span { style: "font-weight: 500; color: var(--text-primary); font-size: 0.82rem;",
                         "Host: {group_modal_hostname}"
                     }
-                    span { style: "font-family: monospace; color: var(--text-secondary); font-size: 0.75rem;",
+                    span { style: "font-family: monospace; color: var(--text-secondary); font-size: 0.7rem;",
                         "HWID: {group_modal_hwid}"
                     }
                 }
 
                 // Content
-                div { style: "display: flex; flex-direction: column; gap: 0.5rem;",
-                    label { style: "font-size: 0.78rem; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px;",
+                div { style: "display: flex; flex-direction: column; gap: 0.4rem;",
+                    label { style: "font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px;",
                         "Group Name"
                     }
                     input {
                         class: "premium-input",
-                        style: "padding: 0.75rem;",
+                        style: "padding: 0.5rem; border-radius: 4px !important; background: rgba(0, 0, 0, 0.2) !important; border: 1px solid var(--border-subtle) !important;",
                         placeholder: "Enter group name...",
                         value: "{group_modal_text}",
                         oninput: move |e| group_modal_text.set(e.value().clone()),
@@ -219,9 +221,10 @@ pub fn GroupModal(
                 }
 
                 // Actions
-                div { style: "display: flex; justify-content: flex-end; gap: 10px; margin-top: 0.5rem;",
+                div { style: "display: flex; justify-content: flex-end; gap: 8px; margin-top: 0.25rem;",
                     button {
                         class: "btn-premium-secondary",
+                        style: "border-radius: 4px !important;",
                         disabled: group_modal_saving(),
                         onclick: move |_| {
                             show_group_modal.set(false);
@@ -230,6 +233,7 @@ pub fn GroupModal(
                     }
                     button {
                         class: "btn-premium-primary",
+                        style: "border-radius: 4px !important;",
                         disabled: group_modal_saving(),
                         onclick: move |_| {
                             group_modal_saving.set(true);
@@ -279,24 +283,37 @@ pub fn ViewModal(
     view_modal_type: Signal<String>,
     selected_client_info: Signal<Option<ClientInfo>>,
 ) -> Element {
-    let modal_width = if view_modal_type() == "audio" { "650px" } else { "1050px" };
-    let modal_height = if view_modal_type() == "audio" { "450px" } else { "750px" };
+    let modal_width = if view_modal_type() == "audio" {
+        "650px"
+    } else if view_modal_type() == "sysinfo" {
+        "760px"
+    } else {
+        "1050px"
+    };
+    let modal_height = if view_modal_type() == "audio" {
+        "450px"
+    } else if view_modal_type() == "sysinfo" {
+        "620px"
+    } else {
+        "750px"
+    };
 
     rsx! {
         div {
-            style: "position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 2rem; box-sizing: border-box;",
+            style: "position: fixed; inset: 0; background: rgba(5, 5, 8, 0.75); backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 2rem; box-sizing: border-box;",
             onclick: move |_| {
                 show_view_modal.set(false);
             },
             div {
-                class: "glass context-menu-animate",
-                style: "width: {modal_width}; max-width: 95%; height: {modal_height}; max-height: 95%; background: var(--surface-solid); border: 1px solid var(--border-subtle); border-radius: 2px; display: flex; flex-direction: column; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6); position: relative; overflow: hidden;",
+                class: "glass-panel context-menu-animate",
+                style: "width: {modal_width}; max-width: 95%; height: {modal_height}; max-height: 95%; background: rgba(20, 20, 25, 0.85); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 4px; display: flex; flex-direction: column; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6); position: relative; overflow: hidden; backdrop-filter: blur(24px);",
                 onclick: move |e| {
                     e.stop_propagation();
                 },
 
                 button {
-                    style: "position: absolute; top: 0.95rem; right: 1.5rem; background: transparent; border: none; color: var(--text-secondary); font-size: 1.75rem; cursor: pointer; transition: color 0.15s; hover:color: var(--text-primary); z-index: 1000;",
+                    class: "text-[1.75rem] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer bg-transparent border-none outline-none absolute z-[1000]",
+                    style: "top: 0.95rem; right: 1.5rem;",
                     onclick: move |_| show_view_modal.set(false),
                     "×"
                 }

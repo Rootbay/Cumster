@@ -677,107 +677,104 @@ pub fn Keylogger(hwid: String) -> Element {
         div {
             class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-[#0a0a0f]",
             
-            // Minimalistic Header
+            // Header (styled like Remote Desktop toolbar)
             div {
-                class: "flex items-center justify-between px-6 py-4 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)] backdrop-blur-md",
+                class: "flex items-center justify-between px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)]",
                 
                 div {
                     class: "flex items-center gap-3",
-                    div {
-                        class: "w-8 h-8 rounded-lg bg-[rgba(255,255,255,0.03)] flex items-center justify-center border border-[rgba(255,255,255,0.05)]",
-                        Keyboard { size: 16, class: "text-[var(--text-secondary)]" }
-                    }
-                    div {
-                        class: "flex flex-col",
-                        span { class: "text-sm font-medium tracking-wide", "{display_name}" }
-                        span {
-                            class: "text-[10px] text-[var(--text-secondary)] flex items-center gap-1.5",
-                            div {
-                                class: format!("w-1.5 h-1.5 rounded-full {}", if ws_connected() { "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]" } else { "bg-[var(--text-secondary)]" })
-                            }
-                            if ws_connected() { "Streaming Active" } else { "Disconnected" }
+                    Keyboard { size: 13, style: "color: var(--accent);" }
+                    span { class: "text-xs font-medium text-[var(--text-primary)]", "{display_name}" }
+                    div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
+                    span {
+                        class: "text-[10px] text-[var(--text-secondary)] flex items-center gap-1.5",
+                        div {
+                            class: format!("w-1.5 h-1.5 rounded-full {}", if ws_connected() { "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]" } else { "bg-[var(--text-secondary)]" })
                         }
+                        if ws_connected() { "Streaming Active" } else { "Disconnected" }
                     }
                 }
                 
-                // Smart Search Box
-                div {
-                    class: "flex items-center gap-2 bg-[rgba(15,23,42,0.4)] px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] w-[240px] focus-within:border-[var(--accent)] focus-within:shadow-[0_0_15px_rgba(245,158,11,0.15)] focus-within:bg-[rgba(15,23,42,0.6)] transition-all duration-300",
-                    Search { size: 13, class: "text-[var(--text-secondary)]" }
-                    input {
-                        class: "bg-transparent border-none outline-none text-xs text-[var(--text-primary)] w-full placeholder-[var(--text-secondary)] focus:ring-0 focus:outline-none",
-                        placeholder: "Search keystrokes...",
-                        value: search_query.clone(),
-                        oninput: move |e| search_query.set(e.value().clone()),
-                    }
-                    if !search_query().is_empty() {
-                        button {
-                            class: "bg-transparent border-none outline-none cursor-pointer text-[var(--text-secondary)] hover:text-white text-[10px]",
-                            onclick: move |_| search_query.set(String::new()),
-                            "✕"
-                        }
-                    }
-                }
-
                 // Smart Controls
                 div {
-                    class: "flex items-center gap-2 bg-[var(--surface-glass)] p-1 rounded-lg border border-[var(--border-subtle)] shadow-lg",
+                    class: "flex items-center gap-2",
                     
-                    button {
-                        class: format!("flex items-center gap-2 px-4 py-1.5 rounded-md text-[11px] font-semibold transition-all duration-300 border cursor-pointer {}",
-                            if is_live_streaming() {
-                                "bg-[var(--accent-dim)] border-[var(--accent)]/40 text-[var(--accent)] shadow-[0_0_12px_rgba(245,158,11,0.2)] hover:bg-[var(--accent-dim)]/80"
-                            } else {
-                                "bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[rgba(255,255,255,0.03)] hover:text-[var(--text-primary)] hover:border-[rgba(255,255,255,0.06)]"
+                    // Search box (styled to match)
+                    div {
+                        class: "flex items-center gap-1.5 bg-[rgba(0,0,0,0.2)] px-2 py-0.5 rounded border border-[var(--border-subtle)] w-[180px] focus-within:border-[var(--accent)] transition-all duration-200",
+                        Search { size: 12, class: "text-[var(--text-secondary)]" }
+                        input {
+                            class: "bg-transparent border-none outline-none text-[11px] text-[var(--text-primary)] w-full placeholder-[var(--text-secondary)] focus:ring-0 focus:outline-none p-0",
+                            placeholder: "Search keystrokes...",
+                            value: search_query.clone(),
+                            oninput: move |e| search_query.set(e.value().clone()),
+                        }
+                        if !search_query().is_empty() {
+                            button {
+                                class: "bg-transparent border-none outline-none cursor-pointer text-[var(--text-secondary)] hover:text-white text-[9px] p-0 flex items-center justify-center",
+                                onclick: move |_| search_query.set(String::new()),
+                                "✕"
                             }
-                        ),
+                        }
+                    }
+
+                    div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
+
+                    // Live Intercept Toggle
+                    button {
+                        class: if is_live_streaming() {
+                            "flex items-center h-6 px-2.5 rounded transition-colors text-[var(--accent)] bg-[var(--surface-hover)] border border-[var(--accent)]/20 text-[11px] font-medium gap-1.5 cursor-pointer"
+                        } else {
+                            "flex items-center h-6 px-2.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] border border-transparent text-[11px] font-medium gap-1.5 cursor-pointer"
+                        },
+                        title: if is_live_streaming() { "Stop Live Intercept" } else { "Start Live Intercept" },
                         onclick: move |_| {
                             let new_state = !is_live_streaming();
                             is_live_streaming.set(new_state);
                             if new_state { action_sender.send(KeyloggerAction::Start); } else { action_sender.send(KeyloggerAction::Stop); }
                         },
-                        if is_live_streaming() { Square { size: 13 } } else { RadioReceiver { size: 13 } }
-                        if is_live_streaming() { "Stop Intercept" } else { "Live Intercept" }
+                        if is_live_streaming() { Square { size: 12 } } else { RadioReceiver { size: 12 } }
+                        "Live Intercept"
                     }
 
-                    div { class: "w-px h-4 bg-[var(--border-subtle)] mx-1" }
-                    
+                    // Local Log Toggle
                     button {
-                        class: format!("flex items-center gap-2 px-4 py-1.5 rounded-md text-[11px] font-semibold transition-all duration-300 border cursor-pointer {}",
-                            if is_offline_recording() {
-                                "bg-[var(--accent-dim)] border-[var(--accent)]/40 text-[var(--accent)] shadow-[0_0_12px_rgba(245,158,11,0.2)] hover:bg-[var(--accent-dim)]/80"
-                            } else {
-                                "bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[rgba(255,255,255,0.03)] hover:text-[var(--text-primary)] hover:border-[rgba(255,255,255,0.06)]"
-                            }
-                        ),
+                        class: if is_offline_recording() {
+                            "flex items-center h-6 px-2.5 rounded transition-colors text-[var(--accent)] bg-[var(--surface-hover)] border border-[var(--accent)]/20 text-[11px] font-medium gap-1.5 cursor-pointer"
+                        } else {
+                            "flex items-center h-6 px-2.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] border border-transparent text-[11px] font-medium gap-1.5 cursor-pointer"
+                        },
+                        title: if is_offline_recording() { "Stop Offline Recording" } else { "Start Offline Recording" },
                         onclick: move |_| {
                             let new_state = !is_offline_recording();
                             is_offline_recording.set(new_state);
                             if new_state { action_sender.send(KeyloggerAction::StartOffline); } else { action_sender.send(KeyloggerAction::StopOffline); }
                         },
-                        if is_offline_recording() { CircleCheck { size: 13 } } else { Database { size: 13 } }
-                        if is_offline_recording() { "Recording Active" } else { "Local Log" }
+                        if is_offline_recording() { CircleCheck { size: 12 } } else { Database { size: 12 } }
+                        "Local Log"
                     }
 
-                    div { class: "w-px h-4 bg-[var(--border-subtle)] mx-1" }
+                    div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
 
+                    // Fetch Local Logs Button
                     button {
-                        class: "flex items-center justify-center w-7 h-7 rounded-md transition-all duration-200 bg-transparent border border-transparent text-[var(--text-secondary)] hover:bg-[rgba(255,255,255,0.03)] hover:border-[rgba(255,255,255,0.06)] hover:text-[var(--text-primary)] disabled:opacity-50 cursor-pointer",
+                        class: "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] border border-transparent cursor-pointer disabled:opacity-50",
                         disabled: is_fetching_logs(),
                         title: "Fetch Local Logs",
                         onclick: fetch_logs,
-                        Download { size: 14 }
+                        Download { size: 13 }
                     }
 
+                    // Wipe logs Button
                     button {
-                        class: "flex items-center justify-center w-7 h-7 rounded-md transition-all duration-200 bg-transparent border border-transparent text-[var(--text-secondary)] hover:bg-red-500/10 hover:border-red-500/20 hover:text-red-400 cursor-pointer",
+                        class: "flex items-center justify-center w-6 h-6 rounded transition-colors text-[var(--text-secondary)] hover:bg-red-500/10 hover:text-red-400 border border-transparent cursor-pointer",
                         title: "Wipe all logs",
                         onclick: move |_| {
                             keystrokes_stream.set(String::new());
                             action_sender.send(KeyloggerAction::ClearOfflineLogs);
                             fetched_offline_logs.set(String::new());
                         },
-                        Trash2 { size: 14 }
+                        Trash2 { size: 13 }
                     }
                 }
             }
@@ -917,12 +914,12 @@ pub fn Keylogger(hwid: String) -> Element {
                 // Offline Logs View (Split Panel)
                 if !fetched_offline_logs().is_empty() {
                     div {
-                        class: "flex-1 flex flex-col max-w-[50%] bg-[rgba(255,255,255,0.01)]",
+                        class: "flex-1 flex flex-col max-w-[50%] bg-[rgba(0,0,0,0.15)] border-l border-[var(--border-subtle)]",
                         div {
-                            class: "flex justify-between items-center px-6 py-3 border-b border-[rgba(255,255,255,0.03)] bg-[rgba(255,255,255,0.02)]",
-                            span { class: "text-xs font-semibold tracking-wider text-[var(--text-secondary)]", "LOCAL ARCHIVE" }
+                            class: "flex justify-between items-center px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--surface-glass)]",
+                            span { class: "text-[11px] font-semibold tracking-wider text-[var(--text-secondary)]", "LOCAL ARCHIVE" }
                             button {
-                                class: "text-[10px] text-[var(--text-secondary)] hover:text-white bg-[rgba(255,255,255,0.05)] px-2 py-1 rounded border-none cursor-pointer transition-colors",
+                                class: "text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[rgba(255,255,255,0.04)] hover:bg-[rgba(255,255,255,0.08)] px-2 py-0.5 rounded border border-[var(--border-subtle)] cursor-pointer transition-colors",
                                 onclick: move |_| fetched_offline_logs.set(String::new()),
                                 "CLOSE"
                             }
@@ -1041,6 +1038,31 @@ pub fn Keylogger(hwid: String) -> Element {
                             }
                         }
                     }
+                }
+            }
+            
+            // Status bar
+            div {
+                class: "flex items-center justify-between px-3 py-1.5 bg-[var(--surface-glass)] border-t border-[var(--border-subtle)]",
+                div { class: "flex items-center gap-3",
+                    span { class: "font-mono text-[10px]", style: if ws_connected() { "color: var(--status-online);" } else { "color: var(--text-secondary);" },
+                        if ws_connected() { "● Live Session Connected" } else { "○ Session Disconnected" }
+                    }
+                    div { class: "w-[1px] h-3 mx-1 bg-[var(--border-subtle)]" }
+                    span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                        "Live Buffer: {keystrokes_stream().len()} chars"
+                    }
+                    if !fetched_offline_logs().is_empty() {
+                        div { class: "w-[1px] h-3 mx-1 bg-[var(--border-subtle)]" }
+                        span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                            "Archive Buffer: {fetched_offline_logs().len()} chars"
+                        }
+                    }
+
+
+                }
+                span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                    if is_fetching_logs() { "Fetching logs..." } else { "Idle" }
                 }
             }
             

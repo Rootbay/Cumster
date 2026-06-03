@@ -1,7 +1,8 @@
 use crate::auth_state::AuthState;
 use crate::tab_state::TabState;
+use crate::components::dropdown::{Dropdown, DropdownOption};
 use dioxus::prelude::*;
-use lucide_dioxus::{Mic, MicOff, Square};
+use lucide_dioxus::{Mic, MicOff, Square, ChevronDown, Volume2, Settings2};
 use shared::models::audio::{AudioAction, AudioDevice, AudioResponse};
 
 
@@ -236,78 +237,111 @@ pub fn AudioManager(hwid: String) -> Element {
                                                                  // Boost and clamp visual level
                                                                  const volumeLevel = Math.min(100, Math.round(rms * 450));
                                                                  
-                                                                 // Direct DOM updates for butter-smooth visual latency
-                                                                 const meterBar = document.getElementById("standalone-vu-fill");
-                                                                 const meterValue = document.getElementById("standalone-vu-value");
-                                                                 const audioPulse = document.getElementById("audio-pulse-ring");
-                                                                 
-                                                                 if (meterBar) {{
-                                                                     meterBar.style.width = volumeLevel + "%";
-                                                                     // Dynamic coloring based on volume: green -> yellow -> red
-                                                                     if (volumeLevel < 50) {{
-                                                                         meterBar.style.background = "linear-gradient(90deg, #10b981 0%, #34d399 100%)";
-                                                                     }} else if (volumeLevel < 80) {{
-                                                                         meterBar.style.background = "linear-gradient(90deg, #34d399 0%, #f59e0b 100%)";
-                                                                     }} else {{
-                                                                         meterBar.style.background = "linear-gradient(90deg, #f59e0b 0%, #ef4444 100%)";
-                                                                     }}
-                                                                 }}
-                                                                 if (meterValue) {{
-                                                                     meterValue.textContent = volumeLevel + "%";
-                                                                 }}
-                                                                 if (audioPulse) {{
-                                                                     // Pulsing scale animation based on input volume
-                                                                     const scale = 1.0 + (rms * 0.8);
-                                                                     audioPulse.style.transform = "scale(" + scale + ")";
-                                                                     audioPulse.style.opacity = Math.min(0.8, 0.15 + (rms * 2)).toString();
-                                                                 }}
-                                                                 
-                                                                 const source = audioCtx.createBufferSource();
-                                                                 source.buffer = audioBuffer;
-                                                                 source.connect(audioCtx.destination);
-                                                                 
-                                                                 // Explicitly disconnect the source node when finished playing to reduce memory leaks and GC pressure
-                                                                 source.onended = () => {{
-                                                                     source.disconnect();
-                                                                 }};
-                                                                 
-                                                                 const jitterCushion = 0.12; // 120ms dynamic jitter buffer to absorb packet arrival jitter
-                                                                 const maxDrift = 0.40;      // 400ms max latency threshold before force-resyncing
-                                                                 
-                                                                 if (nextStartTime < audioCtx.currentTime || nextStartTime > audioCtx.currentTime + maxDrift) {{
-                                                                     nextStartTime = audioCtx.currentTime + jitterCushion;
-                                                                 }}
-                                                                 source.start(nextStartTime);
-                                                                 nextStartTime += audioBuffer.duration;
-                                                             }} catch (e) {{
-                                                                 console.error("[Audio] WS playback error:", e);
-                                                             }}
-                                                        }};
-                                                        
-                                                        ws.onclose = () => {{
-                                                             console.log("[Audio] Stream WebSocket disconnected");
-                                                        }};
-                                                        
-                                                        window.__standaloneAudioCleanup = () => {{
-                                                             try {{
-                                                                 ws.close();
-                                                                 if (audioCtx && audioCtx.state !== 'closed') {{
-                                                                     audioCtx.close();
-                                                                 }}
-                                                             }} catch (e) {{}}
-                                                             window.__standaloneAudioCleanup = null;
-                                                             
-                                                             // Reset VU meter DOM
-                                                             const meterBar = document.getElementById("standalone-vu-fill");
-                                                             const meterValue = document.getElementById("standalone-vu-value");
-                                                             const audioPulse = document.getElementById("audio-pulse-ring");
-                                                             if (meterBar) meterBar.style.width = "0%";
-                                                             if (meterValue) meterValue.textContent = "0%";
-                                                             if (audioPulse) {{
-                                                                 audioPulse.style.transform = "scale(1)";
-                                                                 audioPulse.style.opacity = "0";
-                                                             }}
-                                                        }};
+                                                                  // Direct DOM updates for butter-smooth visual latency
+                                                                  const meterBar = document.getElementById("standalone-vu-fill");
+                                                                  const meterValue = document.getElementById("standalone-vu-value");
+                                                                  const vuCore = document.getElementById("standalone-vu-core");
+                                                                  const vuRing1 = document.getElementById("standalone-vu-ring-1");
+                                                                  const vuRing2 = document.getElementById("standalone-vu-ring-2");
+                                                                  const vuRing3 = document.getElementById("standalone-vu-ring-3");
+                                                                  
+                                                                  if (meterBar) {{
+                                                                      meterBar.style.width = volumeLevel + "%";
+                                                                      // Dynamic coloring based on volume: green -> yellow -> red
+                                                                      if (volumeLevel < 50) {{
+                                                                          meterBar.style.background = "linear-gradient(90deg, #10b981 0%, #34d399 100%)";
+                                                                      }} else if (volumeLevel < 80) {{
+                                                                          meterBar.style.background = "linear-gradient(90deg, #34d399 0%, #f59e0b 100%)";
+                                                                      }} else {{
+                                                                          meterBar.style.background = "linear-gradient(90deg, #f59e0b 0%, #ef4444 100%)";
+                                                                      }}
+                                                                  }}
+                                                                  if (meterValue) {{
+                                                                      meterValue.textContent = volumeLevel + "%";
+                                                                  }}
+                                                                  if (vuCore) {{
+                                                                      const scale = 1.0 + (rms * 1.3);
+                                                                      const glow = Math.min(30, 10 + (rms * 100));
+                                                                      vuCore.style.transform = "scale(" + scale + ")";
+                                                                      vuCore.style.boxShadow = "0 0 " + glow + "px rgba(255, 123, 36, " + Math.min(1.0, 0.4 + (rms * 3)) + ")";
+                                                                  }}
+                                                                  if (vuRing1) {{
+                                                                      const scale = 1.0 + (rms * 1.5);
+                                                                      vuRing1.style.transform = "scale(" + scale + ")";
+                                                                      vuRing1.style.opacity = Math.min(0.8, 0.2 + (rms * 2.5)).toString();
+                                                                  }}
+                                                                  if (vuRing2) {{
+                                                                      const scale = 1.0 + (rms * 2.0);
+                                                                      vuRing2.style.transform = "scale(" + scale + ")";
+                                                                      vuRing2.style.opacity = Math.min(0.6, 0.1 + (rms * 1.8)).toString();
+                                                                  }}
+                                                                  if (vuRing3) {{
+                                                                      const scale = 1.0 + (rms * 2.6);
+                                                                      vuRing3.style.transform = "scale(" + scale + ")";
+                                                                      vuRing3.style.opacity = Math.min(0.4, 0.05 + (rms * 1.2)).toString();
+                                                                  }}
+                                                                  
+                                                                  const source = audioCtx.createBufferSource();
+                                                                  source.buffer = audioBuffer;
+                                                                  source.connect(audioCtx.destination);
+                                                                  
+                                                                  // Explicitly disconnect the source node when finished playing to reduce memory leaks and GC pressure
+                                                                  source.onended = () => {{
+                                                                      source.disconnect();
+                                                                  }};
+                                                                  
+                                                                  const jitterCushion = 0.12; // 120ms dynamic jitter buffer to absorb packet arrival jitter
+                                                                  const maxDrift = 0.40;      // 400ms max latency threshold before force-resyncing
+                                                                  
+                                                                  if (nextStartTime < audioCtx.currentTime || nextStartTime > audioCtx.currentTime + maxDrift) {{
+                                                                      nextStartTime = audioCtx.currentTime + jitterCushion;
+                                                                  }}
+                                                                  source.start(nextStartTime);
+                                                                  nextStartTime += audioBuffer.duration;
+                                                              }} catch (e) {{
+                                                                  console.error("[Audio] WS playback error:", e);
+                                                              }}
+                                                         }};
+                                                         
+                                                         ws.onclose = () => {{
+                                                              console.log("[Audio] Stream WebSocket disconnected");
+                                                         }};
+                                                         
+                                                         window.__standaloneAudioCleanup = () => {{
+                                                              try {{
+                                                                  ws.close();
+                                                                  if (audioCtx && audioCtx.state !== 'closed') {{
+                                                                      audioCtx.close();
+                                                                  }}
+                                                              }} catch (e) {{}}
+                                                              window.__standaloneAudioCleanup = null;
+                                                              
+                                                              // Reset VU meter DOM
+                                                              const meterBar = document.getElementById("standalone-vu-fill");
+                                                              const meterValue = document.getElementById("standalone-vu-value");
+                                                              const vuCore = document.getElementById("standalone-vu-core");
+                                                              const vuRing1 = document.getElementById("standalone-vu-ring-1");
+                                                              const vuRing2 = document.getElementById("standalone-vu-ring-2");
+                                                              const vuRing3 = document.getElementById("standalone-vu-ring-3");
+                                                              if (meterBar) meterBar.style.width = "0%";
+                                                              if (meterValue) meterValue.textContent = "0%";
+                                                              if (vuCore) {{
+                                                                  vuCore.style.transform = "scale(1)";
+                                                                  vuCore.style.boxShadow = "0 0 10px rgba(255, 123, 36, 0.4)";
+                                                              }}
+                                                              if (vuRing1) {{
+                                                                  vuRing1.style.transform = "scale(1)";
+                                                                  vuRing1.style.opacity = "0";
+                                                              }}
+                                                              if (vuRing2) {{
+                                                                  vuRing2.style.transform = "scale(1)";
+                                                                  vuRing2.style.opacity = "0";
+                                                              }}
+                                                              if (vuRing3) {{
+                                                                  vuRing3.style.transform = "scale(1)";
+                                                                  vuRing3.style.opacity = "0";
+                                                              }}
+                                                         }};
                                                         "#,
                                                         sample_rate = sample_rate,
                                                         channels = channels,
@@ -384,9 +418,34 @@ pub fn AudioManager(hwid: String) -> Element {
 
     let start_audio_btn = start_audio.clone();
 
+    let type_options = vec![
+        DropdownOption::new("input", "Microphone"),
+        DropdownOption::new("output", "System Audio"),
+    ];
+
+    let selected_type_id = if stream_input_selected() { "input" } else { "output" };
+
+    let device_options: Vec<DropdownOption> = if audio_devices.read().is_empty() {
+        vec![DropdownOption::new("", "Loading devices...")]
+    } else if stream_input_selected() {
+        audio_devices.read().iter().filter(|d| d.is_input).map(|d| {
+            DropdownOption::new(d.name.clone(), d.name.clone())
+        }).collect()
+    } else {
+        audio_devices.read().iter().filter(|d| !d.is_input).map(|d| {
+            DropdownOption::new(d.name.clone(), d.name.clone())
+        }).collect()
+    };
+
+    let selected_device_id = if stream_input_selected() {
+        selected_input().unwrap_or_default()
+    } else {
+        selected_output().unwrap_or_default()
+    };
+
     rsx! {
         div {
-            class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-transparent",
+            class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-[#0a0a0f]",
             
             // Toolbar
             div {
@@ -407,49 +466,49 @@ pub fn AudioManager(hwid: String) -> Element {
                     class: "flex items-center gap-2",
                     
                     if !is_listening() {
-                        select {
-                            class: "bg-transparent text-[10px] px-2 py-1 rounded border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
-                            onchange: move |evt| {
-                                let val = evt.value();
-                                if val == "input" {
+                        // Type Selection Dropdown (Mic vs System Audio)
+                        Dropdown {
+                            options: type_options,
+                            selected_id: selected_type_id.to_string(),
+                            button_class: "flex items-center justify-center h-6 px-1.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)] font-medium text-[11px] gap-1.5".to_string(),
+                            custom_button_content: rsx! { 
+                                div { class: "flex items-center gap-1",
+                                    Settings2 { size: 13 }
+                                    ChevronDown { size: 12, class: "opacity-60" }
+                                }
+                            },
+                            menu_width: "150px".to_string(),
+                            on_select: move |id: String| {
+                                if id == "input" {
                                     stream_input_selected.set(true);
                                 } else {
                                     stream_input_selected.set(false);
                                 }
-                            },
-                            option { value: "input", "Microphone" }
-                            option { value: "output", "System Audio" }
+                            }
                         }
                         
-                        select {
-                            class: "bg-transparent text-[10px] px-2 py-1 rounded border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] w-[150px] truncate",
-                            disabled: audio_devices.read().is_empty(),
-                            onchange: move |evt| {
-                                if stream_input_selected() {
-                                    selected_input.set(Some(evt.value()));
-                                } else {
-                                    selected_output.set(Some(evt.value()));
+                        // Device Dropdown
+                        Dropdown {
+                            options: device_options,
+                            selected_id: selected_device_id.clone(),
+                            button_class: "flex items-center justify-center h-6 px-1.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)]".to_string(),
+                            custom_button_content: rsx! { 
+                                div { class: "flex items-center gap-1",
+                                    if stream_input_selected() {
+                                        Mic { size: 13 }
+                                    } else {
+                                        Volume2 { size: 13 }
+                                    }
+                                    ChevronDown { size: 12, class: "opacity-60" }
                                 }
                             },
-                            if audio_devices.read().is_empty() {
-                                option { value: "", "Loading devices..." }
-                            } else {
+                            menu_width: "250px".to_string(),
+                            disabled: audio_devices.read().is_empty(),
+                            on_select: move |id: String| {
                                 if stream_input_selected() {
-                                    for dev in audio_devices.read().iter().filter(|d| d.is_input) {
-                                        option {
-                                            value: "{dev.name}",
-                                            selected: selected_input.read().as_deref() == Some(dev.name.as_str()),
-                                            "{dev.name}"
-                                        }
-                                    }
+                                    selected_input.set(Some(id));
                                 } else {
-                                    for dev in audio_devices.read().iter().filter(|d| !d.is_input) {
-                                        option {
-                                            value: "{dev.name}",
-                                            selected: selected_output.read().as_deref() == Some(dev.name.as_str()),
-                                            "{dev.name}"
-                                        }
-                                    }
+                                    selected_output.set(Some(id));
                                 }
                             }
                         }
@@ -462,13 +521,16 @@ pub fn AudioManager(hwid: String) -> Element {
                         }
                     }
                     
+                    div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
+                    
+                    // Listen/Stop Toggle Button
                     button {
-                        class: "flex items-center gap-1.5 px-3 py-1 rounded text-[10px] font-medium transition-colors border-none outline-none cursor-pointer",
-                        style: if is_listening() {
-                            "background: rgba(255, 51, 51, 0.15); color: var(--severity-high);"
+                        class: if is_listening() {
+                            "flex items-center h-6 px-2.5 rounded transition-colors text-[var(--accent)] bg-[var(--surface-hover)] border border-[var(--accent)]/20 text-[11px] font-medium gap-1.5 cursor-pointer"
                         } else {
-                            "background: var(--accent-dim); color: var(--accent);"
+                            "flex items-center h-6 px-2.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] border border-transparent text-[11px] font-medium gap-1.5 cursor-pointer"
                         },
+                        title: if is_listening() { "Stop Listening" } else { "Start Listening" },
                         disabled: audio_devices.read().is_empty() && !is_listening(),
                         onclick: move |_| {
                             if is_listening() {
@@ -496,17 +558,6 @@ pub fn AudioManager(hwid: String) -> Element {
                 }
             }
 
-            if let Some(msg) = status_msg() {
-                div {
-                    class: if is_error() {
-                        "px-4 py-2 bg-[rgba(239,68,68,0.1)] border-b border-[rgba(239,68,68,0.2)] text-[#ef4444] text-[13px]"
-                    } else {
-                        "px-4 py-2 bg-[rgba(217,119,6,0.1)] border-b border-[rgba(217,119,6,0.2)] text-[#d97706] text-[13px]"
-                    },
-                    "{msg}"
-                }
-            }
-
             // Stream Visualizer
             div {
                 class: "flex-1 flex flex-col items-center justify-center p-4 bg-[#0a0a0f]",
@@ -516,13 +567,36 @@ pub fn AudioManager(hwid: String) -> Element {
                     style: "width: 100%; max-width: 600px; height: 300px;",
                     
                     if is_listening() {
+                        // Concentric visualizer wrapper
                         div {
-                            id: "audio-pulse-ring",
-                            class: "absolute w-32 h-32 rounded-full border border-[var(--accent)] transition-all duration-[50ms]",
-                            style: "opacity: 0; transform: scale(1);"
+                            class: "relative flex items-center justify-center w-36 h-36 mb-4 z-10",
+                            
+                            // Ring 3 (Outer)
+                            div {
+                                id: "standalone-vu-ring-3",
+                                class: "absolute rounded-full border border-[var(--accent)]/10 transition-all duration-[50ms]",
+                                style: "width: 144px; height: 144px; opacity: 0; transform: scale(1);"
+                            }
+                            // Ring 2 (Middle)
+                            div {
+                                id: "standalone-vu-ring-2",
+                                class: "absolute rounded-full border border-[var(--accent)]/20 transition-all duration-[50ms]",
+                                style: "width: 108px; height: 108px; opacity: 0; transform: scale(1);"
+                            }
+                            // Ring 1 (Inner)
+                            div {
+                                id: "standalone-vu-ring-1",
+                                class: "absolute rounded-full border border-[var(--accent)]/30 transition-all duration-[50ms]",
+                                style: "width: 72px; height: 72px; opacity: 0; transform: scale(1);"
+                            }
+                            
+                            // Core glowing orb
+                            div {
+                                id: "standalone-vu-core",
+                                class: "rounded-full transition-all duration-[50ms] z-10",
+                                style: "width: 40px; height: 40px; background: radial-gradient(circle, var(--accent) 0%, rgba(255, 123, 36, 0.4) 100%); box-shadow: 0 0 10px rgba(255, 123, 36, 0.4);"
+                            }
                         }
-                        
-                        Mic { size: 48, style: "color: var(--accent); margin-bottom: 2rem; z-index: 10;" }
                         
                         div {
                             class: "w-3/4 h-2 bg-[#1a1a1a] rounded-full overflow-hidden relative z-10",
@@ -547,6 +621,39 @@ pub fn AudioManager(hwid: String) -> Element {
                             class: "text-[10px] text-[var(--text-secondary)] opacity-60 mt-1",
                             "Select an input and click Listen"
                         }
+                    }
+                }
+            }
+            
+            // Status bar
+            div {
+                class: "flex items-center justify-between px-3 py-1.5 bg-[var(--surface-glass)] border-t border-[var(--border-subtle)]",
+                div { class: "flex items-center gap-3",
+                    span { class: "font-mono text-[10px]", style: if is_listening() { "color: var(--status-online);" } else { "color: var(--text-secondary);" },
+                        if is_listening() { "● Connected" } else { "○ Disconnected" }
+                    }
+                    if is_listening() {
+                        div { class: "w-[1px] h-3 mx-1 bg-[var(--border-subtle)]" }
+                        span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                            if stream_input_selected() { "Microphone" } else { "System Audio" }
+                        }
+                        div { class: "w-[1px] h-3 mx-1 bg-[var(--border-subtle)]" }
+                        span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                            "{selected_device_id}"
+                        }
+                    }
+                }
+                span { class: "font-mono text-[10px] text-[var(--text-secondary)] flex items-center gap-1.5",
+                    if loading_devices() {
+                        div { class: "w-3 h-3 rounded-full border border-t-transparent border-[var(--accent)] animate-spin" }
+                        span { "Loading hardware..." }
+                    } else if let Some(msg) = status_msg() {
+                        span {
+                            class: if is_error() { "text-red-400 font-semibold" } else { "text-amber-400" },
+                            "{msg}"
+                        }
+                    } else {
+                        span { if is_listening() { "Streaming" } else { "Idle" } }
                     }
                 }
             }

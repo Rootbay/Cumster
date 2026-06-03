@@ -2,7 +2,7 @@ use crate::auth_state::AuthState;
 use crate::components::{VideoCanvas, dropdown::{Dropdown, DropdownOption}};
 use crate::tab_state::TabState;
 use dioxus::prelude::*;
-use lucide_dioxus::{Camera, Square, Video};
+use lucide_dioxus::{Camera, Square, Video, ChevronDown, Zap};
 use shared::models::webcam::*;
 use shared::models::client::ClientInfo;
 
@@ -232,9 +232,14 @@ pub fn Webcam(
         }
     };
 
+    let device_name = devices().iter()
+        .find(|d| d.index == selected_device())
+        .map(|d| d.name.clone())
+        .unwrap_or_else(|| "Webcam".to_string());
+
     rsx! {
         div {
-            class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-transparent",
+            class: "h-full flex flex-col font-['Inter'] text-[var(--text-primary)] bg-[#0a0a0f]",
             
             // Toolbar
             div {
@@ -253,6 +258,8 @@ pub fn Webcam(
                 // Right Side (Controls)
                 div {
                     class: "flex items-center gap-2",
+                    
+                    // Device Dropdown
                     Dropdown {
                         options: if devices().is_empty() {
                             vec![DropdownOption::new("0", "No webcams found")]
@@ -260,7 +267,13 @@ pub fn Webcam(
                             devices().iter().map(|d| DropdownOption::new(d.index.to_string(), d.name.clone())).collect()
                         },
                         selected_id: selected_device().to_string(),
-                        button_class: "flex items-center justify-between min-w-[150px] max-w-[200px] h-[26px] bg-transparent text-[11px] px-2 rounded border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)] transition-colors".to_string(),
+                        button_class: "flex items-center justify-center h-6 px-1.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)]".to_string(),
+                        custom_button_content: rsx! { 
+                            div { class: "flex items-center gap-1",
+                                Camera { size: 13 }
+                                ChevronDown { size: 12, class: "opacity-60" }
+                            }
+                        },
                         menu_width: "250px".to_string(),
                         disabled: devices().is_empty(),
                         on_select: {
@@ -273,6 +286,7 @@ pub fn Webcam(
                         }
                     }
                     
+                    // FPS Dropdown
                     Dropdown {
                         options: vec![
                             DropdownOption::new("15", "15 FPS"),
@@ -280,7 +294,13 @@ pub fn Webcam(
                             DropdownOption::new("60", "60 FPS"),
                         ],
                         selected_id: target_fps().to_string(),
-                        button_class: "flex items-center justify-between min-w-[80px] h-[26px] bg-transparent text-[11px] px-2 rounded border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)] transition-colors".to_string(),
+                        button_class: "flex items-center justify-center h-6 px-1.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent)]".to_string(),
+                        custom_button_content: rsx! { 
+                            div { class: "flex items-center gap-1",
+                                Zap { size: 13 }
+                                ChevronDown { size: 12, class: "opacity-60" }
+                            }
+                        },
                         menu_width: "100px".to_string(),
                         on_select: {
                             let mut tf = target_fps;
@@ -292,13 +312,16 @@ pub fn Webcam(
                         }
                     }
                     
+                    div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
+                    
+                    // Start/Stop Toggle Button
                     button {
-                        class: "flex items-center gap-1.5 px-3 py-1 rounded text-[10px] font-medium transition-colors border-none outline-none cursor-pointer",
-                        style: if is_connected() {
-                            "background: rgba(255, 51, 51, 0.15); color: var(--severity-high);"
+                        class: if is_connected() {
+                            "flex items-center h-6 px-2.5 rounded transition-colors text-[var(--accent)] bg-[var(--surface-hover)] border border-[var(--accent)]/20 text-[11px] font-medium gap-1.5 cursor-pointer"
                         } else {
-                            "background: var(--accent-dim); color: var(--accent);"
+                            "flex items-center h-6 px-2.5 rounded transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] border border-transparent text-[11px] font-medium gap-1.5 cursor-pointer"
                         },
+                        title: if is_connected() { "Stop Camera Stream" } else { "Start Camera Stream" },
                         disabled: devices().is_empty(),
                         onclick: move |_| {
                             if is_connected() {
@@ -320,7 +343,7 @@ pub fn Webcam(
 
             if let Some(err) = error_msg() {
                 div {
-                    class: "px-4 py-2 bg-[rgba(239,68,68,0.1)] border-b border-[rgba(239,68,68,0.2)] text-[#ef4444] text-[13px]",
+                    class: "px-4 py-2 bg-red-500/10 border-b border-red-500/20 text-red-500 text-sm",
                     "{err}"
                 }
             }
@@ -355,6 +378,29 @@ pub fn Webcam(
                             }
                         }
                     }
+                }
+            }
+            
+            // Status bar
+            div {
+                class: "flex items-center justify-between px-3 py-1.5 bg-[var(--surface-glass)] border-t border-[var(--border-subtle)]",
+                div { class: "flex items-center gap-3",
+                    span { class: "font-mono text-[10px]", style: if is_connected() { "color: var(--status-online);" } else { "color: var(--text-secondary);" },
+                        if is_connected() { "● Connected" } else { "○ Disconnected" }
+                    }
+                    if is_connected() {
+                        div { class: "w-[1px] h-3 mx-1 bg-[var(--border-subtle)]" }
+                        span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                            "{device_name}"
+                        }
+                        div { class: "w-[1px] h-3 mx-1 bg-[var(--border-subtle)]" }
+                        span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                            "{target_fps()} FPS"
+                        }
+                    }
+                }
+                span { class: "font-mono text-[10px] text-[var(--text-secondary)]",
+                    if is_connected() { "Streaming" } else { "Idle" }
                 }
             }
         }

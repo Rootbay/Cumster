@@ -249,6 +249,16 @@ impl AudioPlugin {
             let mut local_samples = vec![0.0f32; 8192];
             let mut accumulator = Vec::new();
 
+            let hpf_alpha = 0.944f32; // Cutoff ~150Hz at 16000Hz
+            let mut hpf_state = 0.0f32;
+            let mut prev_input = 0.0f32;
+
+            let lpf_alpha = 0.58f32; // Cutoff ~3500Hz at 16000Hz
+            let mut lpf_state = 0.0f32;
+
+            let mut envelope = 0.0f32;
+            let mut gate_gain = 0.0f32;
+
             loop {
                 // Check for stop signal
                 if rx.try_recv().is_ok() {
@@ -267,12 +277,28 @@ impl AudioPlugin {
                         *sample = filter_state;
                     }
 
-                    // 2. High-Quality Linear Resampler
+                    // 2. High-Quality Linear Resampler with DSP Processing (HPF, LPF, Noise Gate)
                     while resample_phase < count as f64 {
                         let idx = resample_phase as usize;
                         let frac = resample_phase - idx as f64;
                         let next_idx = (idx + 1).min(count - 1);
-                        let val = local_samples[idx] * (1.0 - frac as f32) + local_samples[next_idx] * frac as f32;
+                        let raw_val = local_samples[idx] * (1.0 - frac as f32) + local_samples[next_idx] * frac as f32;
+                        
+                        // Apply HPF (High-Pass Filter) to remove low frequency hum/rumble
+                        hpf_state = hpf_alpha * (hpf_state + raw_val - prev_input);
+                        prev_input = raw_val;
+                        
+                        // Apply LPF (Low-Pass Filter) to remove high frequency hiss
+                        lpf_state = lpf_state + lpf_alpha * (hpf_state - lpf_state);
+                        let filtered_val = lpf_state;
+                        
+                        // Apply Noise Gate to suppress background noise when quiet
+                        let decay = if filtered_val.abs() > envelope { 0.95f32 } else { 0.999f32 };
+                        envelope = envelope * decay + filtered_val.abs() * (1.0 - decay);
+                        
+                        let target_gain = if envelope > 0.015f32 { 1.0f32 } else { 0.0f32 };
+                        gate_gain = gate_gain + 0.01f32 * (target_gain - gate_gain);
+                        let val = filtered_val * gate_gain;
                         
                         let val_i16 = (val.clamp(-1.0, 1.0) * 32767.0) as i16;
                         accumulator.extend_from_slice(&val_i16.to_le_bytes());

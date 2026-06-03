@@ -66,6 +66,42 @@ fn get_gpu() -> Option<String> {
     None
 }
 
+fn get_service_status(svc_name: &str) -> Option<bool> {
+    use windows::Win32::System::Services::{
+        OpenSCManagerW, OpenServiceW, QueryServiceStatus,
+        SC_MANAGER_CONNECT, SERVICE_QUERY_STATUS, SERVICE_STATUS, SERVICE_RUNNING
+    };
+    use windows::core::HSTRING;
+
+    unsafe {
+        let sc_manager = match OpenSCManagerW(None, None, SC_MANAGER_CONNECT) {
+            Ok(h) => h,
+            Err(_) => return None,
+        };
+
+        let svc_name_w = HSTRING::from(svc_name);
+        let service = match OpenServiceW(sc_manager, &svc_name_w, SERVICE_QUERY_STATUS) {
+            Ok(h) => h,
+            Err(_) => {
+                let _ = windows::Win32::System::Services::CloseServiceHandle(sc_manager);
+                return None;
+            }
+        };
+
+        let mut status: SERVICE_STATUS = std::mem::zeroed();
+        let success = QueryServiceStatus(service, &mut status);
+
+        let _ = windows::Win32::System::Services::CloseServiceHandle(service);
+        let _ = windows::Win32::System::Services::CloseServiceHandle(sc_manager);
+
+        if success.is_ok() {
+            Some(status.dwCurrentState == SERVICE_RUNNING)
+        } else {
+            None
+        }
+    }
+}
+
 fn get_antivirus() -> Option<Vec<String>> {
     let mut avs = Vec::new();
     let hk_local_machine = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
@@ -98,11 +134,18 @@ fn get_antivirus() -> Option<Vec<String>> {
             ("CylanceSvc", "CylancePROTECT"),
         ];
         
-        for (svc, name) in known_avs.iter() {
-            if services.open_subkey(svc).is_ok()
-                && !avs.contains(&name.to_string()) {
-                    avs.push(name.to_string());
+        for &(svc, name) in known_avs.iter() {
+            if services.open_subkey(svc).is_ok() {
+                let status_suffix = match get_service_status(svc) {
+                    Some(true) => " (Active)",
+                    Some(false) => " (Inactive)",
+                    None => "",
+                };
+                let full_name = format!("{}{}", name, status_suffix);
+                if !avs.contains(&full_name) {
+                    avs.push(full_name);
                 }
+            }
         }
     }
     

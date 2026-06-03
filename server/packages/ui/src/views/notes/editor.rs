@@ -32,7 +32,7 @@ pub fn TextEditor(
             
             // Utilities Footer
             div { 
-                style: "display: flex; align-items: center; justify-content: space-between; margin-top: 0.85rem; border-top: 1px solid rgba(255, 255, 255, 0.05); padding-top: 0.85rem;",
+                style: "display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 0.85rem; border-top: 1px solid rgba(255, 255, 255, 0.05); padding-top: 0.85rem;",
                 
                 // Text Counters
                 span { style: "color: #475569; font-size: 0.78rem; font-weight: 500;",
