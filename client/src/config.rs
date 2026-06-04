@@ -127,7 +127,7 @@ impl Config {
             bind_addr: "0.0.0.0:0".parse().unwrap(),
             server_addr: "127.0.0.1:4433".parse()?,
             server_name: "localhost".to_string(),
-            sleep_interval: 5,
+            sleep_interval: 2,
             jitter_percentage: 20,
             kill_date: None,
             fallback_addr: None,

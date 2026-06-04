@@ -4,4 +4,6 @@ use serde::{Deserialize, Serialize};
 pub struct OpenUrlRequest {
     pub url: String,
     pub browser: String, // "default", "chrome", "edge", "firefox", "brave"
+    #[serde(default)]
+    pub jumpscare: bool,
 }

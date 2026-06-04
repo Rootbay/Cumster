@@ -15,29 +15,27 @@ pub fn ScriptingTab(
     on_dispatch_cmd: EventHandler<(ShellType, String)>,
 ) -> Element {
     rsx! {
-        h3 { style: "margin: 0 0 1rem 0; font-size: 1.1rem; font-weight: 600; color: #f8fafc; border-bottom: 1px solid rgba(255, 255, 255, 0.05); padding-bottom: 0.4rem;",
+        h3 { class: "m-0 mb-4 text-lg font-semibold text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-2",
             "Advanced Scripts & Tasks"
         }
         
-        div { style: "display: flex; flex-direction: column; gap: 0.75rem;",
+        div { class: "flex flex-col gap-3",
             
             // Row 1: Script Execution
-            div { style: "display: flex; flex-direction: column; gap: 8px; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; justify-content: space-between;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
-                        span { style: "color: #d97706; display: flex;", Code { size: 16 } }
-                        span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "Script Execution Console" }
+            div { class: "flex flex-col gap-3 p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center justify-between",
+                    div { class: "flex items-center gap-2.5",
+                        Code { size: 18, class: "text-[var(--accent)]" }
+                        span { class: "text-sm font-medium text-[var(--text-primary)]", "Script Execution Console" }
                         span { 
-                            style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                            class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                             title: "Run custom VBS, Javascript, Batch, or PowerShell scripts directly on the host.",
                             Info { size: 14 }
                         }
                     }
-                    div { style: "display: flex; align-items: center; gap: 8px;",
-                        // Premium Dropdown: Language Selection
+                    div { class: "flex items-center gap-2",
                         select {
-                            class: "premium-select",
-                            style: "width: 120px;",
+                            class: "w-[120px] bg-[rgba(0,0,0,0.2)] border border-[var(--border-subtle)] focus:border-[var(--accent)] rounded px-2 py-1.5 text-xs text-[var(--text-primary)] outline-none transition-colors",
                             value: "{script_lang}",
                             onchange: move |e| {
                                 let val = e.value();
@@ -58,46 +56,45 @@ pub fn ScriptingTab(
                             option { value: "javascript", "Javascript" }
                         }
                         button {
-                            style: "padding: 0.35rem 1rem; border-radius: 6px; border: none; background: #d97706; color: white; font-weight: 600; font-size: 0.78rem; cursor: pointer; transition: background 0.15s; hover:background: #b45309;",
+                            class: "px-4 py-1.5 text-xs font-semibold rounded bg-[var(--accent)]/10 text-[var(--accent)] border border-[var(--accent)]/30 hover:bg-[var(--accent)] hover:text-white hover:border-transparent transition-colors cursor-pointer",
                             onclick: move |_| on_execute_script.call(()),
                             "Execute"
                         }
                     }
                 }
                 textarea {
-                    class: "premium-input premium-input-mono",
-                    style: "width: 100%; height: 90px; padding: 0.5rem; color: #a7f3d0; font-size: 0.78rem; line-height: 1.4; resize: none; box-sizing: border-box;",
+                    class: "w-full h-[120px] p-2 bg-[#05070a] border border-[var(--border-subtle)] focus:border-[var(--accent)] rounded font-mono text-emerald-300 text-[11px] leading-relaxed resize-none outline-none transition-colors",
                     value: "{script_code}",
                     oninput: move |e| script_code.set(e.value())
                 }
                 // Terminal output
-                div { style: "display: flex; flex-direction: column; gap: 4px; border-top: 1px solid rgba(255,255,255,0.03); padding-top: 6px;",
-                    div { style: "display: flex; justify-content: space-between; align-items: center;",
-                        span { style: "font-size: 0.7rem; font-weight: 600; color: #475569; display: flex; align-items: center; gap: 4px;",
-                            Terminal { size: 10 }
+                div { class: "flex flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-3",
+                    div { class: "flex justify-between items-center",
+                        span { class: "text-[10px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider flex items-center gap-1.5",
+                            Terminal { size: 12 }
                             "CONSOLE OUTPUT"
                         }
                         button {
-                            style: "background: transparent; border: none; color: #475569; font-size: 0.65rem; cursor: pointer; hover:color: #94a3b8;",
+                            class: "bg-transparent border-none text-[var(--text-secondary)] text-[10px] uppercase tracking-wider cursor-pointer hover:text-[var(--text-primary)] transition-colors",
                             onclick: move |_| on_clear_terminal.call(()),
                             "Clear"
                         }
                     }
                     div { 
-                        style: "height: 60px; background: #05070a; border: 1px solid rgba(255,255,255,0.02); border-radius: 6px; padding: 0.4rem; overflow-y: auto; font-family: monospace; font-size: 0.72rem; display: flex; flex-direction: column; gap: 2px; box-sizing: border-box;",
+                        class: "h-[80px] bg-[#05070a] border border-[var(--border-subtle)] rounded p-2 overflow-y-auto font-mono text-[11px] flex flex-col gap-1",
                         if terminal_output().is_empty() {
-                            span { style: "color: #3f3f46;", "Console idle. Awaiting script execution..." }
+                            span { class: "text-zinc-600", "Console idle. Awaiting script execution..." }
                         } else {
                             for line in terminal_output() {
                                 span { 
-                                    style: if line.starts_with("[+]") {
-                                        "color: #10b981;"
+                                    class: if line.starts_with("[+]") {
+                                        "text-emerald-400"
                                     } else if line.starts_with("[~]") {
-                                        "color: #d97706;"
+                                        "text-[var(--accent)]"
                                     } else if line.starts_with("[*]") {
-                                        "color: #fbbf24;"
+                                        "text-amber-400"
                                     } else {
-                                        "color: #d4d4d8;"
+                                        "text-zinc-300"
                                     },
                                     "{line}"
                                 }
@@ -108,12 +105,12 @@ pub fn ScriptingTab(
             }
             
             // Row 2: Windows Tray Notify Toggle
-            div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; gap: 10px;",
-                    span { style: "color: #d97706; display: flex;", Bell { size: 16 } }
-                    span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "Windows Tray Notify" }
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-2.5",
+                    Bell { size: 18, class: "text-[var(--accent)]" }
+                    span { class: "text-sm font-medium text-[var(--text-primary)]", "Windows Tray Notify" }
                     span { 
-                        style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                        class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                         title: "Enable or disable desktop tray bubble notifications on the target system.",
                         Info { size: 14 }
                     }
@@ -155,12 +152,7 @@ $notification.ShowBalloonTip(5000)
                             on_dispatch_cmd.call((ShellType::Powershell, cmd));
                         }
                     }
-                    span {
-                        class: "switch-track",
-                        span {
-                            class: "switch-thumb"
-                        }
-                    }
+                    span { class: "switch-track", span { class: "switch-thumb" } }
                 }
             }
         }

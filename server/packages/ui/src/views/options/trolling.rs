@@ -1,5 +1,7 @@
 use dioxus::prelude::*;
-use lucide_dioxus::{Monitor, Play, Info};
+use lucide_dioxus::{
+    Monitor, Play, Info, Speaker, Globe
+};
 use shared::models::trolling::*;
 use crate::auth_state::AuthState;
 
@@ -19,6 +21,8 @@ pub fn TrollingTab(
     on_toggle_overlay: EventHandler<()>,
 ) -> Element {
     let auth = use_context::<AuthState>();
+    let mut tts_text = use_signal(|| "".to_string());
+    let mut jumpscare_url = use_signal(|| "https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_string());
     let left = overlay_time_left();
     let min = left / 60;
     let sec = left % 60;
@@ -42,36 +46,28 @@ pub fn TrollingTab(
         }
     };
 
-    let fade_style = r#"
-        @keyframes premium-fade {
-            0%, 100% { opacity: 0.4; }
-            50% { opacity: 0.95; }
-        }
-    "#;
-
     rsx! {
-        style { "{fade_style}" }
-        h3 { style: "margin: 0 0 1rem 0; font-size: 1.1rem; font-weight: 600; color: #f8fafc; border-bottom: 1px solid rgba(255, 255, 255, 0.05); padding-bottom: 0.4rem;",
+        h3 { class: "m-0 mb-4 text-lg font-semibold text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-2",
             "Trolling & Mischief Tools"
         }
         
-        div { style: "display: flex; flex-direction: column; gap: 0.75rem;",
+        div { class: "flex flex-col gap-3",
             
             // Row 1: System Overlay Manager
-            div { style: "display: flex; flex-direction: column; gap: 0.75rem; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; justify-content: space-between;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
-                        span { style: "color: #d97706; display: flex;", Monitor { size: 16 } }
-                        span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "System Overlay Lock" }
+            div { class: "flex flex-col gap-3 p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center justify-between",
+                    div { class: "flex items-center gap-2.5",
+                        Monitor { size: 18, class: "text-[var(--accent)]" }
+                        span { class: "text-sm font-medium text-[var(--text-primary)]", "System Overlay Lock" }
                         span { 
-                            style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                            class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                             title: "Lock target monitors with a selected overlay type for a predefined duration.",
                             Info { size: 14 }
                         }
                     }
                     if overlay_active() {
                         span { 
-                            style: "font-size: 0.72rem; padding: 2px 8px; border-radius: 9999px; font-weight: 600; background: rgba(220, 38, 38, 0.15); color: #ef4444; display: inline-flex; align-items: center; gap: 4px;",
+                            class: "text-[11px] px-2 py-0.5 rounded-full font-semibold bg-red-500/15 text-red-400 inline-flex items-center gap-1",
                             if overlay_duration() == 0 {
                                 "Active (Indefinite) 🔴"
                             } else {
@@ -80,10 +76,9 @@ pub fn TrollingTab(
                         }
                     }
                 }
-                div { style: "display: flex; align-items: center; justify-content: flex-end; gap: 8px; width: 100%;",
+                div { class: "flex items-center justify-end gap-2 w-full",
                     select {
-                        class: "premium-select",
-                        style: "width: 140px;",
+                        class: "w-[140px] bg-[rgba(0,0,0,0.2)] border border-[var(--border-subtle)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text-primary)] outline-none transition-colors",
                         value: "{overlay_type}",
                         disabled: overlay_active(),
                         onchange: move |e| overlay_type.set(e.value()),
@@ -92,8 +87,7 @@ pub fn TrollingTab(
                         option { value: "bsod", "Fake BSOD" }
                     }
                     select {
-                        class: "premium-select",
-                        style: "width: 110px;",
+                        class: "w-[110px] bg-[rgba(0,0,0,0.2)] border border-[var(--border-subtle)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text-primary)] outline-none transition-colors",
                         value: "{overlay_duration}",
                         disabled: overlay_active(),
                         onchange: move |e| {
@@ -110,8 +104,8 @@ pub fn TrollingTab(
                         option { value: "1800", "30 minutes" }
                     }
                     button {
-                        style: format!("padding: 0.35rem 0.8rem; border-radius: 6px; border: none; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: background 0.15s; {}",
-                            if overlay_active() { "background: #dc2626; color: white;" } else { "background: #10b981; color: white;" }
+                        class: format!("px-3 py-1 text-xs font-semibold rounded transition-colors border cursor-pointer {}",
+                            if overlay_active() { "bg-red-500/10 text-red-400 border-red-500/20 hover:bg-red-500/20" } else { "bg-[var(--accent)]/10 text-[var(--accent)] border-[var(--accent)]/30 hover:bg-[var(--accent)] hover:text-white hover:border-transparent" }
                         ),
                         onclick: move |_| {
                             on_toggle_overlay.call(());
@@ -122,20 +116,20 @@ pub fn TrollingTab(
             }
             
             // Row 2: Screen Orientation
-            div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; gap: 10px;",
-                    span { style: "color: #d97706; display: flex;", Monitor { size: 16 } }
-                    span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "Screen Orientation" }
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-2.5",
+                    Monitor { size: 18, class: "text-[var(--accent)]" }
+                    span { class: "text-sm font-medium text-[var(--text-primary)]", "Screen Orientation" }
                     span { 
-                        style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                        class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                         title: "Rotate the target monitors display angle remotely.",
                         Info { size: 14 }
                     }
                 }
-                div { style: "display: flex; gap: 4px; background: rgba(0, 0, 0, 0.2); padding: 2px; border-radius: 6px;",
+                div { class: "flex gap-1 bg-black/20 p-1 rounded-md",
                     for rot in [0, 90, 180, 270] {
                         button {
-                            style: format!("padding: 0.25rem 0.6rem; border-radius: 4px; font-size: 0.72rem; font-weight: 600; border: none; cursor: pointer; transition: all 0.15s; {}", if screen_rotation() == rot { "background: #d97706; color: white;" } else { "background: transparent; color: #94a3b8; hover:color: white;" }),
+                            class: format!("px-2 py-1 rounded text-xs font-semibold transition-colors border-none cursor-pointer {}", if screen_rotation() == rot { "bg-[var(--accent)] text-white" } else { "bg-transparent text-[var(--text-secondary)] hover:text-white" }),
                             onclick: {
                                 let dt = dispatch_trolling.clone();
                                 move |_| {
@@ -151,12 +145,12 @@ pub fn TrollingTab(
             }
             
             // Row 3: Taskbar Toggle
-            div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; gap: 10px;",
-                    span { style: "color: #d97706; display: flex;", Monitor { size: 16 } }
-                    span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "Hide System Taskbar" }
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-2.5",
+                    Monitor { size: 18, class: "text-[var(--accent)]" }
+                    span { class: "text-sm font-medium text-[var(--text-primary)]", "Hide System Taskbar" }
                     span { 
-                        style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                        class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                         title: "Remotely hide or show the target operating system taskbar instantly.",
                         Info { size: 14 }
                     }
@@ -177,22 +171,17 @@ pub fn TrollingTab(
                             }
                         }
                     }
-                    span {
-                        class: "switch-track",
-                        span {
-                            class: "switch-thumb"
-                        }
-                    }
+                    span { class: "switch-track", span { class: "switch-thumb" } }
                 }
             }
 
             // Row 4: Desktop Toggle
-            div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; gap: 10px;",
-                    span { style: "color: #d97706; display: flex;", Monitor { size: 16 } }
-                    span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "Hide Desktop Icons" }
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-2.5",
+                    Monitor { size: 18, class: "text-[var(--accent)]" }
+                    span { class: "text-sm font-medium text-[var(--text-primary)]", "Hide Desktop Icons" }
                     span { 
-                        style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                        class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                         title: "Remotely hide or restore all shortcut icons on the target desktop.",
                         Info { size: 14 }
                     }
@@ -213,22 +202,17 @@ pub fn TrollingTab(
                             }
                         }
                     }
-                    span {
-                        class: "switch-track",
-                        span {
-                            class: "switch-thumb"
-                        }
-                    }
+                    span { class: "switch-track", span { class: "switch-thumb" } }
                 }
             }
 
             // Row 5: Input Lock
-            div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; gap: 10px;",
-                    span { style: "color: #d97706; display: flex;", Monitor { size: 16 } }
-                    span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "Physical Input Lock" }
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-2.5",
+                    Monitor { size: 18, class: "text-[var(--accent)]" }
+                    span { class: "text-sm font-medium text-[var(--text-primary)]", "Physical Input Lock" }
                     span { 
-                        style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                        class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                         title: "Disable or enable physical keyboard and mouse input events on the target client computer.",
                         Info { size: 14 }
                     }
@@ -249,46 +233,39 @@ pub fn TrollingTab(
                             }
                         }
                     }
-                    span {
-                        class: "switch-track",
-                        span {
-                            class: "switch-thumb"
-                        }
-                    }
+                    span { class: "switch-track", span { class: "switch-thumb" } }
                 }
             }
             
             // Row 6: Infinite Loops
-            div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; gap: 10px;",
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-2.5",
                     if loop_active() {
                         span {
-                            class: "w-1.5 h-1.5 rounded-full bg-[#d97706] self-center mx-1.5",
-                            style: "box-shadow: 0 0 8px #d97706; animation: premium-fade 1.2s infinite ease-in-out;"
+                            class: "w-1.5 h-1.5 rounded-full bg-[var(--accent)] self-center mx-[3px] animate-pulse shadow-[0_0_8px_var(--accent)]"
                         }
                     } else {
-                        span { style: "color: #d97706; display: flex;", Play { size: 16 } }
+                        Play { size: 18, class: "text-[var(--accent)]" }
                     }
-                    span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "Infinite Loops Preset" }
+                    span { class: "text-sm font-medium text-[var(--text-primary)]", "Infinite Loops Preset" }
                     span { 
-                        style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                        class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                         title: "Trigger continuous client tasks like alert spammers or mouse locks natively.",
                         Info { size: 14 }
                     }
                     select {
-                        class: "premium-select",
-                        style: "width: 140px; margin-left: 8px;",
+                        class: "ml-2 w-[140px] bg-[rgba(0,0,0,0.2)] border border-[var(--border-subtle)] focus:border-[var(--accent)] rounded px-2 py-1 text-xs text-[var(--text-primary)] outline-none transition-colors",
                         value: "{selected_loop}",
                         onchange: move |e| selected_loop.set(e.value()),
                         option { value: "beep", "Infinite Beeps" }
                         option { value: "msgbox", "MessageBox Spam" }
-                        option { value: "mouselock", "Mouse Lock Loop" }
+                        option { value: "crazy_mouse", "Crazy Mouse (Chaos)" }
                         option { value: "cdopen", "Optical Drive Spam" }
                     }
                 }
                 button {
-                    style: format!("padding: 0.35rem 0.8rem; border-radius: 6px; border: none; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: background 0.15s; {}",
-                        if loop_active() { "background: #ea580c; color: white;" } else { "background: #d97706; color: white;" }
+                    class: format!("px-3 py-1.5 text-xs font-semibold rounded transition-colors border cursor-pointer {}",
+                        if loop_active() { "bg-red-500/10 text-red-400 border-red-500/20 hover:bg-red-500/20" } else { "bg-[var(--accent)]/10 text-[var(--accent)] border-[var(--accent)]/30 hover:bg-[var(--accent)] hover:text-white hover:border-transparent" }
                     ),
                     onclick: {
                         let dt = dispatch_trolling.clone();
@@ -300,6 +277,99 @@ pub fn TrollingTab(
                         }
                     },
                     if loop_active() { "Terminate" } else { "Trigger Loop" }
+                }
+            }
+            // Text-to-Speech (TTS)
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-3",
+                    Speaker { size: 16, class: "text-[var(--text-secondary)]" }
+                    div { class: "flex flex-col",
+                        span { class: "text-xs font-semibold text-[var(--text-primary)]", "Text to Speech" }
+                        span { class: "text-[10px] text-[var(--text-secondary)]", "Make the client's computer speak out loud" }
+                    }
+                }
+                div { class: "flex items-center gap-2",
+                    input {
+                        id: "tts-input",
+                        class: "w-[180px] bg-[rgba(0,0,0,0.2)] border border-[var(--border-subtle)] focus:border-[var(--accent)] rounded px-2 py-1.5 text-xs text-[var(--text-primary)] outline-none transition-colors",
+                        placeholder: "I am watching you...",
+                        value: "{tts_text}",
+                        oninput: move |e| tts_text.set(e.value()),
+                    }
+                    button {
+                        class: "px-3 py-1.5 text-xs font-semibold rounded transition-colors border cursor-pointer bg-[var(--accent)]/10 hover:bg-[var(--accent)] hover:text-white text-[var(--accent)] border-[var(--accent)]/30 hover:border-transparent",
+                        onclick: {
+                            let hwid = hwid.clone();
+                            let auth = auth.clone();
+                            move |_| {
+                                let hwid = hwid.clone();
+                                let auth = auth.clone();
+                                let text = tts_text().trim().to_string();
+                                if text.is_empty() { return; }
+                                spawn(async move {
+                                    let api_url = AuthState::api_url();
+                                    if let Some(c) = auth.api_client() {
+                                        let req = shared::models::trolling::TtsRequest {
+                                            text,
+                                        };
+                                        let _ = c.post(format!("{}/api/clients/{}/trolling/tts", api_url, hwid))
+                                            .json(&req)
+                                            .send()
+                                            .await;
+                                    }
+                                });
+                            }
+                        },
+                        "Speak"
+                    }
+                }
+            }
+
+            // URL Jumpscare
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-3",
+                    Globe { size: 16, class: "text-[var(--text-secondary)]" }
+                    div { class: "flex flex-col",
+                        span { class: "text-xs font-semibold text-[var(--text-primary)]", "URL Jumpscare" }
+                        span { class: "text-[10px] text-[var(--text-secondary)]", "Force open a website instantly" }
+                    }
+                }
+                div { class: "flex items-center gap-2",
+                    input {
+                        id: "url-input",
+                        class: "w-[180px] bg-[rgba(0,0,0,0.2)] border border-[var(--border-subtle)] focus:border-[var(--accent)] rounded px-2 py-1.5 text-xs text-[var(--text-primary)] outline-none transition-colors",
+                        placeholder: "https://...",
+                        value: "{jumpscare_url}",
+                        oninput: move |e| jumpscare_url.set(e.value()),
+                    }
+                    button {
+                        class: "px-3 py-1.5 text-xs font-semibold rounded transition-colors border cursor-pointer bg-red-500/10 hover:bg-red-500 hover:text-white text-red-400 border-red-500/20 hover:border-transparent",
+                        onclick: {
+                            let hwid = hwid.clone();
+                            let auth = auth.clone();
+                            move |_| {
+                                let hwid = hwid.clone();
+                                let auth = auth.clone();
+                                let url = jumpscare_url().trim().to_string();
+                                if url.is_empty() { return; }
+                                spawn(async move {
+                                    let api_url = AuthState::api_url();
+                                    if let Some(c) = auth.api_client() {
+                                        let req = shared::models::misc::OpenUrlRequest {
+                                            url,
+                                            browser: "default".to_string(),
+                                            jumpscare: true,
+                                        };
+                                        let _ = c.post(format!("{}/api/clients/{}/openurl", api_url, hwid))
+                                            .json(&req)
+                                            .send()
+                                            .await;
+                                    }
+                                });
+                            }
+                        },
+                        "Launch"
+                    }
                 }
             }
         }

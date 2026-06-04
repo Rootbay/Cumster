@@ -223,6 +223,7 @@ impl Plugin for TrollPlugin {
                     
                     let loop_type = req.loop_type.clone();
                     tokio::spawn(async move {
+                        let mut cd_open = false;
                         while token.load(Ordering::SeqCst) {
                             if loop_type == "msgbox" {
                                 #[cfg(windows)]
@@ -242,8 +243,36 @@ impl Plugin for TrollPlugin {
                                     use windows::Win32::System::Diagnostics::Debug::MessageBeep;
                                     unsafe { let _ = MessageBeep(MESSAGEBOX_STYLE(0xFFFFFFFF)); }
                                 }
+                            } else if loop_type == "crazy_mouse" {
+                                #[cfg(windows)]
+                                {
+                                    use windows::Win32::UI::WindowsAndMessaging::{SetCursorPos, GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+                                    unsafe {
+                                        let w = GetSystemMetrics(SM_CXSCREEN);
+                                        let h = GetSystemMetrics(SM_CYSCREEN);
+                                        // Random coordinate using standard time as seed just for chaos
+                                        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().subsec_nanos();
+                                        let x = (ts % (w as u32).max(1)) as i32;
+                                        let y = ((ts / 100) % (h as u32).max(1)) as i32;
+                                        let _ = SetCursorPos(x, y);
+                                    }
+                                }
+                            } else if loop_type == "cdopen" {
+                                #[cfg(windows)]
+                                {
+                                    use windows::Win32::Media::Multimedia::{mciSendStringW};
+                                    use windows::core::w;
+                                    unsafe {
+                                        if cd_open {
+                                            let _ = mciSendStringW(w!("set cdaudio door closed"), None, None);
+                                        } else {
+                                            let _ = mciSendStringW(w!("set cdaudio door open"), None, None);
+                                        }
+                                        cd_open = !cd_open;
+                                    }
+                                }
                             }
-                            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+                            tokio::time::sleep(tokio::time::Duration::from_millis(if loop_type == "crazy_mouse" { 50 } else if loop_type == "cdopen" { 4000 } else { 100 })).await;
                         }
                     });
                 } else {

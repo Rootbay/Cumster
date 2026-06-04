@@ -30,7 +30,7 @@ pub fn Builder() -> Element {
     let mut server_ip = use_signal(|| "127.0.0.1".to_string());
     let mut server_port = use_signal(|| "4433".to_string());
     let server_name = use_signal(|| "cumster.local".to_string());
-    let mut sleep_interval = use_signal(|| "10".to_string());
+    let mut sleep_interval = use_signal(|| "2".to_string());
     let jitter_pct = use_signal(|| "20".to_string());
     let mut build_target = use_signal(|| "windows-x64".to_string());
 

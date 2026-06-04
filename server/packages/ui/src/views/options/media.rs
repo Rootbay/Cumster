@@ -43,27 +43,25 @@ pub fn MediaTab(
     };
 
     rsx! {
-        h3 { style: "margin: 0 0 1rem 0; font-size: 1.1rem; font-weight: 600; color: #f8fafc; border-bottom: 1px solid rgba(255, 255, 255, 0.05); padding-bottom: 0.4rem;",
+        h3 { class: "m-0 mb-4 text-lg font-semibold text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-2",
             "Audio & Media Configuration"
         }
 
-        div { style: "display: flex; flex-direction: column; gap: 0.75rem;",
+        div { class: "flex flex-col gap-3",
 
             // Row 1: System Volume
-            div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; gap: 10px; flex: 1;",
-                    span { style: "color: #d97706; display: flex;",
-                        Volume2 { size: 16 }
-                    }
-                    span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9; min-width: 90px;",
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-2.5 flex-1",
+                    Volume2 { size: 18, class: "text-[var(--accent)]" }
+                    span { class: "text-sm font-medium text-[var(--text-primary)] min-w-[90px]",
                         "Host Volume"
                     }
                     span {
-                        style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                        class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                         title: "Remotely adjust or completely mute the target client audio system natively.",
                         Info { size: 14 }
                     }
-                    span { style: "font-size: 0.75rem; color: #64748b; margin-left: 8px; min-width: 35px;",
+                    span { class: "text-xs text-[var(--text-secondary)] ml-2 min-w-[35px]",
                         if let Some(vol) = volume_pct() {
                             "{vol}%"
                         } else {
@@ -76,7 +74,7 @@ pub fn MediaTab(
                         max: "100",
                         value: "{volume_pct().unwrap_or(0)}",
                         disabled: "{volume_pct().is_none()}",
-                        style: format!("width: 140px; height: 4px; {}", if volume_pct().is_none() { "cursor: not-allowed; opacity: 0.5;" } else { "cursor: pointer;" }),
+                        class: format!("w-[140px] h-1.5 rounded-full appearance-none outline-none {}", if volume_pct().is_none() { "cursor-not-allowed opacity-50 bg-[var(--surface-hover)]" } else { "cursor-pointer bg-[var(--border-subtle)] accent-[var(--accent)]" }),
                         oninput: move |e| {
                             if let Ok(val) = e.value().parse::<i32>() {
                                 volume_pct.set(Some(val));
@@ -97,14 +95,14 @@ pub fn MediaTab(
                 }
                 button {
                     disabled: "{is_muted().is_none()}",
-                    style: format!(
-                        "padding: 0.35rem 0.8rem; border-radius: 6px; border: none; font-size: 0.78rem; font-weight: 600; display: flex; align-items: center; gap: 4px; transition: background 0.15s; {}",
+                    class: format!(
+                        "flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold transition-colors border cursor-pointer {}",
                         if is_muted().is_none() {
-                            "background: rgba(255,255,255,0.02); color: #475569; cursor: not-allowed; border: 1px solid rgba(255,255,255,0.02);".to_string()
+                            "bg-[var(--surface-hover)] text-[var(--text-secondary)] border-transparent opacity-50 !cursor-not-allowed".to_string()
                         } else if is_muted().unwrap_or(false) {
-                            "background: #dc2626; color: white; cursor: pointer;".to_string()
+                            "bg-red-500/10 text-red-400 border-red-500/20 hover:bg-red-500/20".to_string()
                         } else {
-                            "background: rgba(255,255,255,0.04); color: #94a3b8; border: 1px solid rgba(255,255,255,0.05); cursor: pointer;".to_string()
+                            "bg-[var(--surface-hover)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:border-[var(--text-secondary)]".to_string()
                         },
                     ),
                     onclick: {
@@ -118,7 +116,7 @@ pub fn MediaTab(
                             }
                         }
                     },
-                    VolumeX { size: 12 }
+                    VolumeX { size: 14 }
                     if is_muted().unwrap_or(false) {
                         "MUTED"
                     } else {
@@ -128,20 +126,18 @@ pub fn MediaTab(
             }
 
             // Row 1b: Microphone Volume & Mute
-            div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; gap: 10px; flex: 1;",
-                    span { style: "color: #d97706; display: flex;",
-                        Mic { size: 16 }
-                    }
-                    span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9; min-width: 90px;",
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-2.5 flex-1",
+                    Mic { size: 18, class: "text-[var(--accent)]" }
+                    span { class: "text-sm font-medium text-[var(--text-primary)] min-w-[90px]",
                         "Host Mic"
                     }
                     span {
-                        style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                        class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                         title: "Remotely adjust or completely mute/silence the target client microphone input natively.",
                         Info { size: 14 }
                     }
-                    span { style: "font-size: 0.75rem; color: #64748b; margin-left: 8px; min-width: 35px;",
+                    span { class: "text-xs text-[var(--text-secondary)] ml-2 min-w-[35px]",
                         if let Some(vol) = mic_volume_pct() {
                             "{vol}%"
                         } else {
@@ -154,7 +150,7 @@ pub fn MediaTab(
                         max: "100",
                         value: "{mic_volume_pct().unwrap_or(0)}",
                         disabled: "{mic_volume_pct().is_none()}",
-                        style: format!("width: 140px; height: 4px; {}", if mic_volume_pct().is_none() { "cursor: not-allowed; opacity: 0.5;" } else { "cursor: pointer;" }),
+                        class: format!("w-[140px] h-1.5 rounded-full appearance-none outline-none {}", if mic_volume_pct().is_none() { "cursor-not-allowed opacity-50 bg-[var(--surface-hover)]" } else { "cursor-pointer bg-[var(--border-subtle)] accent-[var(--accent)]" }),
                         oninput: move |e| {
                             if let Ok(val) = e.value().parse::<i32>() {
                                 mic_volume_pct.set(Some(val));
@@ -175,14 +171,14 @@ pub fn MediaTab(
                 }
                 button {
                     disabled: "{mic_is_muted().is_none()}",
-                    style: format!(
-                        "padding: 0.35rem 0.8rem; border-radius: 6px; border: none; font-size: 0.78rem; font-weight: 600; display: flex; align-items: center; gap: 4px; transition: background 0.15s; {}",
+                    class: format!(
+                        "flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold transition-colors border cursor-pointer {}",
                         if mic_is_muted().is_none() {
-                            "background: rgba(255,255,255,0.02); color: #475569; cursor: not-allowed; border: 1px solid rgba(255,255,255,0.02);".to_string()
+                            "bg-[var(--surface-hover)] text-[var(--text-secondary)] border-transparent opacity-50 !cursor-not-allowed".to_string()
                         } else if mic_is_muted().unwrap_or(false) {
-                            "background: #dc2626; color: white; cursor: pointer;".to_string()
+                            "bg-red-500/10 text-red-400 border-red-500/20 hover:bg-red-500/20".to_string()
                         } else {
-                            "background: rgba(255,255,255,0.04); color: #94a3b8; border: 1px solid rgba(255,255,255,0.05); cursor: pointer;".to_string()
+                            "bg-[var(--surface-hover)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:border-[var(--text-secondary)]".to_string()
                         },
                     ),
                     onclick: {
@@ -197,32 +193,30 @@ pub fn MediaTab(
                         }
                     },
                     if mic_is_muted().unwrap_or(false) {
-                        MicOff { size: 12 }
+                        MicOff { size: 14 }
                     } else {
-                        Mic { size: 12 }
+                        Mic { size: 14 }
                     }
                     if mic_is_muted().unwrap_or(false) { "MUTED" } else { "MUTE" }
                 }
             }
 
             // Row 2: Sound Playback
-            div { style: "display: flex; flex-direction: column; gap: 8px; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; justify-content: space-between;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
-                        span { style: "color: #d97706; display: flex;",
-                            Volume2 { size: 16 }
-                        }
-                        span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;",
+            div { class: "flex flex-col gap-3 p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center justify-between",
+                    div { class: "flex items-center gap-2.5",
+                        Volume2 { size: 18, class: "text-[var(--accent)]" }
+                        span { class: "text-sm font-medium text-[var(--text-primary)]",
                             "Sound Playback Trigger"
                         }
                         span {
-                            style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                            class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                             title: "Stream and play a public audio file (WAV/MP3) on target host speakers.",
                             Info { size: 14 }
                         }
                     }
-                    div { style: "display: flex; align-items: center; gap: 12px;",
-                        div { style: "display: flex; align-items: center; gap: 8px;",
+                    div { class: "flex items-center gap-3",
+                        div { class: "flex items-center gap-2",
                             label { class: "switch-container",
                                 input {
                                     r#type: "checkbox",
@@ -237,22 +231,22 @@ pub fn MediaTab(
                             }
                             label {
                                 r#for: "audio_loop_opt",
-                                style: "font-size: 0.78rem; color: #94a3b8; cursor: pointer; user-select: none;",
+                                class: "text-xs text-[var(--text-secondary)] cursor-pointer select-none hover:text-[var(--text-primary)]",
                                 "Repeat"
                             }
                         }
                         if audio_status() != "Stopped" {
-                            span { style: "font-size: 0.76rem; color: #d97706; font-weight: 600; margin-right: 4px; padding: 0.2rem 0.5rem; background: rgba(217, 119, 6, 0.08); border-radius: 4px; border: 1px solid rgba(217, 119, 6, 0.15); animation: pulse 2s infinite;",
+                            span { class: "text-[11px] font-semibold px-2 py-0.5 rounded bg-[var(--accent)]/10 text-[var(--accent)] border border-[var(--accent)]/20 animate-pulse mr-1",
                                 "{audio_status}"
                             }
                         }
                         button {
-                            style: format!(
-                                "display: inline-flex; align-items: center; gap: 4px; padding: 0.35rem 1rem; border-radius: 6px; border: none; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: all 0.15s; {}",
+                            class: format!(
+                                "flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold transition-colors border cursor-pointer {}",
                                 if audio_playing() {
-                                    "background: #dc2626; color: white;"
+                                    "bg-red-500/10 hover:bg-red-500/20 text-red-400 border-red-500/20"
                                 } else {
-                                    "background: #d97706; color: white;"
+                                    "bg-[var(--accent)]/10 hover:bg-[var(--accent)] hover:text-white text-[var(--accent)] border-[var(--accent)]/30 hover:border-transparent"
                                 },
                             ),
                             onclick: move |_| {
@@ -263,9 +257,6 @@ pub fn MediaTab(
                                     let url = audio_url();
                                     let repeat = if audio_repeat() { "true" } else { "false" };
                                     
-                                    // Use System.Media.SoundPlayer for reliable headless execution without window flashing.
-                                    // Download file locally to a temp path so we can cleanly report "Downloading" and "Playing" states,
-                                    // then launch the process completely hidden via WScript.Shell (Window Style 0).
                                     let cmd = format!(
                                         r#"Write-Output 'CUMSTER_AUDIO_STATUS:Downloading'; $url = '{}'; $temp = Join-Path $env:TEMP 'cumster_sound.wav'; try {{ [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri $url -OutFile $temp -ErrorAction Stop; Write-Output 'CUMSTER_AUDIO_STATUS:Playing'; $innerCmd = '[void](\"CumsterSound\"); $p = New-Object System.Media.SoundPlayer; $p.SoundLocation = \"' + $temp + '\"'; if ('{}' -eq 'true') {{ $innerCmd += '; $p.PlayLooping(); while ($true) {{ Start-Sleep -Seconds 1 }}' }} else {{ $innerCmd += '; $p.PlaySync()' }}; $arguments = '-STA -NoProfile -NonInteractive -WindowStyle Hidden -Command \"' + $innerCmd + '\"'; $w = New-Object -ComObject WScript.Shell; $w.Run('powershell.exe ' + $arguments, 0, $false); }} catch {{ Write-Output 'CUMSTER_AUDIO_STATUS:Error'; }}"#,
                                         url,
@@ -278,7 +269,7 @@ pub fn MediaTab(
                                     on_dispatch_cmd.call((ShellType::Powershell, cmd.to_string()));
                                 }
                             },
-                            Play { size: 12 }
+                            Play { size: 14 }
                             if audio_playing() {
                                 "Stop Play"
                             } else {
@@ -287,12 +278,11 @@ pub fn MediaTab(
                         }
                     }
                 }
-                div { style: "display: flex; gap: 8px;",
+                div { class: "flex",
                     input {
                         r#type: "text",
-                        class: "premium-input",
+                        class: "flex-1 bg-[rgba(0,0,0,0.2)] border border-[var(--border-subtle)] focus:border-[var(--accent)] rounded px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] outline-none transition-colors",
                         placeholder: "Input public audio WAV/MP3 URL...",
-                        style: "flex: 1; padding: 0.4rem 0.6rem; font-size: 0.78rem; border-radius: 6px; box-sizing: border-box;",
                         value: "{audio_url}",
                         oninput: move |e| audio_url.set(e.value()),
                     }
@@ -300,27 +290,25 @@ pub fn MediaTab(
             }
 
             // Row 3: Wallpaper changer
-            div { style: "display: flex; flex-direction: column; gap: 8px; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; justify-content: space-between;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
-                        span { style: "color: #d97706; display: flex;",
-                            Monitor { size: 16 }
-                        }
-                        span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;",
+            div { class: "flex flex-col gap-3 p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center justify-between",
+                    div { class: "flex items-center gap-2.5",
+                        Monitor { size: 18, class: "text-[var(--accent)]" }
+                        span { class: "text-sm font-medium text-[var(--text-primary)]",
                             "Desktop Wallpaper Changer"
                         }
                         span {
-                            style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                            class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                             title: "Remotely get, set or wipe the target desktop wallpaper background natively.",
                             Info { size: 14 }
                         }
-                        span { style: "font-size: 0.75rem; color: #64748b; margin-left: 8px; font-family: monospace; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+                        span { class: "text-[10px] text-[var(--text-secondary)] ml-2 font-mono max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap",
                             "({background_status})"
                         }
                     }
-                    div { style: "display: flex; gap: 6px;",
+                    div { class: "flex gap-2",
                         button {
-                            style: "padding: 0.35rem 0.75rem; border: 1px solid rgba(255,255,255,0.05); border-radius: 6px; background: rgba(255,255,255,0.02); color: #94a3b8; font-size: 0.78rem; cursor: pointer; transition: background 0.15s; hover:background: rgba(255,255,255,0.05);",
+                            class: "px-3 py-1.5 rounded bg-[var(--surface-hover)] hover:bg-[var(--surface-hover-dark)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-xs font-semibold transition-colors border border-[var(--border-subtle)] cursor-pointer",
                             onclick: move |_| {
                                 background_status.set("Getting Current Wallpaper...".to_string());
                                 let cmd = "Get-ItemProperty -Path 'HKCU:\\Control Panel\\Desktop\\' -Name Wallpaper | Select-Object -ExpandProperty Wallpaper";
@@ -329,7 +317,7 @@ pub fn MediaTab(
                             "Get Current"
                         }
                         button {
-                            style: "padding: 0.35rem 0.75rem; border: none; border-radius: 6px; background: #d97706; color: white; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: background 0.15s; hover:background: #b45309;",
+                            class: "px-3 py-1.5 rounded bg-[var(--accent)]/10 hover:bg-[var(--accent)] hover:text-white text-[var(--accent)] text-xs font-semibold transition-colors border border-[var(--accent)]/30 hover:border-transparent cursor-pointer",
                             onclick: {
                                 let dt = dispatch_trolling.clone();
                                 move |_| {
@@ -341,7 +329,7 @@ pub fn MediaTab(
                             "Set Wallpaper"
                         }
                         button {
-                            style: "padding: 0.35rem 0.75rem; border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 6px; background: rgba(239, 68, 68, 0.08); color: #ef4444; font-size: 0.78rem; cursor: pointer; transition: background 0.15s; hover:background: rgba(239, 68, 68, 0.15);",
+                            class: "px-3 py-1.5 rounded bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-semibold transition-colors border border-red-500/20 cursor-pointer",
                             onclick: {
                                 let dt = dispatch_trolling.clone();
                                 move |_| {
@@ -354,12 +342,11 @@ pub fn MediaTab(
                         }
                     }
                 }
-                div { style: "display: flex; gap: 8px;",
+                div { class: "flex",
                     input {
                         r#type: "text",
-                        class: "premium-input",
+                        class: "flex-1 bg-[rgba(0,0,0,0.2)] border border-[var(--border-subtle)] focus:border-[var(--accent)] rounded px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] outline-none transition-colors",
                         placeholder: "Input public image URL (JPG/PNG)...",
-                        style: "flex: 1; padding: 0.4rem 0.6rem; font-size: 0.78rem; border-radius: 6px; box-sizing: border-box;",
                         value: "{background_url}",
                         oninput: move |e| background_url.set(e.value()),
                     }
@@ -367,23 +354,21 @@ pub fn MediaTab(
             }
 
             // Row 4: Text-To-Speech (TTS) Voice Trigger
-            div { style: "display: flex; flex-direction: column; gap: 8px; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; justify-content: space-between;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
-                        span { style: "color: #d97706; display: flex;",
-                            Volume2 { size: 16 }
-                        }
-                        span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;",
+            div { class: "flex flex-col gap-3 p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center justify-between",
+                    div { class: "flex items-center gap-2.5",
+                        Volume2 { size: 18, class: "text-[var(--accent)]" }
+                        span { class: "text-sm font-medium text-[var(--text-primary)]",
                             "Text-To-Speech Voice"
                         }
                         span {
-                            style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                            class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                             title: "Remotely make the target system read a custom message aloud using native Windows SAPI.",
                             Info { size: 14 }
                         }
                     }
                     button {
-                        style: "padding: 0.35rem 1rem; border-radius: 6px; border: none; background: #d97706; color: white; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: background 0.15s; hover:background: #b45309;",
+                        class: "px-4 py-1.5 rounded bg-[var(--accent)]/10 hover:bg-[var(--accent)] hover:text-white text-[var(--accent)] text-xs font-semibold transition-colors border border-[var(--accent)]/30 hover:border-transparent cursor-pointer",
                         onclick: {
                             let dt = dispatch_trolling.clone();
                             move |_| {
@@ -394,12 +379,11 @@ pub fn MediaTab(
                         "Speak"
                     }
                 }
-                div { style: "display: flex; gap: 8px;",
+                div { class: "flex",
                     input {
                         r#type: "text",
-                        class: "premium-input",
+                        class: "flex-1 bg-[rgba(0,0,0,0.2)] border border-[var(--border-subtle)] focus:border-[var(--accent)] rounded px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] outline-none transition-colors",
                         placeholder: "Type a message for target to speak aloud...",
-                        style: "flex: 1; padding: 0.4rem 0.6rem; font-size: 0.78rem; border-radius: 6px; box-sizing: border-box;",
                         value: "{tts_text}",
                         oninput: move |e| tts_text.set(e.value()),
                     }

@@ -30,7 +30,6 @@ pub fn Options(hwid: String) -> Element {
     let system_status = use_signal(|| "Normal Operation".to_string());
     let mut updates_enabled = use_signal(|| true);
     let mut caps_lock_on = use_signal(|| false);
-    let cd_tray_open = use_signal(|| false);
 
     // 2. Trolling & Unified Overlay State
     let overlay_type = use_signal(|| "black".to_string()); // "black" or "updates"
@@ -388,68 +387,66 @@ pub fn Options(hwid: String) -> Element {
 
     rsx! {
         div { 
-            style: "display: flex; height: 100%; width: 100%; background: transparent; color: var(--text); font-family: 'Inter', sans-serif; overflow: hidden; box-sizing: border-box;",
+            class: "flex flex-col h-full w-full bg-[#0a0a0f] text-[var(--text-primary)] font-['Inter'] overflow-hidden",
             
-            // Left Sidebar Navigation
-            div { 
-                style: "width: 200px; border-right: 1px solid var(--border); background: rgba(0,0,0,0.25); backdrop-filter: blur(20px); padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box;",
+            // Top Toolbar Navigation
+            div {
+                class: "flex items-center justify-between px-3 py-2 bg-[var(--surface-glass)] border-b border-[var(--border-subtle)]",
                 
-                // Top Tab list
-                div { style: "display: flex; flex-direction: column; gap: 6px;",
-                    div { style: "margin-bottom: 1.5rem; display: flex; align-items: center; gap: 8px;",
-                        span { style: "color: #d97706;", Settings2 { size: 18 } }
-                        h2 { style: "margin: 0; font-size: 0.95rem; font-weight: 700; background: linear-gradient(135deg, #f8fafc, #d97706); -webkit-background-clip: text; -webkit-text-fill-color: transparent;",
-                            "Client Controls"
-                        }
-                    }
-                    
-                    button {
-                        style: format!("display: flex; align-items: center; gap: 8px; padding: 0.6rem 0.75rem; border-radius: 6px; border: none; font-size: 0.8rem; font-weight: 500; text-align: left; cursor: pointer; transition: all 0.15s; {}",
-                            if active_tab() == "system" { "background: #d97706; color: white; box-shadow: 0 4px 10px rgba(2, 132, 199, 0.25);" } else { "background: transparent; color: #94a3b8; hover:background: rgba(255,255,255,0.02); hover:color: #f8fafc;" }
-                        ),
-                        onclick: move |_| active_tab.set("system".to_string()),
-                        HardDrive { size: 14 }
-                        "System Actions"
-                    }
-                    
-                    button {
-                        style: format!("display: flex; align-items: center; gap: 8px; padding: 0.6rem 0.75rem; border-radius: 6px; border: none; font-size: 0.8rem; font-weight: 500; text-align: left; cursor: pointer; transition: all 0.15s; {}",
-                            if active_tab() == "trolling" { "background: #d97706; color: white; box-shadow: 0 4px 10px rgba(2, 132, 199, 0.25);" } else { "background: transparent; color: #94a3b8; hover:background: rgba(255,255,255,0.02); hover:color: #f8fafc;" }
-                        ),
-                        onclick: move |_| active_tab.set("trolling".to_string()),
-                        TriangleAlert { size: 14 }
-                        "Trolling & Fun"
-                    }
-                    
-                    button {
-                        style: format!("display: flex; align-items: center; gap: 8px; padding: 0.6rem 0.75rem; border-radius: 6px; border: none; font-size: 0.8rem; font-weight: 500; text-align: left; cursor: pointer; transition: all 0.15s; {}",
-                            if active_tab() == "media" { "background: #d97706; color: white; box-shadow: 0 4px 10px rgba(2, 132, 199, 0.25);" } else { "background: transparent; color: #94a3b8; hover:background: rgba(255,255,255,0.02); hover:color: #f8fafc;" }
-                        ),
-                        onclick: move |_| active_tab.set("media".to_string()),
-                        Volume2 { size: 14 }
-                        "Audio & Media"
-                    }
-                    
-                    button {
-                        style: format!("display: flex; align-items: center; gap: 8px; padding: 0.6rem 0.75rem; border-radius: 6px; border: none; font-size: 0.8rem; font-weight: 500; text-align: left; cursor: pointer; transition: all 0.15s; {}",
-                            if active_tab() == "scripting" { "background: #d97706; color: white; box-shadow: 0 4px 10px rgba(2, 132, 199, 0.25);" } else { "background: transparent; color: #94a3b8; hover:background: rgba(255,255,255,0.02); hover:color: #f8fafc;" }
-                        ),
-                        onclick: move |_| active_tab.set("scripting".to_string()),
-                        Code { size: 14 }
-                        "Advanced Tools"
+                // Left side: Title + HWID
+                div {
+                    class: "flex items-center gap-3",
+                    Settings2 { size: 13, class: "text-[var(--accent)]" }
+                    span { class: "text-xs font-medium text-[var(--text-primary)]", "Client Controls" }
+                    div { class: "w-[1px] h-3.5 mx-1 bg-[var(--border-subtle)]" }
+                    span {
+                        class: "text-[10px] text-[var(--text-secondary)] font-mono truncate max-w-[120px]",
+                        "{hwid}"
                     }
                 }
                 
-                // Footer details
-                div { style: "display: flex; flex-direction: column; gap: 4px; border-top: 1px solid rgba(255, 255, 255, 0.05); padding-top: 1rem;",
-                    span { style: "font-size: 0.6rem; color: #475569; text-transform: uppercase; font-weight: 600; letter-spacing: 0.5px;", "Active HWID" }
-                    span { style: "font-family: monospace; font-size: 0.68rem; color: #64748b; word-break: break-all;", "{hwid}" }
+                // Right side: Navigation buttons
+                div {
+                    class: "flex items-center gap-2",
+                    
+                    button {
+                        class: format!("flex items-center h-6 px-2.5 rounded transition-colors text-[11px] font-medium gap-1.5 cursor-pointer {}",
+                            if active_tab() == "system" { "text-[var(--accent)] bg-[var(--surface-hover)] border border-[var(--accent)]/20" } else { "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] border border-transparent" }
+                        ),
+                        onclick: move |_| active_tab.set("system".to_string()),
+                        HardDrive { size: 12 }
+                        "System Actions"
+                    }
+                    button {
+                        class: format!("flex items-center h-6 px-2.5 rounded transition-colors text-[11px] font-medium gap-1.5 cursor-pointer {}",
+                            if active_tab() == "trolling" { "text-[var(--accent)] bg-[var(--surface-hover)] border border-[var(--accent)]/20" } else { "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] border border-transparent" }
+                        ),
+                        onclick: move |_| active_tab.set("trolling".to_string()),
+                        TriangleAlert { size: 12 }
+                        "Trolling & Fun"
+                    }
+                    button {
+                        class: format!("flex items-center h-6 px-2.5 rounded transition-colors text-[11px] font-medium gap-1.5 cursor-pointer {}",
+                            if active_tab() == "media" { "text-[var(--accent)] bg-[var(--surface-hover)] border border-[var(--accent)]/20" } else { "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] border border-transparent" }
+                        ),
+                        onclick: move |_| active_tab.set("media".to_string()),
+                        Volume2 { size: 12 }
+                        "Audio & Media"
+                    }
+                    button {
+                        class: format!("flex items-center h-6 px-2.5 rounded transition-colors text-[11px] font-medium gap-1.5 cursor-pointer {}",
+                            if active_tab() == "scripting" { "text-[var(--accent)] bg-[var(--surface-hover)] border border-[var(--accent)]/20" } else { "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] border border-transparent" }
+                        ),
+                        onclick: move |_| active_tab.set("scripting".to_string()),
+                        Code { size: 12 }
+                        "Advanced Tools"
+                    }
                 }
             }
             
             // Main Panel content
             div { 
-                style: "flex: 1; padding: 1.25rem; display: flex; flex-direction: column; overflow-y: auto; background: rgba(0,0,0,0.15); backdrop-filter: blur(10px); box-sizing: border-box;",
+                class: "flex-1 flex flex-col p-6 overflow-y-auto bg-[#0a0a0f]",
                 
                 match active_tab().as_str() {
                     "system" => rsx! {
@@ -458,7 +455,6 @@ pub fn Options(hwid: String) -> Element {
                             system_status,
                             updates_enabled,
                             caps_lock_on,
-                            cd_tray_open,
                             on_delete_connection: move |_| delete_client_connection(),
                             on_dispatch_cmd: move |(shell, cmd)| dispatch_shell_cmd(shell, cmd),
                         }

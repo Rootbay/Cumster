@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use lucide_dioxus::{HardDrive, Settings2, Keyboard, Info};
+use lucide_dioxus::{HardDrive, Settings2, Keyboard, Info, Power};
 use shared::models::shell::ShellType;
 
 #[component]
@@ -8,44 +8,43 @@ pub fn SystemTab(
     system_status: Signal<String>,
     updates_enabled: Signal<bool>,
     caps_lock_on: Signal<bool>,
-    cd_tray_open: Signal<bool>,
     on_delete_connection: EventHandler<()>,
     on_dispatch_cmd: EventHandler<(ShellType, String)>,
 ) -> Element {
     rsx! {
-        h3 { style: "margin: 0 0 1rem 0; font-size: 1.1rem; font-weight: 600; color: #f8fafc; border-bottom: 1px solid rgba(255, 255, 255, 0.05); padding-bottom: 0.4rem;",
+        h3 { class: "m-0 mb-4 text-lg font-semibold text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-2",
             "System Actions & Control"
         }
         
-        div { style: "display: flex; flex-direction: column; gap: 0.75rem;",
+        div { class: "flex flex-col gap-3",
             
             // Row 1: Connection Lifespan
-            div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; gap: 10px;",
-                    span { style: "color: #d97706; display: flex;", HardDrive { size: 16 } }
-                    span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "Client Connection" }
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-2.5",
+                    HardDrive { size: 18, class: "text-[var(--accent)]" }
+                    span { class: "text-sm font-medium text-[var(--text-primary)]", "Client Connection" }
                     span { 
-                        style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                        class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                         title: "Terminate or restore the target client connection lifecycles.",
                         Info { size: 14 }
                      }
                     span { 
-                        style: format!("font-size: 0.72rem; padding: 2px 8px; border-radius: 9999px; margin-left: 8px; font-weight: 500; {}",
-                            if system_status() == "Normal Operation" { "background: rgba(16, 185, 129, 0.1); color: #10b981;" } else { "background: rgba(239, 68, 68, 0.1); color: #ef4444;" }
+                        class: format!("text-[10px] px-2 py-0.5 rounded ml-2 font-semibold uppercase tracking-wider {}",
+                            if system_status() == "Normal Operation" { "bg-emerald-500/10 text-emerald-400" } else { "bg-red-500/10 text-red-400" }
                         ),
                         "{system_status}"
                     }
                 }
-                div { style: "display: flex; gap: 8px;",
+                div { class: "flex gap-2",
                     button {
-                        style: "padding: 0.35rem 0.75rem; border: none; border-radius: 6px; background: #dc2626; color: white; font-weight: 600; font-size: 0.78rem; cursor: pointer; transition: background 0.15s; hover:background: #b91c1c;",
+                        class: "px-3 py-1.5 rounded bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-semibold transition-colors border border-red-500/20 cursor-pointer",
                         onclick: move |_| {
                             on_delete_connection.call(());
                         },
                         "Delete"
                     }
                     button {
-                        style: "padding: 0.35rem 0.75rem; border: 1px solid rgba(16, 185, 129, 0.2); border-radius: 6px; background: rgba(16, 185, 129, 0.08); color: #10b981; font-weight: 600; font-size: 0.78rem; cursor: pointer; transition: all 0.15s; hover:background: rgba(16, 185, 129, 0.15);",
+                        class: "px-3 py-1.5 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-semibold transition-colors border border-emerald-500/20 cursor-pointer",
                         onclick: move |_| system_status.set("Normal Operation".to_string()),
                         "Restore"
                     }
@@ -53,12 +52,12 @@ pub fn SystemTab(
             }
             
             // Row 2: Windows Updates
-            div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; gap: 10px;",
-                    span { style: "color: #d97706; display: flex;", Settings2 { size: 16 } }
-                    span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "Windows Updates" }
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-2.5",
+                    Settings2 { size: 18, class: "text-[var(--accent)]" }
+                    span { class: "text-sm font-medium text-[var(--text-primary)]", "Windows Updates" }
                     span { 
-                        style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                        class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                         title: "Block or allow background Windows Updates from modifying target configurations.",
                         Info { size: 14 }
                     }
@@ -80,22 +79,17 @@ pub fn SystemTab(
                             on_dispatch_cmd.call((ShellType::Powershell, cmd.to_string()));
                         }
                     }
-                    span {
-                        class: "switch-track",
-                        span {
-                            class: "switch-thumb"
-                        }
-                    }
+                    span { class: "switch-track", span { class: "switch-thumb" } }
                 }
             }
             
             // Row 3: Caps Lock
-            div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; gap: 10px;",
-                    span { style: "color: #d97706; display: flex;", Keyboard { size: 16 } }
-                    span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "Caps Lock State" }
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-2.5",
+                    Keyboard { size: 18, class: "text-[var(--accent)]" }
+                    span { class: "text-sm font-medium text-[var(--text-primary)]", "Caps Lock State" }
                     span { 
-                        style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
+                        class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
                         title: "Toggles the target machine's Caps Lock status light and keyboard typing state.",
                         Info { size: 14 }
                     }
@@ -116,48 +110,36 @@ pub fn SystemTab(
                             on_dispatch_cmd.call((ShellType::Powershell, cmd));
                         }
                     }
-                    span {
-                        class: "switch-track",
-                        span {
-                            class: "switch-thumb"
-                        }
-                    }
+                    span { class: "switch-track", span { class: "switch-thumb" } }
                 }
             }
             
-            // Row 4: CD Tray
-            div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 8px;",
-                div { style: "display: flex; align-items: center; gap: 10px;",
-                    span { style: "color: #d97706; display: flex;", HardDrive { size: 16 } }
-                    span { style: "font-size: 0.88rem; font-weight: 500; color: #f1f5f9;", "Optical CD Tray" }
+            // Row 4: Power Controls (Replaces CD Tray)
+            div { class: "flex items-center justify-between p-4 bg-[var(--surface-glass)] border border-[var(--border-subtle)] rounded",
+                div { class: "flex items-center gap-2.5",
+                    Power { size: 18, class: "text-[var(--accent)]" }
+                    span { class: "text-sm font-medium text-[var(--text-primary)]", "Power Controls" }
                     span { 
-                        style: "color: #475569; cursor: help; display: flex; transition: color 0.15s; hover:color: #94a3b8;",
-                        title: "Remotely open or close the optical CD/DVD tray on target host hardware.",
+                        class: "text-[var(--text-secondary)] cursor-help hover:text-[var(--text-primary)] transition-colors",
+                        title: "Instantly change the power state of the target computer.",
                         Info { size: 14 }
                     }
                 }
-                label {
-                    class: "switch-container",
-                    input {
-                        r#type: "checkbox",
-                        class: "switch-input",
-                        checked: cd_tray_open(),
-                        onchange: move |_| {
-                            let next_val = !cd_tray_open();
-                            cd_tray_open.set(next_val);
-                            let cmd = if next_val {
-                                "(New-Object -ComObject WMPlayer.OCX).cdromCollection.Item(0).Eject()"
-                            } else {
-                                "$mci = Add-Type -MemberDefinition '[DllImport(\"winmm.dll\")] public static extern int mciSendString(string lpstrCommand, string lpstrReturnString, int uReturnLength, int hwndCallback);' -Name 'Mci' -Namespace 'Win32' -Passthru -ErrorAction SilentlyContinue; [Win32.Mci]::mciSendString('set cdaudio door closed', $null, 0, 0)"
-                            };
-                            on_dispatch_cmd.call((ShellType::Powershell, cmd.to_string()));
-                        }
+                div { class: "flex gap-2",
+                    button {
+                        class: "px-3 py-1.5 rounded bg-[var(--surface-hover)] hover:bg-[var(--accent)] hover:text-white text-[var(--text-primary)] text-xs font-semibold transition-colors border border-[var(--border-subtle)] hover:border-transparent cursor-pointer",
+                        onclick: move |_| on_dispatch_cmd.call((ShellType::Cmd, "shutdown /l /f".to_string())),
+                        "Logoff"
                     }
-                    span {
-                        class: "switch-track",
-                        span {
-                            class: "switch-thumb"
-                        }
+                    button {
+                        class: "px-3 py-1.5 rounded bg-[var(--surface-hover)] hover:bg-[var(--accent)] hover:text-white text-[var(--text-primary)] text-xs font-semibold transition-colors border border-[var(--border-subtle)] hover:border-transparent cursor-pointer",
+                        onclick: move |_| on_dispatch_cmd.call((ShellType::Cmd, "shutdown /r /t 0 /f".to_string())),
+                        "Reboot"
+                    }
+                    button {
+                        class: "px-3 py-1.5 rounded bg-red-500/10 hover:bg-red-500 hover:text-white text-red-400 text-xs font-semibold transition-colors border border-red-500/20 hover:border-transparent cursor-pointer",
+                        onclick: move |_| on_dispatch_cmd.call((ShellType::Cmd, "shutdown /s /t 0 /f".to_string())),
+                        "Shutdown"
                     }
                 }
             }

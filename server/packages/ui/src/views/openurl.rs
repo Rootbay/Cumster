@@ -120,6 +120,7 @@ pub fn OpenUrl(hwid: String) -> Element {
                     let req = shared::models::misc::OpenUrlRequest {
                         url: target_url,
                         browser,
+                        jumpscare: false,
                     };
 
                     match client
