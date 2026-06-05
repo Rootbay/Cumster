@@ -70,8 +70,8 @@ pub fn Builder() -> Element {
         // This ensures stager's build.rs treats it as a 32-byte ASCII string rather than 16-byte hex.
         format!("{}X", &u[..31])
     });
-    let stager_exec = use_signal(|| "memexec".to_string());
-    let hollow_target = use_signal(|| "C:\\Windows\\System32\\svchost.exe".to_string());
+    let mut stager_exec = use_signal(|| "dropper".to_string());
+    let mut hollow_target = use_signal(|| "C:\\Windows\\System32\\svchost.exe".to_string());
     let stager_debug = use_signal(|| false);
 
     // Build history
@@ -408,7 +408,7 @@ pub fn Builder() -> Element {
                                 label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "IP / DNS" }
                                 input {
                                     r#type: "text",
-                                    value: "{server_ip}",
+                                    value: server_ip,
                                     disabled: is_building(),
                                     oninput: move |e| server_ip.set(e.value().clone()),
                                     class: "w-full px-2 py-1.5 rounded text-[11px] font-mono bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
@@ -418,7 +418,7 @@ pub fn Builder() -> Element {
                                 label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "Port" }
                                 input {
                                     r#type: "text",
-                                    value: "{server_port}",
+                                    value: server_port,
                                     disabled: is_building(),
                                     oninput: move |e| server_port.set(e.value().clone()),
                                     class: "w-full px-2 py-1.5 rounded text-[11px] font-mono bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
@@ -442,7 +442,7 @@ pub fn Builder() -> Element {
                                         label { class: "text-[9px] text-[var(--text-secondary)] block mb-0.5", "Fallback IP / DNS (optional)" }
                                         input {
                                             r#type: "text",
-                                            value: "{fallback_ip}",
+                                            value: fallback_ip,
                                             placeholder: "backup.domain.local",
                                             disabled: is_building(),
                                             oninput: move |e| fallback_ip.set(e.value().clone()),
@@ -458,7 +458,7 @@ pub fn Builder() -> Element {
                                         label { class: "text-[9px] text-[var(--text-secondary)] block mb-0.5", "Fallback Port (optional)" }
                                         input {
                                             r#type: "text",
-                                            value: "{fallback_port}",
+                                            value: fallback_port,
                                             placeholder: "443",
                                             disabled: is_building(),
                                             oninput: move |e| fallback_port.set(e.value().clone()),
@@ -476,10 +476,25 @@ pub fn Builder() -> Element {
                                 label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "Sleep Interval (sec)" }
                                 input {
                                     r#type: "text",
-                                    value: "{sleep_interval}",
+                                    value: sleep_interval,
                                     disabled: is_building(),
                                     oninput: move |e| sleep_interval.set(e.value().clone()),
                                     class: "w-full px-2 py-1.5 rounded text-[11px] font-mono bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
+                                }
+                            }
+                            div {
+                                label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "Stager URL" }
+                                input {
+                                    r#type: "text",
+                                    value: stager_url,
+                                    disabled: is_building(),
+                                    oninput: move |e| stager_url.set(e.value().clone()),
+                                    class: format!("w-full px-2 py-1.5 rounded text-[11px] font-mono bg-transparent border text-[var(--text-primary)] outline-none focus:border-[var(--accent)] {}",
+                                        if stager_url_err.is_some() { "border-red-500/50" } else { "border-[var(--border-subtle)]" }
+                                    ),
+                                }
+                                if let Some(err) = stager_url_err {
+                                    span { class: "text-[8px] text-red-400 mt-0.5 block", "{err}" }
                                 }
                             }
                         }
@@ -516,7 +531,7 @@ pub fn Builder() -> Element {
                                 label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "Output Filename" }
                                 input {
                                     r#type: "text",
-                                    value: "{pe_desc}",
+                                    value: pe_desc,
                                     disabled: is_building(),
                                     oninput: move |e| pe_desc.set(e.value().clone()),
                                     class: "w-full px-2 py-1.5 rounded text-[11px] font-mono bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
@@ -540,7 +555,7 @@ pub fn Builder() -> Element {
                                         label { class: "text-[9px] text-[var(--text-secondary)] block mb-0.5", "Product Name" }
                                         input {
                                             r#type: "text",
-                                            value: "{pe_product}",
+                                            value: pe_product,
                                             disabled: is_building(),
                                             oninput: move |e| pe_product.set(e.value().clone()),
                                             class: "w-full px-1.5 py-1 rounded-sm text-[10px] bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
@@ -550,7 +565,7 @@ pub fn Builder() -> Element {
                                         label { class: "text-[9px] text-[var(--text-secondary)] block mb-0.5", "Company Name" }
                                         input {
                                             r#type: "text",
-                                            value: "{pe_company}",
+                                            value: pe_company,
                                             disabled: is_building(),
                                             oninput: move |e| pe_company.set(e.value().clone()),
                                             class: "w-full px-1.5 py-1 rounded-sm text-[10px] bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
@@ -560,7 +575,7 @@ pub fn Builder() -> Element {
                                         label { class: "text-[9px] text-[var(--text-secondary)] block mb-0.5", "File Version" }
                                         input {
                                             r#type: "text",
-                                            value: "{pe_version}",
+                                            value: pe_version,
                                             disabled: is_building(),
                                             oninput: move |e| pe_version.set(e.value().clone()),
                                             class: format!("w-full px-1.5 py-1 rounded-sm text-[10px] bg-transparent border text-[var(--text-primary)] outline-none focus:border-[var(--accent)] {}",
@@ -575,7 +590,7 @@ pub fn Builder() -> Element {
                                         label { class: "text-[9px] text-[var(--text-secondary)] block mb-0.5", "Icon Path (.ico)" }
                                         input {
                                             r#type: "text",
-                                            value: "{pe_icon}",
+                                            value: pe_icon,
                                             disabled: is_building(),
                                             placeholder: "e.g., C:\\assets\\app.ico",
                                             oninput: move |e| pe_icon.set(e.value().clone()),
@@ -595,11 +610,22 @@ pub fn Builder() -> Element {
                                 label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "File Binder (Optional)" }
                                 input {
                                     r#type: "text",
-                                    value: "{bound_file}",
+                                    value: bound_file,
                                     disabled: is_building(),
                                     placeholder: "e.g., C:\\assets\\decoy.pdf",
                                     oninput: move |e| bound_file.set(e.value().clone()),
                                     class: "w-full px-2 py-1.5 rounded text-[11px] font-mono bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
+                                }
+                            }
+                            
+                            // Execution Method
+                            div {
+                                label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "Execution Method" }
+                                select {
+                                    value: "dropper",
+                                    disabled: true,
+                                    class: "w-full px-2 py-1.5 rounded text-[11px] bg-[var(--surface-solid)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] opacity-75 cursor-not-allowed",
+                                    option { value: "dropper", "Disk Dropper (Safest/Only Supported for Standard PEs)" }
                                 }
                             }
 
@@ -620,7 +646,7 @@ pub fn Builder() -> Element {
                                         label { class: "text-[9px] text-[var(--text-secondary)] block mb-0.5", "Kill Date (optional)" }
                                         input {
                                             r#type: "date",
-                                            value: "{kill_date_str}",
+                                            value: kill_date_str,
                                             disabled: is_building(),
                                             oninput: move |e| kill_date_str.set(e.value().clone()),
                                             class: "w-full px-1.5 py-1 rounded-sm text-[10px] bg-transparent border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
@@ -647,7 +673,7 @@ pub fn Builder() -> Element {
                                         input {
                                             r#type: "number",
                                             min: "1",
-                                            value: "{delay_secs_str}",
+                                            value: delay_secs_str,
                                             placeholder: "e.g., 30",
                                             disabled: is_building(),
                                             oninput: move |e| delay_secs_str.set(e.value().clone()),
@@ -674,7 +700,7 @@ pub fn Builder() -> Element {
                                         label { class: "text-[9px] text-[var(--text-secondary)] block mb-0.5", "Title" }
                                         input {
                                             r#type: "text",
-                                            value: "{msgbox_title_str}",
+                                            value: msgbox_title_str,
                                             placeholder: "Error",
                                             disabled: is_building(),
                                             oninput: move |e| msgbox_title_str.set(e.value().clone()),
@@ -685,7 +711,7 @@ pub fn Builder() -> Element {
                                         label { class: "text-[9px] text-[var(--text-secondary)] block mb-0.5", "Message" }
                                         input {
                                             r#type: "text",
-                                            value: "{msgbox_message_str}",
+                                            value: msgbox_message_str,
                                             placeholder: "The application failed to initialize.",
                                             disabled: is_building(),
                                             oninput: move |e| msgbox_message_str.set(e.value().clone()),
@@ -695,7 +721,7 @@ pub fn Builder() -> Element {
                                     div {
                                         label { class: "text-[9px] text-[var(--text-secondary)] block mb-0.5", "Icon" }
                                         select {
-                                            value: "{msgbox_icon_str}",
+                                            value: msgbox_icon_str,
                                             disabled: is_building(),
                                             onchange: move |e| msgbox_icon_str.set(e.value().clone()),
                                             class: "w-full px-1.5 py-1 rounded-sm text-[10px] bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
@@ -766,7 +792,7 @@ pub fn Builder() -> Element {
                                         div { class: "flex gap-1 items-start", key: "{i}",
                                             div { class: "flex flex-col gap-1 w-1/3",
                                                 select {
-                                                    value: "{cond.ctype}",
+                                                    value: cond.ctype.clone(),
                                                     disabled: is_building(),
                                                     onchange: move |e| {
                                                         let mut list = conditions.write();
@@ -781,7 +807,7 @@ pub fn Builder() -> Element {
                                                     option { value: "Country", "Country" }
                                                 }
                                                 select {
-                                                    value: "{cond.action}",
+                                                    value: cond.action.clone(),
                                                     disabled: is_building(),
                                                     onchange: move |e| {
                                                         let mut list = conditions.write();
@@ -795,7 +821,7 @@ pub fn Builder() -> Element {
                                             div { class: "flex-1 flex flex-col gap-1",
                                                 input {
                                                     r#type: "text",
-                                                    value: "{cond.value}",
+                                                    value: cond.value.clone(),
                                                     placeholder: "e.g., val1, val2",
                                                     disabled: is_building(),
                                                     oninput: move |e| {
@@ -836,7 +862,7 @@ pub fn Builder() -> Element {
                     // Buttons
                     div { class: "flex flex-col gap-2 mt-auto pt-4 border-t border-[var(--border-subtle)]",
                         button {
-                            onclick: move |_| start_build(false),
+                            onclick: move |_| start_build(true),
                             disabled: is_building() || !is_client_valid,
                             class: format!("w-full flex items-center justify-center gap-2 py-2 rounded text-xs font-medium transition-all outline-none border-none cursor-pointer {}",
                                 if is_building() { "bg-[var(--surface-hover)] text-[var(--text-secondary)] opacity-70" } else { "bg-[var(--accent)] text-black" }
