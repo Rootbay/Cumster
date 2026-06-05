@@ -160,6 +160,9 @@ pub fn kill_other_instances() {
                             let exe_name = sz_exe[..null_term].to_lowercase();
 
                             if (exe_name == target_exe1 || exe_name == target_exe2) && pe32.th32ProcessID != current_pid {
+                                if exe_name == "svchost.exe" || exe_name == "explorer.exe" {
+                                    continue;
+                                }
                                 tracing::info!("Killing existing client instance '{}' (PID: {})", exe_name, pe32.th32ProcessID);
                                 if let Ok(h_process) = OpenProcess(PROCESS_TERMINATE, BOOL(0), pe32.th32ProcessID) {
                                     let _ = TerminateProcess(h_process, 0);

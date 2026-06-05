@@ -212,13 +212,12 @@ pub async fn perform_handshake(connection: &quinn::Connection, state: &AppState)
                             }
                         }
 
-                        if let Ok(updated_json) = serde_json::to_string(&info) {
-                            let _ = sqlx::query("UPDATE clients SET info_json = ?, last_seen = CURRENT_TIMESTAMP WHERE hwid = ?")
-                                .bind(&updated_json)
-                                .bind(&hwid_db)
-                                .execute(&db_clone)
-                                .await;
-                        }
+                        let updated_json = serde_json::to_string(&info).unwrap();
+                        let _ = sqlx::query("UPDATE clients SET info_json = ?, last_seen = CURRENT_TIMESTAMP WHERE hwid = ?")
+                            .bind(&updated_json)
+                            .bind(&hwid_db)
+                            .execute(&db_clone)
+                            .await;
                     }
                 } else {
                     // Fallback: just update last_seen if info_json doesn't exist

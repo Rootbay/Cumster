@@ -76,8 +76,17 @@ pub struct Config {
 impl Config {
     pub fn load() -> Result<Self> {
         let magic = b"CUMSTER_CLI_CFG1";
-        if &CONFIG_BLOCK[..16] == magic {
-            let data = &CONFIG_BLOCK[16..];
+        
+        let mut buffer = [0u8; CONFIG_SIZE + 16];
+        unsafe {
+            let src = CONFIG_BLOCK.as_ptr();
+            for i in 0..(CONFIG_SIZE + 16) {
+                buffer[i] = std::ptr::read_volatile(src.add(i));
+            }
+        }
+
+        if &buffer[..16] == magic {
+            let data = &buffer[16..];
             let len = data.iter().position(|&c| c == 0).unwrap_or(data.len());
             if len > 0
                 && let Ok(json_str) = std::str::from_utf8(&data[..len])
