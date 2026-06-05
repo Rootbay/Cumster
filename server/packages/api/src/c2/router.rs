@@ -76,8 +76,8 @@ pub fn handle_incoming_stream(
             // Update in-memory active_clients map immediately
             state.active_clients.insert(hwid_clone.clone(), std::time::Instant::now());
 
-            // Throttle database updates to once every 10 seconds to avoid SQLite write lock overhead
-            if last_db_update.elapsed() >= std::time::Duration::from_secs(10) {
+            // Throttle database updates to once every 5 seconds to avoid SQLite write lock overhead
+            if last_db_update.elapsed() >= std::time::Duration::from_secs(5) {
                 last_db_update = std::time::Instant::now();
                 let db_clone = db.clone();
                 let hwid_db = hwid_clone.clone();

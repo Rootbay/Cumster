@@ -235,8 +235,8 @@ impl WebcamPlugin {
                 frame_count += 1;
 
                 let elapsed = start_time.elapsed();
-                if elapsed < frame_duration {
-                    std::thread::sleep(frame_duration.checked_sub(elapsed).unwrap());
+                if let Some(remaining) = frame_duration.checked_sub(elapsed) {
+                    std::thread::sleep(remaining);
                 }
             }
 

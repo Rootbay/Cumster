@@ -13,12 +13,13 @@ pub async fn dashboard_stats(
         .await
         .map_or(0, |r| r.get("cnt"));
 
-    let online_clients: i64 = sqlx::query(
-        "SELECT COUNT(*) as cnt FROM clients WHERE last_seen > datetime('now', '-60 seconds')",
-    )
-    .fetch_one(&state.db)
-    .await
-    .map_or(0, |r| r.get("cnt"));
+    // Use the in-memory active_clients DashMap for accurate, real-time online count.
+    // This map is updated on every heartbeat and every streaming frame, so it's always
+    // fresh — much more accurate than the SQL last_seen timestamp which has write lag.
+    let now = std::time::Instant::now();
+    let online_clients: i64 = state.active_clients.iter()
+        .filter(|entry| now.duration_since(*entry.value()).as_secs() < 60)
+        .count() as i64;
 
     let pending_tasks: i64 = sqlx::query("SELECT COUNT(*) as cnt FROM pending_tasks")
         .fetch_one(&state.db)

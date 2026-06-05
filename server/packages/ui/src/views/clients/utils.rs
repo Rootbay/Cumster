@@ -11,14 +11,17 @@ pub enum SortColumn {
     Ping,
 }
 
-/// Threshold in seconds — clients not seen within this window are considered offline.
 pub const ONLINE_THRESHOLD_SECS: i64 = 60;
 
-/// Determines if a client is online based on its last_seen timestamp.
-pub fn is_client_online(last_seen: &Option<String>) -> bool {
-    let Some(ts) = last_seen else { return false };
+/// Determines if a client is online based on its last_seen timestamp and sleep interval.
+pub fn is_client_online(client: &shared::models::client::ClientInfo) -> bool {
+    let Some(ref ts) = client.last_seen else { return false };
+    let threshold = client.sleep_interval
+        .map(|s| (s as i64 * 2).max(12))
+        .unwrap_or(ONLINE_THRESHOLD_SECS);
+
     parse_last_seen_age_secs(ts)
-        .map(|age| age < ONLINE_THRESHOLD_SECS)
+        .map(|age| age < threshold)
         .unwrap_or(false)
 }
 

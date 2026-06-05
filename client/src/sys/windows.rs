@@ -244,7 +244,7 @@ pub fn prewarm_cache() {
 /// Gathers the optimal unique system footprint
 pub fn gather_info() -> ClientInfo {
     let sys_lock = SYSTEM.get_or_init(|| Mutex::new(System::new()));
-    let mut sys = sys_lock.lock().unwrap();
+    let mut sys = sys_lock.lock().unwrap_or_else(|e| e.into_inner());
     sys.refresh_memory();
     sys.refresh_cpu_usage();
 
@@ -321,7 +321,7 @@ pub fn gather_info() -> ClientInfo {
     let hwid = hash.to_hex().to_string()[..16].to_uppercase();
 
     let recent_windows = {
-        let mut recent = RECENT_WINDOWS.lock().unwrap();
+        let mut recent = RECENT_WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
         if recent.is_empty() {
             None
         } else {
@@ -368,6 +368,7 @@ pub fn gather_info() -> ClientInfo {
         recent_windows,
         installed_programs: get_installed_programs(),
         default_browser: get_default_browser(),
+        sleep_interval: None,
     }
 }
 
@@ -377,7 +378,7 @@ pub fn gather_heartbeat(hwid: String) -> shared::models::client::HeartbeatData {
         let mut s = sysinfo::System::new();
         s.refresh_cpu_usage(); // prime the cpu usage
         std::sync::Mutex::new(s)
-    }).lock().unwrap();
+    }).lock().unwrap_or_else(|e| e.into_inner());
 
     sys.refresh_memory();
     sys.refresh_cpu_usage();
@@ -388,7 +389,7 @@ pub fn gather_heartbeat(hwid: String) -> shared::models::client::HeartbeatData {
     let active_window = get_active_window_title();
     
     let recent_windows = {
-        let mut recent = RECENT_WINDOWS.lock().unwrap();
+        let mut recent = RECENT_WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
         if recent.is_empty() {
             None
         } else {
@@ -416,22 +417,28 @@ pub fn start_window_watcher() {
     std::thread::spawn(|| {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
-            let _guard = SLEEP_PAUSE.lock().unwrap();
             
-            if let Some(title) = get_active_window_title() {
-                let mut last = LAST_WINDOW_TITLE.lock().unwrap();
-                if last.as_ref() != Some(&title) {
-                    *last = Some(title.clone());
+            // Wrap entire loop body in catch_unwind so a panic here can never
+            // kill this thread or poison the SLEEP_PAUSE mutex (which would
+            // cascade into crashing the main beacon loop).
+            let _ = std::panic::catch_unwind(|| {
+                let _guard = SLEEP_PAUSE.lock().unwrap_or_else(|e| e.into_inner());
+                
+                if let Some(title) = get_active_window_title() {
+                    let mut last = LAST_WINDOW_TITLE.lock().unwrap_or_else(|e| e.into_inner());
+                    if last.as_ref() != Some(&title) {
+                        *last = Some(title.clone());
 
-                    let mut recent = RECENT_WINDOWS.lock().unwrap();
-                    if !recent.iter().any(|w| w == &title) {
-                        recent.push_back(title);
-                        if recent.len() > 100 {
-                            recent.pop_front(); // O(1) with VecDeque
+                        let mut recent = RECENT_WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
+                        if !recent.iter().any(|w| w == &title) {
+                            recent.push_back(title);
+                            if recent.len() > 100 {
+                                recent.pop_front(); // O(1) with VecDeque
+                            }
                         }
                     }
                 }
-            }
+            });
         }
     });
 }

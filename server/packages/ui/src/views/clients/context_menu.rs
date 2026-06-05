@@ -36,7 +36,7 @@ pub fn ContextMenu(
 ) -> Element {
     let auth = use_context::<AuthState>();
     let tab_state = use_context::<TabState>();
-    let is_online_selected = selected_client_info().is_some_and(|info| is_client_online(&info.last_seen));
+    let is_online_selected = selected_client_info().is_some_and(|info| is_client_online(&info));
 
     // Tool window/modal spawning helper (overridden to use tab state)
     let open_tool = move |tool_type: &'static str, _title: &str, _width: f64, _height: f64, _sysinfo: Option<ClientInfo>| {

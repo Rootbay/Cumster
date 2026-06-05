@@ -172,7 +172,7 @@ pub fn ClientsGrid(
                                                 let hwid = client.hwid.clone();
                                                 let hostname = client.hostname.clone();
                                                 let is_selected = selected_clients().contains(&hwid);
-                                                let is_online = is_client_online(&client.last_seen);
+                                                let is_online = is_client_online(client);
                                                 let status_text = if is_online { "online" } else { "offline" };
                                                 let ping_color = if client.ping.unwrap_or(999) < 25 { "var(--status-online)" } else { "var(--severity-medium)" };
                                                 let country_code = client.country_code.as_deref().unwrap_or("??").to_uppercase();

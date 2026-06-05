@@ -11,12 +11,19 @@ pub fn reset_first_beacon() {
     IS_FIRST_BEACON.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+#[derive(Debug, Clone)]
+pub struct ConnectionResult {
+    pub next_sleep_secs: Option<f64>,
+    pub received_tasks: bool,
+}
+
 pub async fn handle_connection(
     connection: quinn::Connection,
     plugin_manager: Arc<RwLock<plugins::PluginManager>>,
     response_receiver: &mut mpsc::Receiver<shared::protocol::response::ClientResponse>,
     active_connection: Arc<RwLock<Option<quinn::Connection>>>,
-) -> Result<Option<f64>> {
+    sleep_interval: u64,
+) -> Result<ConnectionResult> {
     let _cleanup_guard = StreamingCleanupGuard {
         plugin_manager: plugin_manager.clone(),
     };
@@ -27,7 +34,8 @@ pub async fn handle_connection(
 
     let is_first = IS_FIRST_BEACON.load(std::sync::atomic::Ordering::Relaxed);
     let payload = if is_first {
-        let info = tokio::task::spawn_blocking(sys::gather_info).await?;
+        let mut info = tokio::task::spawn_blocking(sys::gather_info).await?;
+        info.sleep_interval = Some(sleep_interval);
         let _ = HWID_CACHE.set(info.hwid.clone());
         IS_FIRST_BEACON.store(false, std::sync::atomic::Ordering::Relaxed);
         shared::models::client::ClientHandshake::Full(info)
@@ -42,6 +50,7 @@ pub async fn handle_connection(
     let _ = send.stopped().await;
 
     let mut next_sleep = None; // Fallback
+    let mut received_tasks = false;
 
     // 2. Receive queued tasks from server (always sent, even if empty)
     let mut recv = connection.accept_uni().await?;
@@ -51,6 +60,7 @@ pub async fn handle_connection(
                 bincode::deserialize::<shared::models::client::ServerCheckinResponse>(&buf)
             {
                 next_sleep = response.next_sleep_secs;
+                received_tasks = !response.tasks.is_empty();
                 tracing::debug!(
                     "Received {} queued tasks from server.",
                     response.tasks.len()
@@ -219,7 +229,10 @@ pub async fn handle_connection(
         }
     }
 
-    Ok(next_sleep)
+    Ok(ConnectionResult {
+        next_sleep_secs: next_sleep,
+        received_tasks,
+    })
 }
 
 struct StreamingCleanupGuard {

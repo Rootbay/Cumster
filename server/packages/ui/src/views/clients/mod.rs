@@ -87,7 +87,7 @@ pub fn Clients() -> Element {
                 if !matches_query {
                     return false;
                 }
-                let is_online = is_client_online(&c.last_seen);
+                let is_online = is_client_online(c);
                 match status {
                     "online" => is_online,
                     "offline" => !is_online,

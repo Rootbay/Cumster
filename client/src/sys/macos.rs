@@ -38,7 +38,7 @@ pub fn prewarm_cache() {
 
 pub fn gather_info() -> ClientInfo {
     let sys_lock = SYSTEM.get_or_init(|| Mutex::new(System::new()));
-    let mut sys = sys_lock.lock().unwrap();
+    let mut sys = sys_lock.lock().unwrap_or_else(|e| e.into_inner());
     sys.refresh_memory();
     sys.refresh_cpu_usage();
 
@@ -133,6 +133,7 @@ pub fn gather_info() -> ClientInfo {
         recent_windows: None,
         installed_programs: None,
         default_browser: None,
+        sleep_interval: None,
     }
 }
 
@@ -142,7 +143,7 @@ pub fn gather_heartbeat(hwid: String) -> shared::models::client::HeartbeatData {
         let mut s = sysinfo::System::new();
         s.refresh_cpu_usage();
         std::sync::Mutex::new(s)
-    }).lock().unwrap();
+    }).lock().unwrap_or_else(|e| e.into_inner());
 
     sys.refresh_memory();
     sys.refresh_cpu_usage();

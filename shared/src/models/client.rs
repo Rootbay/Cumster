@@ -55,6 +55,8 @@ pub struct ClientInfo {
     #[serde(default)]
     pub last_seen: Option<String>,
     #[serde(default)]
+    pub sleep_interval: Option<u64>,
+    #[serde(default)]
     pub recent_windows: Option<Vec<String>>,
     #[serde(default)]
     pub installed_programs: Option<Vec<String>>,

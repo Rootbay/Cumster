@@ -25,7 +25,7 @@ pub fn SystemOverview(clients_list: Signal<Vec<ClientInfo>>) -> Element {
                 } else {
                     for client in clients.iter().take(6) {
                         {
-                            let is_online = crate::views::clients::utils::is_client_online(&client.last_seen);
+                            let is_online = crate::views::clients::utils::is_client_online(client);
                             let status_class = if is_online { "online" } else { "offline" };
                             let ping_val = client.ping.unwrap_or(0);
                             let ping_color = if ping_val < 25 { "var(--status-online)" } else { "var(--severity-medium)" };

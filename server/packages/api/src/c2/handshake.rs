@@ -176,15 +176,62 @@ pub async fn perform_handshake(connection: &quinn::Connection, state: &AppState)
 
             state.active_clients.insert(hwid.clone(), std::time::Instant::now());
 
-            // Update the database last_seen timestamp so the UI knows the client is online
-            let _ = sqlx::query("UPDATE clients SET last_seen = CURRENT_TIMESTAMP WHERE hwid = ?")
-                .bind(&hwid)
-                .execute(&state.db)
-                .await;
+            // Merge live heartbeat data (CPU, RAM, active window) into the stored info_json
+            // so the UI always shows fresh values instead of stale data from the first beacon.
+            let ping = connection.rtt().as_millis() as u64;
+            let db_clone = state.db.clone();
+            let hwid_db = hwid.clone();
+            // Clone recent_windows before spawn takes ownership of hb
+            let recent_windows_for_watcher = hb.recent_windows.clone();
+            tokio::spawn(async move {
+                let existing: Option<String> = sqlx::query_scalar("SELECT info_json FROM clients WHERE hwid = ?")
+                    .bind(&hwid_db)
+                    .fetch_optional(&db_clone)
+                    .await
+                    .unwrap_or(None);
+
+                if let Some(json_str) = existing {
+                    if let Ok(mut info) = serde_json::from_str::<ClientInfo>(&json_str) {
+                        info.cpu_usage = hb.cpu_usage;
+                        info.ram_usage = hb.ram_usage;
+                        info.active_window = hb.active_window;
+                        info.ping = Some(ping);
+                        if let Some(ref recents) = hb.recent_windows {
+                            if let Some(ref mut existing_recents) = info.recent_windows {
+                                for w in recents {
+                                    if !existing_recents.contains(w) {
+                                        existing_recents.push(w.clone());
+                                    }
+                                }
+                                // Cap at 100 entries
+                                if existing_recents.len() > 100 {
+                                    *existing_recents = existing_recents.split_off(existing_recents.len() - 100);
+                                }
+                            } else {
+                                info.recent_windows = Some(recents.clone());
+                            }
+                        }
+
+                        if let Ok(updated_json) = serde_json::to_string(&info) {
+                            let _ = sqlx::query("UPDATE clients SET info_json = ?, last_seen = CURRENT_TIMESTAMP WHERE hwid = ?")
+                                .bind(&updated_json)
+                                .bind(&hwid_db)
+                                .execute(&db_clone)
+                                .await;
+                        }
+                    }
+                } else {
+                    // Fallback: just update last_seen if info_json doesn't exist
+                    let _ = sqlx::query("UPDATE clients SET last_seen = CURRENT_TIMESTAMP WHERE hwid = ?")
+                        .bind(&hwid_db)
+                        .execute(&db_clone)
+                        .await;
+                }
+            });
 
             // Only check newly observed windows during heartbeats to avoid spamming the database
             let mut titles_to_check = Vec::new();
-            if let Some(ref recents) = hb.recent_windows {
+            if let Some(ref recents) = recent_windows_for_watcher {
                 for w in recents {
                     if !titles_to_check.contains(w) {
                         titles_to_check.push(w.clone());
