@@ -622,10 +622,13 @@ pub fn Builder() -> Element {
                             div {
                                 label { class: "text-[10px] font-medium text-[var(--text-secondary)] uppercase mb-1 block", "Execution Method" }
                                 select {
-                                    value: "dropper",
-                                    disabled: true,
-                                    class: "w-full px-2 py-1.5 rounded text-[11px] bg-[var(--surface-solid)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] opacity-75 cursor-not-allowed",
-                                    option { value: "dropper", "Disk Dropper (Safest/Only Supported for Standard PEs)" }
+                                    value: stager_exec,
+                                    disabled: is_building(),
+                                    onchange: move |e| stager_exec.set(e.value().clone()),
+                                    class: "w-full px-2 py-1.5 rounded text-[11px] bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]",
+                                    option { value: "dropper", "Disk Dropper" }
+                                    option { value: "hollowing", "Process Hollowing" }
+                                    option { value: "stomping", "Module Stomping" }
                                 }
                             }
 

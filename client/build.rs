@@ -1,4 +1,9 @@
 fn main() {
+    // Rerun build script if embedded certificates change
+    println!("cargo:rerun-if-changed=../certs/ca_cert.der");
+    println!("cargo:rerun-if-changed=../certs/client_cert.der");
+    println!("cargo:rerun-if-changed=../certs/client_key.der");
+
     // Generate placeholder mTLS certs if they do not exist (useful for clean CI builds and local compilation)
     let cert_dir = std::path::Path::new("../certs");
     if !cert_dir.exists() {

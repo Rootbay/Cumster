@@ -142,6 +142,47 @@ pub fn create_server_endpoint(bind_addr: SocketAddr) -> Result<Endpoint> {
     Ok(endpoint)
 }
 
+#[derive(Debug)]
+struct SkipServerNameVerification {
+    inner: Arc<dyn rustls::client::danger::ServerCertVerifier>,
+}
+
+impl rustls::client::danger::ServerCertVerifier for SkipServerNameVerification {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        ocsp_response: &[u8],
+        now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        let dummy_name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
+        self.inner.verify_server_cert(end_entity, intermediates, &dummy_name, ocsp_response, now)
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        self.inner.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        self.inner.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.inner.supported_verify_schemes()
+    }
+}
+
 pub fn create_client_endpoint(
     bind_addr: SocketAddr,
     ca_cert_der: &[u8],
@@ -152,8 +193,14 @@ pub fn create_client_endpoint(
     let mut roots = rustls::RootCertStore::empty();
     roots.add(ca_cert_der.to_vec().into())?;
 
+    let default_verifier = rustls::client::WebPkiServerVerifier::builder(Arc::new(roots)).build()
+        .map_err(|e| anyhow::anyhow!("Failed to build WebPkiServerVerifier: {e}"))?;
+
     let mut crypto = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(SkipServerNameVerification {
+            inner: default_verifier,
+        }))
         .with_client_auth_cert(
             vec![client_cert_der.to_vec().into()],
             PrivateKeyDer::Pkcs8(client_key_der.to_vec().into()),

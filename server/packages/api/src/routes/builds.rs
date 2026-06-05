@@ -274,7 +274,7 @@ async fn run_background_build(build_id: i64, req: TriggerBuildRequest, db: sqlx:
         _ => None,
     };
     
-    let client_exe_name = if req.build_target.starts_with("windows") { "client.exe" } else { "client" };
+    let client_exe_name = if req.build_target.starts_with("windows") { "client.dll" } else { "libclient.so" };
     let stager_exe_name = if req.build_target.starts_with("windows") { "stager.exe" } else { "stager" };
 
     let client_template_path = templates_dir.join(client_exe_name);
@@ -285,7 +285,7 @@ async fn run_background_build(build_id: i64, req: TriggerBuildRequest, db: sqlx:
         log_accumulator.push_str("> Client Template not found. Compiling fallback template...\n");
         update_progress("building", None, None, &log_accumulator).await;
 
-        let mut args = vec!["build".to_string(), "-p".into(), "client".into(), "--release".into()];
+        let mut args = vec!["build".to_string(), "-p".into(), "client".into(), "--lib".into(), "--release".into()];
         if let Some(t) = rust_target {
             args.push("--target".into());
             args.push(t.into());

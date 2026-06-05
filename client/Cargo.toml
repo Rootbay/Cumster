@@ -3,6 +3,14 @@ name = "client"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[[bin]]
+name = "client"
+path = "src/main.rs"
+
 [dependencies]
 tokio = { workspace = true, features = ["full", "io-util", "process"] }
 serde = { workspace = true, features = ["derive"] }
